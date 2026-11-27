@@ -1,9 +1,9 @@
 # ADR-0033: Whatslink 磁力真实截图验车、全域在途 GET 请求单例去重与 CSP 事件捕获委托架构 (v7.6.3)
 
-* **状态**: 已采纳 (Accepted)
+* **状态**: 已采纳 (Accepted，网络合并器细节于 `v7.7.2` 经 [ADR-0035](./0035-gm-sandbox-credential-isolation-and-refcounted-net-coalescing.md) 深化加固)
 * **日期**: 2026-11-13
-* **关联版本**: `v7.6.3`
-* **关联模块**: `WhatslinkVerifier`, `gmHttp`, `__gmGetInFlight`, `__gmGetMemo`, `setupImgFallbackDelegation`
+* **关联版本**: `v7.6.3` / `v7.7.2`
+* **关联模块**: `WhatslinkVerifier`, `gmHttp`, `__gmGetInFlight`, `__gmMemo`, `setupImgFallbackDelegation`
 
 ---
 
@@ -31,13 +31,14 @@
    * 完整支持键盘快捷键交互（左/右箭头切图、Esc 退出、滚轮防穿透）；
    * 所有加载图片均强制标记 `referrerpolicy="no-referrer"`，规避跨域防盗链阻断。
 
-### 2.2 全域在途 GET 请求单例合并调度与短期备忘 (`__gmGetInFlight` + `__gmGetMemo`)
-1. **在途请求单例合并 (In-Flight Request Coalescing)**：
-   * 在底层网络驱动 `gmHttp.request` 内部建立全局静态在途映射表 `__gmGetInFlight = new Map()`；
-   * 仅针对安全的幂等 `GET` 请求，以规范化 URL 为键。当已有相同 URL 的请求处于在途传输中时，后续到达的并发调用不发起新的物理网络连接，而是将回调挂入已存在请求的等待队列中，共享同一个底层 Promise 与网络响应。
-2. **短期安全内存备忘 (`__gmGetMemo`)**：
-   * 响应成功后建立 5 分钟（`300,000ms`）短期内存备忘，防范极短时间内的突发抖动重试；
-   * 严格排除任何非 GET 请求（POST/PUT/DELETE/OPTIONS）以及带有特定授权头的请求，保障有状态操作与数据突变的绝对原子性。
+### 2.2 全域在途 GET 请求单例合并调度与短期备忘 (`__gmGetInFlight` + `__gmMemo`)
+1. **在途请求单例合并与引用计数取消隔离 (In-Flight Request Coalescing)**：
+   * 在底层 `GM_xmlhttpRequest` 包装层与 `gmHttp.request` 建立全局静态在途映射表 `__gmGetInFlight = new Map()`；
+   * 仅针对安全的幂等 `GET` 请求，合并键综合 `URL`、`responseType`、`anonymous` 标志及关键请求头签名（`Accept`、`jdSignature`、`User-Agent` 等），并自动旁路携带流式钩子（`onprogress` / `onreadystatechange`）、`Range` 分片头、`Authorization` 鉴权头或 `AbortSignal` 的请求；
+   * 每个并发订阅者持有独立的引用计数 `abort()` 代理句柄：单一调用方取消仅注销自身回调，唯有当全部订阅者均取消时才中断底层物理连接（`v7.7.2` 加固，详见 [ADR-0035](./0035-gm-sandbox-credential-isolation-and-refcounted-net-coalescing.md)）。
+2. **短期安全内存备忘 (`__gmMemo`) 与 `429/503` 退避**：
+   * 2xx 文本响应成功后建立 5 分钟（`300,000ms`）短期内存备忘，排除二进制流（`blob`/`arraybuffer`）、动态云同步域名及带 `Authorization` 头的请求；
+   * 自动指数退避重试仅针对 `429 / 503` 瞬时限流或服务过载生效，不对 `403` 鉴权失败或 WAF 拦截盲目重试。
 
 ### 2.3 CSP 规范单点捕获阶段图片容错事件委托 (`setupImgFallbackDelegation`)
 1. **全面肃清内联事件**：彻底清理 DOM 拼接模板中的内联 `onerror="..."` 属性，符合现代无内联脚本的 CSP 安全标准。

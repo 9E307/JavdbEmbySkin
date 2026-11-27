@@ -1,6 +1,6 @@
 # JavdbEmbySkin 完整架构上下文与领域模型 (CONTEXT.md)
 
-JavdbEmbySkin 是一个在浏览器油猴环境（Tampermonkey / Violentmonkey）中运行的大型单文件 UserScript（30,797 行，v7.7.1）。它将 JAVDB 原生站点全面重构为现代化的 Emby 视觉风格，并内置了从数据采集、多级持久化、多维流式画廊、元数据纠错自愈、媒体库统计分析、多源播放矩阵，到云端多端同步与高清头像映射在内的完整多媒体数据管理系统。
+JavdbEmbySkin 是一个在浏览器油猴环境（Tampermonkey / Violentmonkey）中运行的大型单文件 UserScript（30,924 行，v7.7.2）。它将 JAVDB 原生站点全面重构为现代化的 Emby 视觉风格，并内置了从数据采集、多级持久化、多维流式画廊、元数据纠错自愈、媒体库统计分析、多源播放矩阵，到云端多端同步与高清头像映射在内的完整多媒体数据管理系统。
 
 ---
 
@@ -236,6 +236,10 @@ _Avoid_: CompletenessScore, MergePriority, BestRecord
 排除所有第三方授权凭据（WebDAV 密码、Git Token、App 鉴权凭证）的纯净配置与收藏夹数据导出结构。
 _Avoid_: PublicBackup, SafeJson, CleanExport
 
+**Secret Credential Sandbox (敏感凭据油猴沙箱隔离层)**:
+将高权限授权密钥（`javdb_git_token`、`javdb_webdav_pass`、`jhs_appAuthorization`）通过 `secretGet` / `secretSet` / `secretRemove` 物理隔离存储于油猴扩展特权沙箱（`GM_setValue('jhs_sec_*')`）并自动擦除宿主 `localStorage` 明文残留的安全边界层。
+_Avoid_: PlainLocalStorageToken, RawAuthStorage, HostCredentialCache
+
 **StatisticsCenter (媒体库数据统计中心)**:
 基于 IndexedDB 全表异步并发聚合的数据统计面板，提供核心资产 KPI 汇总（片量、女优、笔记、清单、订正数）、评分阶梯文字与百分比进度条（神作/优秀/良好/普通）、年代标签以及女优/片商/导演/系列排行榜卡片。
 _Avoid_: ChartDashboard, DataVisualization, ChartCenter
@@ -316,13 +320,13 @@ _Avoid_: LtxSection, CrackHub, LtxList
 基于紫晶渐变（`linear-gradient(135deg, #a855f7 0%, #ec4899 100%)`）构建的 LTX 专属视觉语言，包含卡片左下角前置角标、鼠标悬停 1px 细微光轮廓（`border: 1px solid rgba(168, 85, 247, 0.45); box-shadow: 0 0 12px rgba(168, 85, 247, 0.25)`）及流光渐变边框动画（`ghGlowing`）。
 _Avoid_: PurpleBadge, LtxGlow, NeonBorder
 
-**In-Flight Request Coalescing (全域在途 GET 请求单例合并调度与短期备忘)**:
-在底层 `gmHttp.request` 注册 `__gmGetInFlight` 映射表，针对高频并发相同 URL 的安全只读 GET 请求自动合并为单例 Promise 广播响应，并结合 5 分钟安全内存备忘（`__gmGetMemo`），消除网络冗余与连接挤占。
-_Avoid_: RequestDeduplication, GetCache, RequestLock
+**In-Flight Request Coalescing (全域在途 GET 请求单例合并调度与引用计数隔离)**:
+在底层 `GM_xmlhttpRequest` 与 `gmHttp.request` 注册 `__gmGetInFlight` 映射表，按 `URL + responseType + 关键请求头签名` 合并并发幂等 GET 请求，为每个订阅者分配独立引用计数 `abort()` 代理句柄防止单方取消误杀全局，并结合 5 分钟安全内存备忘（`__gmMemo`）与 `429/503` 退避策略消除冗余开销。
+_Avoid_: RequestDeduplication, GetCache, RequestLock, SharedRawAbort
 
 ---
 
-## 架构子系统全景地图 (Architecture Map Across 30,690 Lines - v7.7.0)
+## 架构子系统全景地图 (Architecture Map Across 30,924 Lines - v7.7.2)
 
 ```
                        ┌──────────────────────────────────────────────┐
@@ -422,15 +426,15 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock
 后续任何 AI 智能体在向用户汇报或提交代码前，必须在内部反思链（Chain of Thought）中逐项核对并确保符合以下四步交付准则：
 
 1. **[语法与静态安全]**：是否已执行 `node -c .\JavdbEmbySkin.user.js` 并确保 100% 零语法错误与未闭合语法结构？
-2. **[38条铁律红线核查]**：本次改动是否侵犯了后文 38 条业务铁律中的任何一条？必须对照本次修改所触碰的代码模块与子系统，逐条检索核查后文对应的业务铁律与历史陷阱，坚决不触碰任何既有防线。
+2. **[39条铁律红线核查]**：本次改动是否侵犯了后文 39 条业务铁律中的任何一条？必须对照本次修改所触碰的代码模块与子系统，逐条检索核查后文对应的业务铁律与历史陷阱，坚决不触碰任何既有防线。
 3. **[侵入度与重构判定]**：本次修改是否严格做到了“最小必要侵入”？是否存在用推翻重构掩盖排查不足的嫌疑？
 4. **[文档与版本原子化同步]**：若涉及版本递增，是否已将脚本头部 `@version`、脚本内部 `VERSION` 常量、`CONTEXT.md` 顶栏行数与版本号、以及 [`CHANGELOG.md`](./CHANGELOG.md) 严格按 Keep a Changelog 格式同步更新？
 
 ---
 
-## 核心“弯弯绕绕”与历史避坑铁律 (38 Critical Invariants & Gotchas)
+## 核心“弯弯绕绕”与历史避坑铁律 (39 Critical Invariants & Gotchas)
 
-这 38 条铁律是整个项目 30,690 行代码历经数十次对抗式审计与实战迭代沉淀出的硬核准则，**后续维护者与 AI 绝不可触犯**：
+这 39 条铁律是整个项目 30,924 行代码历经数十次对抗式审计与实战迭代沉淀出的硬核准则，**后续维护者与 AI 绝不可触犯**：
 
 ### 1. 绝不可混淆 `userScore` 与 `rating.score`
 * **铁律**：`m.userScore` 是 1~5 整数（用户主观打星），`m.rating.score` 是 0.0~5.0 浮点数（网站大众分）。
@@ -597,8 +601,8 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock
 ### 33. 排行榜路由精确解耦、TOP250 网页登录态优先拉取与高频 DOM/网络无阻塞防抖准则
 * **铁律**：
   1. **排行榜路由边界隔离**：常规影片排行榜（`/rankings/movies` 日榜/周榜/月榜）必须保留标准 Emby 网格瀑布流渲染，严禁将其纳入 `Top250ViewManager` 视图劫持；仅允许对 `/rankings/top`（TOP250）与 `/rankings/playback`（热播榜）挂载 `Top250ViewManager`，在访问 `/rankings/movies` 时必须通过 `normalizeRankingHash()` 自动剥离残留的 `#top250` Hash，且任何基于 `document.referrer` 的来源页判断同样必须经 `isReferrerRankingPath()` 对 `pathname` 做前缀锚定（严禁子串 `.includes('top')` / `.includes('playback')` 误匹配）。
-  2. **TOP250 网页会话优先与凭据防误删**：`Top250ViewManager` 拉取榜单数据时，必须优先通过当前浏览器的网页登录态（`fetch('/rankings/top?page=1..8', { credentials: 'include' })`）解析 `.movie-list .item` 节点并批量写入 `setCachedMany(entries)` 单事务缓存，仅在网页会话不可用时回退至移动端 API Token；当拉取返回 `OfficialSessionError` 或网络超时等非 JWT 校验错误时，严禁执行 `localStorage.removeItem(APP_AUTH_KEY)` 误删用户已保存的 API Token。
-  3. **高频 DOM 观察与网络请求节流**：全局 `MutationObserver` 必须先经 `hasRelevantPageMutation(muts)` 预过滤（忽略纯脚本皮肤节点及无关属性变动）并按页面类型分级防抖（详情页 `90ms` / 列表页 `500ms`），`ensureImageNoReferrer(scope)` 仅允许增量扫描新增子树而非全量 `document`；严禁使用 `querySelectorAll('body *')` 全表扫描公告弹窗，必须使用带节点预算上限（2500 节点）的 `document.createTreeWalker`；网络层通过 `embyNetRun` 实现同 URL 在途 `GET` 请求单飞去重（In-Flight Deduplication）与 429/403 指数退避重试，且严禁设置硬编码的低并发上限（如 3 并发队列锁）阻塞瀑布流多图加载，同时必须完整保留 7 天 IndexedDB L2 高清大图持久化缓存与 `projectjav` 等全量图源。
+  2. **TOP250 网页会话优先与凭据防误删**：`Top250ViewManager` 拉取榜单数据时，必须优先通过当前浏览器的网页登录态（`fetch('/rankings/top?page=1..8', { credentials: 'include' })`）解析 `.movie-list .item` 节点并批量写入 `setCachedMany(entries)` 单事务缓存，仅在网页会话不可用时回退至移动端 API Token；当拉取返回 `OfficialSessionError` 或网络超时等非 JWT 校验错误时，严禁执行 `secretRemove(APP_AUTH_KEY)` 误删用户已保存的 API Token。
+  3. **高频 DOM 观察与网络请求节流**：全局 `MutationObserver` 必须先经 `hasRelevantPageMutation(muts)` 预过滤（忽略纯脚本皮肤节点及无关属性变动）并按页面类型分级防抖（详情页 `90ms` / 列表页 `500ms`），`ensureImageNoReferrer(scope)` 仅允许增量扫描新增子树而非全量 `document`；严禁使用 `querySelectorAll('body *')` 全表扫描公告弹窗，必须使用带节点预算上限（2500 节点）的 `document.createTreeWalker`；网络层通过 `embyNetRun` 实现同键在途 `GET` 请求单飞去重（In-Flight Deduplication）与 `429/503` 指数退避重试（严禁对 `403` 鉴权失败或 WAF 拦截盲目重试），且严禁设置硬编码的低并发上限（如 3 并发队列锁）阻塞瀑布流多图加载，同时必须完整保留 7 天 IndexedDB L2 高清大图持久化缓存与 `projectjav` 等全量图源。
 * **陷阱**：若用 `/rankings/movies` 宽泛匹配 TOP250 视图，用户点击日榜/周榜/月榜时会被强制劫持到 TOP250 面板导致常规排行榜彻底无法访问；若在网页会话过期时无差别清除 `APP_AUTH_KEY`，会导致用户辛苦获取的移动端 Token 被静默清空；若在 `MutationObserver` 中无过滤地触发全量 DOM 查询，会在瀑布流无限滚动时引发严重的帧率暴跌与主线程卡顿。
 * **参见决策**：[ADR-0029: 排行榜路由精确解耦、TOP250 网页登录态优先拉取与运行时高频节流架构](./docs/adr/0029-rankings-route-decoupling-web-session-top250-and-runtime-throttling.md)
 
@@ -630,7 +634,7 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock
 * **铁律**：
   1. **Bulma 原生设计融合与只读探测**：详情页「在线验证」按钮必须严格遵循 Bulma 原生规范（`button is-small is-info is-light`）挂载于「複製」「下載」按钮行；异步探测 Whatslink 接口（`https://whatslink.info/api/v1/link?url=`）必须仅通过只读 GET 请求发起，严禁携带任何 Cookie、Authorization 标头或私有用户凭据。
   2. **跨域防盗链穿透与全屏走马灯**：接口返回的截屏大图必须强制附加 `referrerpolicy="no-referrer"` 并提供全屏高画质灯箱走马灯漫游（支持键盘左/右切图、Esc 退出、缩略图快速导航与滚轮防穿透）。
-  3. **在途 GET 请求单例合并调度与短期备忘**：在全站底层网络层（`gmHttp.request`），对安全幂等 GET 请求必须通过静态映射表 `__gmGetInFlight` 实施单例合并调度（In-Flight Coalescing），并辅以 5 分钟短期内存备忘（`__gmGetMemo`），严禁将写操作（POST/PUT/DELETE）或带自定义鉴权头的请求纳入合并。
+  3. **在途 GET 请求单例合并调度与引用计数隔离**：在全站底层网络层（`GM_xmlhttpRequest` 包装器与 `gmHttp.request`），对安全幂等 GET 请求必须通过 `__gmGetInFlight` 按 `URL + responseType + 关键请求头签名` 实施合并调度，并为每个订阅者分发独立引用计数 `abort()` 句柄（唯有全部订阅者取消时才中断底层连接）；5 分钟短期内存备忘（`__gmMemo`）与在途合并严禁纳入写操作、二进制流、`Range` 分片探针、流式回调或携带 `Authorization` 鉴权头的请求。
   4. **CSP 规范单点捕获阶段图片事件委托**：所有 DOM 渲染模板严禁内联注入 `onerror="..."`，必须经由 `setupImgFallbackDelegation` 在根节点注册单例捕获阶段事件委托（`useCapture: true`）进行全局统一容灾降级。
 * **陷阱**：若未在图片请求上声明 `no-referrer`，Whatslink 引用的第三方图床会因 Referer 策略直接返回 403 阻断预览；若在途合并未严格限定 GET 请求，并发表单提交或打分操作会被错误合并导致数据丢失；若在模板中内联拼接 `onerror`，现代严格 CSP 环境下会被浏览器无情拦截并抛出控制台安全警报。
 * **参见决策**：[ADR-0033: Whatslink 磁力真实截图验车、全域在途 GET 请求单例去重与 CSP 事件捕获委托架构](./docs/adr/0033-whatslink-magnet-verification-and-in-flight-network-scheduler.md)
@@ -645,6 +649,11 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock
   6. **错落瀑布流自适应重排协调**：在错落瀑布流（Masonry）模式下，激活 LTX 筛选必须通过提升 CSS 隐藏优先级压制行内样式，并主动唤醒 `WaterfallEngine` 遍历重新计算 `visibleItems`，消除卡片绝对定位（`translate3d`）遗留的网格空隙与排版断裂。
 * **陷阱**：若未拦截 302 跳转，用户点击 LTX 筛选会被服务端重定向到购买会员页面，并因路由变化被 TOP250 面板错误拦截接管；若封面采用居中裁切，卡片呈现的是没有任何女优面孔与文字信息的背景空白，导致可读性归零；若瀑布流未深度联动重排，筛选后页面会出现大片空白间隙，破坏浏览连续性。
 * **参见决策**：[ADR-0034: LTX 破解影片全景多合一架构、双轨资源导流与赛博紫晶霓虹视觉重排系统](./docs/adr/0034-ltx-uncensored-crack-panoramic-hub-and-dual-track-indexing.md)
+
+### 39. 敏感凭据油猴沙箱隔离与宿主 `localStorage` 明文自愈擦除准则
+* **铁律**：所有高权限第三方凭据与会话密钥（`javdb_git_token`、`javdb_webdav_pass`、`jhs_appAuthorization`）的读取、写入、删除及备份导入导出，必须统一走 `secretGet` / `secretSet` / `secretRemove` 沙箱门面落盘至油猴 `GM_setValue('jhs_sec_*')`，严禁在任何新增业务分支直接调用 `localStorage.getItem` / `setItem` 明文读写上述键名；脚本启动时必须主动扫描并完成旧版 `localStorage` 明文残留的单向迁移与擦除，仅在无 `GM_*` 接口的测试环境下允许回退；导入备份恢复配置时必须校验凭据非空后再覆盖写入。
+* **陷阱**：将 GitHub PAT 或 WebDAV 密码直接存放在宿主页面 `localStorage` 会使其暴露给页面内一切同源脚本与第三方注入代码；而在在途请求合并器中若直接把底层 `entry.raw` 返回给多个订阅者，任一组件局部取消（`.abort()`）都会连带杀死其余正在等待的正常请求。
+* **参见决策**：[ADR-0035: 敏感凭据油猴沙箱隔离存储、宿主明文自愈擦除与引用计数在途请求合并加固](./docs/adr/0035-gm-sandbox-credential-isolation-and-refcounted-net-coalescing.md)
 
 ---
 
@@ -686,5 +695,6 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock
 32. [ADR-0032: 全链路多语言 DOM 统一解析、新版官方 App 推广条结构性拦截与全屏面板图层隔离架构](./docs/adr/0032-multilingual-dom-unification-app-banner-and-panel-layering.md)
 33. [ADR-0033: Whatslink 磁力真实截图验车、全域在途 GET 请求单例去重与 CSP 事件捕获委托架构](./docs/adr/0033-whatslink-magnet-verification-and-in-flight-network-scheduler.md)
 34. [ADR-0034: LTX 破解影片全景多合一架构、双轨资源导流与赛博紫晶霓虹视觉重排系统](./docs/adr/0034-ltx-uncensored-crack-panoramic-hub-and-dual-track-indexing.md)
+35. [ADR-0035: 敏感凭据油猴沙箱隔离存储、宿主明文自愈擦除与引用计数在途请求合并加固](./docs/adr/0035-gm-sandbox-credential-isolation-and-refcounted-net-coalescing.md)
 
 

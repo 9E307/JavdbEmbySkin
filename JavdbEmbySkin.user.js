@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.7.1
+// @version      7.7.2
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -176,7 +176,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.7.1';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.7.2';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -193,36 +193,74 @@
       }
     } catch (e) { try { map.set(key, value); } catch (_e) {} }
   }
-  // 墙钟熔断与在途 GET 请求合并去重（带 429/403 指数退避重试，不设全局固定并发窄门以兼容用户自定义并发池）
+  // 墙钟熔断与在途 GET 请求合并去重（带 429/503 指数退避重试，不设全局固定并发窄门以兼容用户自定义并发池）
   /* =======================================================================
    * 全局网络调度引擎：在途 GET 请求合并去重 + 短期备忘缓存 + 指数退避重试 (NetScheduler)
-   * 1. 深度治理详情页与列表页并发探测同一 URL（演员、可用性、翻译）导致的 15+ 冗余网络开销；
-   * 2. 相同 method+url 的并发 GET 共享同一个底层请求，结果广播分发给所有订阅者；
-   * 3. 成功 2xx 响应进入 5 分钟短期备忘，黑名单安全排除有状态写操作接口；
-   * 4. 强超时熔断与 429/403 指数退避重试，兼顾稳定性与吞吐量。
+   * 1. 深度治理详情页与列表页并发探测同一 URL（演员、可用性、翻译）导致的冗余网络开销；
+   * 2. 相同 method+url+responseType+关键请求头 的并发 GET 共享同一个底层请求，结果广播分发给所有订阅者；
+   * 3. 每个订阅者持有独立引用计数 abort() 句柄，单一调用方取消绝不误杀共享同一请求的其他并发订阅者；
+   * 4. 流式钩子（onprogress/onreadystatechange）、Range 分片探针与带 Authorization 鉴权请求自动直通底层；
+   * 5. 强超时熔断与 429/503 瞬时限流退避重试（不对 403 鉴权/WAF 拦截盲目重试，避免放大风控）。
    * ===================================================================== */
   const __gmGetInFlight = new Map();
   const __gmMemo = new Map();
   const __gmMemoMax = 60;
   const __gmMemoCool = 300000; // 5 分钟
-  // 排除表：涉及写操作、鉴权或版本检测的接口严禁复用旧缓存
+  // 排除表：涉及写操作、动态云同步或版本检测的接口严禁复用旧缓存
   const __gmMemoExclude = ['webapi.115.com', '115.com', 'api.github.com', 'gitee.com', 'meta.js'];
+
+  function __gmHeaderSig(headers) {
+    if (!headers || typeof headers !== 'object') return '';
+    const keys = Object.keys(headers);
+    if (!keys.length) return '';
+    const picked = [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const kl = k.toLowerCase();
+      if (kl === 'range' || kl === 'authorization' || kl === 'jdsignature' || kl === 'user-agent' || kl === 'accept' || kl === 'cookie') {
+        picked.push(kl + ':' + String(headers[k] || '').slice(0, kl === 'user-agent' ? 256 : 64));
+      }
+    }
+    return picked.length ? ('|' + picked.sort().join('|')) : '';
+  }
+
+  function __buildNetDedupeKey(opt) {
+    if (!opt || !opt.url || opt.signal) return null;
+    const m = String(opt.method || 'GET').toUpperCase();
+    if (m !== 'GET') return null;
+    const u = String(opt.url);
+    if (__gmMemoExclude.some(function (h) { return u.indexOf(h) >= 0; })) return null;
+    const hdrSig = __gmHeaderSig(opt.headers);
+    if (hdrSig.indexOf('range:') >= 0 || hdrSig.indexOf('authorization:') >= 0) return null;
+    return 'GET ' + u + (opt.anonymous ? '|anon:1' : '') + hdrSig;
+  }
 
   const __gmRawXhr = (typeof GM_xmlhttpRequest === 'function') ? GM_xmlhttpRequest : null;
   if (__gmRawXhr && !window.__gmXhrWrapped) {
     window.__gmXhrWrapped = true;
-    GM_xmlhttpRequest = function (opt) {
-      const method = String((opt && opt.method) || 'GET').toUpperCase();
-      const url = opt && opt.url;
-      const key = (method === 'GET' && url) ? (method + ' ' + url) : null;
+    const __gmWrapped = function (rawOpt) {
+      const opt = rawOpt || {};
+      const method = String(opt.method || 'GET').toUpperCase();
+      const url = opt.url ? String(opt.url) : '';
+      const rType = String(opt.responseType || '').toLowerCase();
+      const hasStreamHook = typeof opt.onprogress === 'function' || typeof opt.onreadystatechange === 'function';
+      const hdrSig = __gmHeaderSig(opt.headers);
+      const isRange = hdrSig.indexOf('range:') >= 0;
+      const hasAuth = hdrSig.indexOf('authorization:') >= 0;
+      const isBinary = rType === 'blob' || rType === 'arraybuffer';
+      const anonSig = opt.anonymous ? '|anon:1' : '';
+      const key = (method === 'GET' && url && !hasStreamHook && !isRange && !hasAuth)
+        ? (method + ' ' + url + (rType ? (' [' + rType + ']') : '') + anonSig + hdrSig)
+        : null;
       if (!key) return __gmRawXhr(opt);
 
-      // ① 短期备忘复用（非 Blob 且未被黑名单排除）
-      const isBlob = opt && opt.responseType === 'blob';
-      const excluded = isBlob || __gmMemoExclude.some(function (h) { return url.indexOf(h) >= 0; });
+      // ① 短期备忘复用（非二进制且未被黑名单排除）
+      const excluded = isBinary || __gmMemoExclude.some(function (h) { return url.indexOf(h) >= 0; });
       const memo = excluded ? null : __gmMemo.get(key);
       if (memo && (Date.now() - memo.t) < __gmMemoCool) {
+        let memoCancelled = false;
         const deliver = function () {
+          if (memoCancelled) return;
           try { if (opt.onload) opt.onload(memo.resp); } catch (e) {}
           try { if (opt.onloadend) opt.onloadend(memo.resp); } catch (e) {}
         };
@@ -231,34 +269,57 @@
         } else {
           memo.waiters.push(deliver);
         }
-        return { abort: function () {} };
+        return {
+          abort: function () {
+            if (memoCancelled) return;
+            memoCancelled = true;
+            try { if (opt.onabort) opt.onabort(); } catch (e) {}
+            try { if (opt.onloadend) opt.onloadend(); } catch (e) {}
+          }
+        };
       }
 
-      // ② 并发中的同一 GET 请求 → 共享同一个底层在途请求
+      // ② 并发中的同一 GET 请求 → 共享底层在途请求（独立引用计数 abort 隔离）
+      const makeSubHandle = function (entryObj, subObj) {
+        return {
+          abort: function () {
+            if (subObj.cancelled || entryObj.done) return;
+            subObj.cancelled = true;
+            try { if (subObj.abort) subObj.abort(); } catch (e) {}
+            try { if (subObj.loadend) subObj.loadend(); } catch (e) {}
+            const anyAlive = entryObj.subs.some(function (s) { return !s.cancelled; });
+            if (!anyAlive && entryObj.raw && typeof entryObj.raw.abort === 'function') {
+              entryObj.done = true;
+              __gmGetInFlight.delete(key);
+              try { entryObj.raw.abort(); } catch (e) {}
+            }
+          }
+        };
+      };
+
       let entry = __gmGetInFlight.get(key);
+      const sub = {
+        load: opt.onload, error: opt.onerror, timeout: opt.ontimeout,
+        abort: opt.onabort, loadend: opt.onloadend, cancelled: false
+      };
       if (entry) {
-        entry.subs.push({
-          load: opt.onload, error: opt.onerror, timeout: opt.ontimeout,
-          abort: opt.onabort, loadend: opt.onloadend
-        });
-        return entry.raw;
+        entry.subs.push(sub);
+        return makeSubHandle(entry, sub);
       }
 
-      entry = { subs: [], done: false, raw: null };
+      entry = { subs: [sub], done: false, raw: null, waiters: [] };
       __gmGetInFlight.set(key, entry);
-      entry.subs.push({
-        load: opt.onload, error: opt.onerror, timeout: opt.ontimeout,
-        abort: opt.onabort, loadend: opt.onloadend
-      });
 
       const finish = function (kind, resp) {
         if (entry.done) return;
         entry.done = true;
         __gmGetInFlight.delete(key);
         entry.subs.forEach(function (s) {
+          if (s.cancelled) return;
           try { if (s[kind]) s[kind](resp); } catch (e) {}
         });
         entry.subs.forEach(function (s) {
+          if (s.cancelled) return;
           try { if (s.loadend) s.loadend(resp); } catch (e) {}
         });
         // 成功 2xx 响应写入短期备忘
@@ -276,16 +337,21 @@
         url: opt.url,
         headers: opt.headers,
         data: opt.data,
+        responseType: opt.responseType,
+        overrideMimeType: opt.overrideMimeType,
+        nocache: opt.nocache,
+        redirect: opt.redirect,
+        fetch: opt.fetch,
         timeout: opt.timeout,
         anonymous: opt.anonymous,
-        responseType: opt.responseType,
         onload: function (r) { finish('load', r); },
         onerror: function (r) { finish('error', r); },
         ontimeout: function (r) { finish('timeout', r); },
         onabort: function (r) { finish('abort', r); }
       });
-      return entry.raw;
+      return makeSubHandle(entry, sub);
     };
+    try { GM_xmlhttpRequest = __gmWrapped; } catch (e) { window.GM_xmlhttpRequest = __gmWrapped; }
   }
 
   var __embyNetPending = new Map();
@@ -304,7 +370,8 @@
       tries++;
       return worker().catch(function (err) {
         const msg = (err && err.message) ? err.message : String(err);
-        if (tries < 3 && /429|403|Rate limit|Too Many/i.test(msg)) {
+        // 仅对限流/瞬时服务不可用 (429/503) 退避重试；403 多为鉴权失败或 WAF 拦截，盲目重试会拖慢反馈并放大风控风险
+        if (tries < 3 && /429|503|Rate limit|Too Many|Service Unavailable/i.test(msg)) {
           return new Promise(function (r) { setTimeout(r, 800 * tries + Math.random() * 400); }).then(attempt);
         }
         throw err;
@@ -323,6 +390,68 @@
   function log(m) { try { console.log('[JAVDB→Emby] ' + m); } catch (e) {} }
   log('脚本已注入页面');
   window.__javdbEmbyVersion = VERSION;
+
+  /* =======================================================================
+   * 敏感凭据油猴沙箱隔离层 (Secret Credential Sandbox - secretGet / secretSet)
+   * 1. 将高危授权凭据（Git PAT、WebDAV 密码、移动端 Token）统一隔离落盘至油猴 GM_* 沙箱，
+   *    彻底脱离宿主页面 localStorage，阻断同源页面脚本或第三方代码明文读取；
+   * 2. 启动与首次读取时自动将旧版 localStorage 明文凭据平滑迁移至 GM_* 并清除宿主侧残留；
+   * 3. 无 GM_* 存储接口的纯网页/测试环境下自动回退 localStorage，确保无损兼容。
+   * ===================================================================== */
+  const SECRET_GM_PREFIX = 'jhs_sec_';
+  const SECRET_CREDENTIAL_KEYS = ['javdb_git_token', 'javdb_webdav_pass', 'jhs_appAuthorization'];
+  function hasGmSecretStore() {
+    return typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+  }
+  function secretGet(key) {
+    if (!key) return '';
+    try {
+      if (hasGmSecretStore()) {
+        const gmKey = SECRET_GM_PREFIX + key;
+        const gmVal = GM_getValue(gmKey, '');
+        if (gmVal && typeof gmVal === 'string') {
+          try { if (localStorage.getItem(key) !== null) localStorage.removeItem(key); } catch (e) {}
+          return gmVal;
+        }
+        let legacy = '';
+        try { legacy = localStorage.getItem(key) || ''; } catch (e) {}
+        if (legacy) {
+          GM_setValue(gmKey, legacy);
+          try { localStorage.removeItem(key); } catch (e) {}
+          return legacy;
+        }
+        return '';
+      }
+      return localStorage.getItem(key) || '';
+    } catch (e) {
+      try { return localStorage.getItem(key) || ''; } catch (_e) { return ''; }
+    }
+  }
+  function secretSet(key, val) {
+    if (!key) return;
+    const clean = String(val == null ? '' : val);
+    try {
+      if (hasGmSecretStore()) {
+        GM_setValue(SECRET_GM_PREFIX + key, clean);
+        try { localStorage.removeItem(key); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (clean) localStorage.setItem(key, clean);
+      else localStorage.removeItem(key);
+    } catch (e) {}
+  }
+  function secretRemove(key) {
+    if (!key) return;
+    try {
+      if (hasGmSecretStore()) GM_setValue(SECRET_GM_PREFIX + key, '');
+    } catch (e) {}
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
+  SECRET_CREDENTIAL_KEYS.forEach(function (k) {
+    try { secretGet(k); } catch (e) {}
+  });
 
   /* =======================================================================
    * 全局基础工具函数（HTML转义与安全实体属性解析）
@@ -8562,7 +8691,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         try {
           localStorage.removeItem('jb_saved_username');
           localStorage.removeItem('jb_appAuthorization');
-          localStorage.removeItem('jhs_appAuthorization');
+          secretRemove('jhs_appAuthorization');
         } catch (err) {}
 
         // 优先直接调用隐藏原生 navbar 中的原生登出链接（由 Rails UJS 托管）
@@ -10740,9 +10869,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   const gmHttp = {
     request: function (options) {
       const opts = options || {};
-      const m = ((opts.method) || 'GET').toUpperCase();
-      const u = opts.url;
-      const dedupeKey = (m === 'GET' && u) ? ('GET ' + u) : null;
+      const dedupeKey = __buildNetDedupeKey(opts);
       const run = function () { return netTimeoutRace(gmHttpRawRequest(opts), opts.timeout || 15000); };
       try {
         if (typeof embyNetRun === 'function') return embyNetRun(dedupeKey, run);
@@ -11688,7 +11815,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     }
 
     function getAuthToken() {
-      return localStorage.getItem(APP_AUTH_KEY) || '';
+      return secretGet(APP_AUTH_KEY);
     }
 
     function getSignature() {
@@ -12343,7 +12470,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const text = await gmHttp.post(url, body, headers);
       const res = JSON.parse(text);
       if (res.success === 1 && res.data && res.data.token) {
-        localStorage.setItem(APP_AUTH_KEY, res.data.token);
+        secretSet(APP_AUTH_KEY, res.data.token);
         return res.data.token;
       }
       throw new Error(res.message || '登录失败');
@@ -12450,7 +12577,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           return;
         }
         const cleanTok = val.replace(/^Bearer\s+/i, '');
-        localStorage.setItem(APP_AUTH_KEY, cleanTok);
+        secretSet(APP_AUTH_KEY, cleanTok);
         closeModal();
         updateAuthBadge();
         if (typeof onSuccess === 'function') onSuccess();
@@ -12614,7 +12741,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             const isJwtFailure = res.action === 'JWTVerificationError' ||
               (!!getAuthToken() && res.action !== 'OfficialSessionError' && /JWT|Bearer|Token\s*已|憑證過期|凭证过期|invalid\s*token/i.test(msg));
             if (isJwtFailure) {
-              localStorage.removeItem(APP_AUTH_KEY);
+              secretRemove(APP_AUTH_KEY);
               if (listEl) {
                 listEl.innerHTML =
                   '<div style="grid-column:1/-1;text-align:center;padding:70px 20px;color:#e2e8f0;">' +
@@ -13550,7 +13677,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           skinEnabled: enabled,
           dbStatus: '就绪 (IndexedDB)',
           tokenPreview: (function () {
-            const t = localStorage.getItem('jhs_appAuthorization');
+            const t = secretGet('jhs_appAuthorization');
             if (!t) return '未登录 (免登录模式)';
             return t.slice(0, 8) + '...' + t.slice(-6);
           })(),
@@ -17255,7 +17382,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       inp.addEventListener('change', function () {
         localStorage.setItem('javdb_webdav_url', (wdUrl.value || '').trim());
         localStorage.setItem('javdb_webdav_user', (wdUser.value || '').trim());
-        localStorage.setItem('javdb_webdav_pass', (wdPass.value || '').trim());
+        secretSet('javdb_webdav_pass', (wdPass.value || '').trim());
       });
     });
 
@@ -17276,7 +17403,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const p = (wdPass.value || '').trim();
         localStorage.setItem('javdb_webdav_url', u);
         localStorage.setItem('javdb_webdav_user', user);
-        localStorage.setItem('javdb_webdav_pass', p);
+        secretSet('javdb_webdav_pass', p);
         if (!u) { setWdStatus('❌ 请先填写 WebDAV 服务地址（如 https://dav.jianguoyun.com/dav/）', true); return; }
         if (!user) { setWdStatus('❌ 请先填写 WebDAV 用户名 / 账号', true); return; }
         if (!p) { setWdStatus('❌ 请先填写 WebDAV 密码 / 应用授权码', true); return; }
@@ -17306,7 +17433,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const p = (wdPass.value || '').trim();
         localStorage.setItem('javdb_webdav_url', u);
         localStorage.setItem('javdb_webdav_user', user);
-        localStorage.setItem('javdb_webdav_pass', p);
+        secretSet('javdb_webdav_pass', p);
         if (!u || !user || !p) { setWdStatus('❌ 请先填写完整的 WebDAV 服务地址、用户名及密码', true); return; }
         isCloudSyncBusy = true;
         btnWdBackup.disabled = true;
@@ -17371,7 +17498,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         localStorage.setItem('javdb_git_api_url', (gitUrlInp.value || '').trim());
         localStorage.setItem('javdb_git_repo', (gitRepoInp.value || '').trim());
         localStorage.setItem('javdb_git_branch', (gitBranchInp.value || '').trim());
-        localStorage.setItem('javdb_git_token', (gitTokenInp.value || '').trim());
+        secretSet('javdb_git_token', (gitTokenInp.value || '').trim());
       });
     });
 
@@ -17390,7 +17517,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         localStorage.setItem('javdb_git_api_url', aUrl);
         localStorage.setItem('javdb_git_repo', repo);
         localStorage.setItem('javdb_git_branch', branch);
-        localStorage.setItem('javdb_git_token', token);
+        secretSet('javdb_git_token', token);
         if (!repo) { setGitStatus('❌ 请填写 Git 仓库（格式：owner/repo）', true); return; }
         if (!token) { setGitStatus('❌ 请填写 Git 访问令牌 (Personal Access Token)', true); return; }
         setGitStatus('正在连接 Git 仓库并验证权限...', false);
@@ -17417,7 +17544,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         localStorage.setItem('javdb_git_api_url', aUrl);
         localStorage.setItem('javdb_git_repo', repo);
         localStorage.setItem('javdb_git_branch', branch);
-        localStorage.setItem('javdb_git_token', token);
+        secretSet('javdb_git_token', token);
         if (!repo || !token) { setGitStatus('❌ 请先填写完整的 Git 仓库与 Token 凭据', true); return; }
         isCloudSyncBusy = true;
         btnGitBackup.disabled = true;
@@ -18365,9 +18492,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const wus = mask.querySelector('#wd-user');
       if (wus) wus.value = isMaskOpen ? (localStorage.getItem('javdb_webdav_user') || '') : '';
       const wp = mask.querySelector('#wd-pass');
-      if (wp) wp.value = isMaskOpen ? (localStorage.getItem('javdb_webdav_pass') || '') : '';
+      if (wp) wp.value = isMaskOpen ? secretGet('javdb_webdav_pass') : '';
       const gt = mask.querySelector('#git-token');
-      if (gt) gt.value = isMaskOpen ? (localStorage.getItem('javdb_git_token') || '') : '';
+      if (gt) gt.value = isMaskOpen ? secretGet('javdb_git_token') : '';
 
       renderFullPluginList(mask);
       renderFullSiteList(mask);
@@ -18630,9 +18757,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const wus = mask.querySelector('#wd-user');
     if (wus) wus.value = localStorage.getItem('javdb_webdav_user') || '';
     const wp = mask.querySelector('#wd-pass');
-    if (wp) wp.value = localStorage.getItem('javdb_webdav_pass') || '';
+    if (wp) wp.value = secretGet('javdb_webdav_pass');
     const gt = mask.querySelector('#git-token');
-    if (gt) gt.value = localStorage.getItem('javdb_git_token') || '';
+    if (gt) gt.value = secretGet('javdb_git_token');
     if (typeof LiquidGlass !== 'undefined') {
       requestAnimationFrame(function () {
         const dialog = mask.querySelector('.jhs-settings-dialog');
@@ -22633,19 +22760,19 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         settings: {},
         playSites: null,
         infoSites: null,
-        auth: includeCredentials ? (localStorage.getItem('jhs_appAuthorization') || '') : ''
+        auth: includeCredentials ? secretGet('jhs_appAuthorization') : ''
       };
       if (includeCredentials) {
         try {
           const sign = localStorage.getItem('jb_jdsignature');
           if (sign) config.signature = sign;
-          const wdPass = localStorage.getItem('javdb_webdav_pass');
+          const wdPass = secretGet('javdb_webdav_pass');
           const wdUser = localStorage.getItem('javdb_webdav_user');
           const wdUrl = localStorage.getItem('javdb_webdav_url');
           if (wdPass || wdUser || wdUrl) {
             config.webdav = { url: wdUrl || '', user: wdUser || '', pass: wdPass || '' };
           }
-          const gitToken = localStorage.getItem('javdb_git_token');
+          const gitToken = secretGet('javdb_git_token');
           const gitRepo = localStorage.getItem('javdb_git_repo');
           const gitBranch = localStorage.getItem('javdb_git_branch');
           const gitUrl = localStorage.getItem('javdb_git_api_url');
@@ -22715,7 +22842,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           savePreviewSiteConfigs(config.previewSites);
         }
         if (typeof config.auth === 'string' && config.auth) {
-          localStorage.setItem('jhs_appAuthorization', config.auth);
+          secretSet('jhs_appAuthorization', config.auth);
         }
         if (typeof config.signature === 'string' && config.signature) {
           localStorage.setItem('jb_jdsignature', config.signature);
@@ -22723,13 +22850,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (config.webdav && typeof config.webdav === 'object') {
           if (typeof config.webdav.url === 'string') localStorage.setItem('javdb_webdav_url', config.webdav.url);
           if (typeof config.webdav.user === 'string') localStorage.setItem('javdb_webdav_user', config.webdav.user);
-          if (typeof config.webdav.pass === 'string') localStorage.setItem('javdb_webdav_pass', config.webdav.pass);
+          if (typeof config.webdav.pass === 'string' && config.webdav.pass) secretSet('javdb_webdav_pass', config.webdav.pass);
         }
         if (config.git && typeof config.git === 'object') {
           if (typeof config.git.url === 'string') localStorage.setItem('javdb_git_api_url', config.git.url);
           if (typeof config.git.repo === 'string') localStorage.setItem('javdb_git_repo', config.git.repo);
           if (typeof config.git.branch === 'string') localStorage.setItem('javdb_git_branch', config.git.branch);
-          if (typeof config.git.token === 'string') localStorage.setItem('javdb_git_token', config.git.token);
+          if (typeof config.git.token === 'string' && config.git.token) secretSet('javdb_git_token', config.git.token);
         }
         try {
           applySettings();
