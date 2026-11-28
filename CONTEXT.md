@@ -1,6 +1,6 @@
 # JavdbEmbySkin 完整架构上下文与领域模型 (CONTEXT.md)
 
-JavdbEmbySkin 是一个在浏览器油猴环境（Tampermonkey / Violentmonkey）中运行的大型单文件 UserScript（30,924 行，v7.7.2）。它将 JAVDB 原生站点全面重构为现代化的 Emby 视觉风格，并内置了从数据采集、多级持久化、多维流式画廊、元数据纠错自愈、媒体库统计分析、多源播放矩阵，到云端多端同步与高清头像映射在内的完整多媒体数据管理系统。
+JavdbEmbySkin 是一个在浏览器油猴环境（Tampermonkey / Violentmonkey）中运行的大型单文件 UserScript（33,253 行，v7.8.0）。它将 JAVDB 原生站点全面重构为现代化的 Emby 视觉风格，并内置了从数据采集、多级持久化、多维流式画廊、元数据纠错自愈、媒体库统计分析、多源播放矩阵，到云端多端同步与高清头像映射在内的完整多媒体数据管理系统。
 
 ---
 
@@ -216,6 +216,14 @@ _Avoid_: AspectRatioFix, StretchBox, StaticVideoContainer, FixedModalSize
 聚合 JavFree、JavStore、BlogJav、ProjectJav 等外部图床的多源剧照嗅探模块。具备多级双域名净化清洗、Pixhost 缩略图大图推导升级、以及「L1 同步内存 Map + L2 IndexedDB `meta` 表 7 天 TTL」两级缓存机制，负向状态仅限单次会话。
 _Avoid_: GalleryScraper, ScreenshotLoader, ImageCrawler
 
+**JavdbAppCoverService (官方加密通道无水印封面服务)**:
+将网页端带水印封面（`*.jdbstatic.com`）映射至官方客户端加密图床（`tp.spfcas.com/rhe951l4q`），在前端完成单字节 XOR 脱壳解密与 JPEG `SOF/SOS/EOI` 二进制完整性校验后通过内存 `Blob URL` 渲染无水印原图，并通过 `data-javdb-app-cover-orig` 与持久化层严格物理隔离。
+_Avoid_: WatermarkRemover, CoverCropper, RawBlobPersistence
+
+**HdTrailerService & GMHlsLoader (多源直连高清预告片与跨域 HLS 播放引擎)**:
+挂载于详情页预览标题栏右侧（`full_hd` 图标）的纯前端四级源站直连预告片引擎（聚合 JAVDB 原生预告、无码厂商 CDN、DMM/FANZA 最高 `4K60` 签名流及 `dmmContentIdMatches` 严格防串片搜索、备用流媒体保底），集成按需加载的油猴特权 `GMHlsLoader` 突破浏览器 CORS 与 `Referer` 防盗链播放多码率 `.m3u8`，支持 1 字节 `Range` 探活、`TrailerDiag` 诊断、进度续播与分片并发下载。
+_Avoid_: BackendTrailerProxy, BlindSubstringCidMatch, RawNativeM3u8Only
+
 ---
 
 ### 8. 存储持久化、数据统计与云端同步体系 (Storage, Analytics & Cloud Sync)
@@ -326,7 +334,7 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock, SharedRawAbort
 
 ---
 
-## 架构子系统全景地图 (Architecture Map Across 30,924 Lines - v7.7.2)
+## 架构子系统全景地图 (Architecture Map Across 33,133 Lines - v7.8.0)
 
 ```
                        ┌──────────────────────────────────────────────┐
@@ -426,15 +434,15 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock, SharedRawAbort
 后续任何 AI 智能体在向用户汇报或提交代码前，必须在内部反思链（Chain of Thought）中逐项核对并确保符合以下四步交付准则：
 
 1. **[语法与静态安全]**：是否已执行 `node -c .\JavdbEmbySkin.user.js` 并确保 100% 零语法错误与未闭合语法结构？
-2. **[39条铁律红线核查]**：本次改动是否侵犯了后文 39 条业务铁律中的任何一条？必须对照本次修改所触碰的代码模块与子系统，逐条检索核查后文对应的业务铁律与历史陷阱，坚决不触碰任何既有防线。
+2. **[40条铁律红线核查]**：本次改动是否侵犯了后文 40 条业务铁律中的任何一条？必须对照本次修改所触碰的代码模块与子系统，逐条检索核查后文对应的业务铁律与历史陷阱，坚决不触碰任何既有防线。
 3. **[侵入度与重构判定]**：本次修改是否严格做到了“最小必要侵入”？是否存在用推翻重构掩盖排查不足的嫌疑？
 4. **[文档与版本原子化同步]**：若涉及版本递增，是否已将脚本头部 `@version`、脚本内部 `VERSION` 常量、`CONTEXT.md` 顶栏行数与版本号、以及 [`CHANGELOG.md`](./CHANGELOG.md) 严格按 Keep a Changelog 格式同步更新？
 
 ---
 
-## 核心“弯弯绕绕”与历史避坑铁律 (39 Critical Invariants & Gotchas)
+## 核心“弯弯绕绕”与历史避坑铁律 (40 Critical Invariants & Gotchas)
 
-这 39 条铁律是整个项目 30,924 行代码历经数十次对抗式审计与实战迭代沉淀出的硬核准则，**后续维护者与 AI 绝不可触犯**：
+这 40 条铁律是整个项目 33,133 行代码历经数十次对抗式审计与实战迭代沉淀出的硬核准则，**后续维护者与 AI 绝不可触犯**：
 
 ### 1. 绝不可混淆 `userScore` 与 `rating.score`
 * **铁律**：`m.userScore` 是 1~5 整数（用户主观打星），`m.rating.score` 是 0.0~5.0 浮点数（网站大众分）。
@@ -642,7 +650,7 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock, SharedRawAbort
 ### 38. LTX 破解专区双轨资源导流、服务端 VIP 302 重定向守卫与全景拟态流式重排准则
 * **铁律**：
   1. **服务端 302 客户端安全守卫**：官方 `/?vft=6` 路由在非 VIP 访问时会触发服务端 302 重定向。当用户启用 VIP 破解时，必须通过 `LtxViewManager` 拦截官方 LTX 按钮的跳转行为，将其转化为当前页面信息流的瞬时过滤重排开关；关闭 VIP 破解时，必须忠实回退为原生超链接跳转，严禁篡改用户原本意图或误触发 TOP250 面板接管。
-  2. **双轨资源互联规范**：专区必须提供双轨资源入口，将站内标签索引（`/tags?c7=390`）命名为「本站LTX专区」，并为第三方独立资源库（`https://ltx.libray.workers.dev/`）设立「外部LTX资源库」按钮，赋予其与关于弹窗 GitHub Star 按钮同款的 `@keyframes ghGlowing` 霓虹流光边框动画与精准的气泡悬浮提示。
+  2. **双轨资源互联、空闲增量水位线追新与手动强制刷新规范**：专区必须提供双轨资源入口，将站内标签索引（`/tags?c7=390`）命名为「本站LTX专区」，并为第三方独立资源库（`https://ltxlib.dpdns.org/`）设立「外部LTX资源库」流光按钮及详情页番号栏 `LTXlib` 快捷检索图标；索引器必须在空闲期按 6 小时周期执行 `ensureFresh()` 自动巡检，有完整本地索引时采用倒序分页水位线短路（命中已收录旧 ID 即停翻，日常收敛至 1 次请求），并在首页「LTX 破解精选」标题栏右侧提供 `.jhs-ltx-refresh-btn` 手动强制刷新图标按钮，严禁仅因首屏上新 1 部影片就在后台静默巡检时推倒重爬全部 30+ 页。
   3. **首屏层级与折叠持久化**：首页「LTX 破解精选」横轨必须严格挂载在「每周推荐」下方，工具条样式必须经由 `JavdbThemeAdapter` 100% 同步毛玻璃与液态玻璃（Liquid Glass）折射效果，控制条宽度与「每周推荐」全宽严格对齐；每周推荐封面宽度扩充至 `300px`，LTX 精选封面规格统一定为 `260px`；折叠状态必须在本地持久化。
   4. **横版封面右侧智能取景 (Right-Side Crop)**：针对宽幅（1.49:1）封套卡片，必须采用绝对定位右贴齐算法（`width: 200%; height: 100%; right: 0; object-position: right center;`），严禁居中裁切丢失右半部女优与片名核心画面。
   5. **赛博紫晶霓虹视觉与微光呼吸边框**：角标统一采用赛博紫晶霓虹渐变（`#a855f7` -> `#ec4899`），位置置于卡片左下角并严格排在「无码破解」「中文字幕」标签前；严禁常驻展示粗重边框，仅在鼠标悬停时动态显现 `1px` 细微光轮廓与柔和外发光；主页与收藏夹筛选状态必须严格解耦。
@@ -654,6 +662,11 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock, SharedRawAbort
 * **铁律**：所有高权限第三方凭据与会话密钥（`javdb_git_token`、`javdb_webdav_pass`、`jhs_appAuthorization`）的读取、写入、删除及备份导入导出，必须统一走 `secretGet` / `secretSet` / `secretRemove` 沙箱门面落盘至油猴 `GM_setValue('jhs_sec_*')`，严禁在任何新增业务分支直接调用 `localStorage.getItem` / `setItem` 明文读写上述键名；脚本启动时必须主动扫描并完成旧版 `localStorage` 明文残留的单向迁移与擦除，仅在无 `GM_*` 接口的测试环境下允许回退；导入备份恢复配置时必须校验凭据非空后再覆盖写入。
 * **陷阱**：将 GitHub PAT 或 WebDAV 密码直接存放在宿主页面 `localStorage` 会使其暴露给页面内一切同源脚本与第三方注入代码；而在在途请求合并器中若直接把底层 `entry.raw` 返回给多个订阅者，任一组件局部取消（`.abort()`）都会连带杀死其余正在等待的正常请求。
 * **参见决策**：[ADR-0035: 敏感凭据油猴沙箱隔离存储、宿主明文自愈擦除与引用计数在途请求合并加固](./docs/adr/0035-gm-sandbox-credential-isolation-and-refcounted-net-coalescing.md)
+
+### 40. 无水印封面运行期 `blob:` 句柄与数据库持久化的物理隔离及预告片纯直连准则
+* **铁律**：`JavdbAppCoverService` 将页面封面 `<img>` 替换为 XOR 解密后的内存 `blob:` URL 前，必须先将原始 HTTP 地址备份至 `data-javdb-app-cover-orig`；任何元数据提取器与图床嗅探器（`FAV.parseDetail`、`detectImgHost`、`LtxIndexManager`）必须优先读取 `data-javdb-app-cover-orig`，且 `FAV.stripHost` 必须硬性拦截一切 `blob:` 前缀（返回空串），严禁将单次会话有效的 `blob:` 地址写入 IndexedDB；开关关闭或卸载皮肤时必须还原全部原图并调用 `URL.revokeObjectURL` 回收内存。`HdTrailerService` 必须坚持 100% 纯前端源站直连与 `dmmContentIdMatches` 严格防串片比对，严禁引入受控于第三方私服的闭源解析接口。
+* **陷阱**：一旦把临时 `blob:https://javdb.com/...` 存入 IndexedDB，下次刷新浏览器后会话句柄失效，用户收藏夹封面将永久破图；而在 DMM 搜索结果校验中若退回裸子串 `indexOf` 匹配，会导致 `STAR-531` 静默误中 `1STAR-531` 播错影片。
+* **参见决策**：[ADR-0023: JAVDB 动态图床嗅探、零迁移相对路径存储与官方加密通道无水印封面架构](./docs/adr/0023-dynamic-image-host-detection-and-relative-path-storage.md)、[ADR-0028: 封面悬停双源视频预览、防抖播放与详情页多源直连高清预告片引擎架构](./docs/adr/0028-hover-preview-video-dual-source-fallback-and-debounced-playback.md)
 
 ---
 
@@ -683,12 +696,12 @@ _Avoid_: RequestDeduplication, GetCache, RequestLock, SharedRawAbort
 20. [ADR-0020: 未登录状态全链路行为拦截与数据库孤儿清洗对称性架构](./docs/adr/0020-unauthenticated-session-interception-and-symmetrical-orphan-purging.md)
 21. [ADR-0021: STEAM 风格卡牌 3D 物理倾斜与全息流光渲染流水线](./docs/adr/0021-steam-3d-card-hover-tilt-and-specular-pipeline.md)
 22. [ADR-0022: PREVIEWSYS 多站点预览图嗅探、高清图床推导与双域名清洗流水线](./docs/adr/0022-preview-sys-multi-site-sniffing-and-sanitization-pipeline.md)
-23. [ADR-0023: 动态图片 HOST 嗅探与零迁移相对路径持久化架构](./docs/adr/0023-dynamic-image-host-detection-and-relative-path-storage.md)
+23. [ADR-0023: JAVDB 动态图床嗅探、零迁移相对路径存储与官方加密通道无水印封面架构](./docs/adr/0023-dynamic-image-host-detection-and-relative-path-storage.md)
 24. [ADR-0024: GFRIENDS 高清头像映射、别名桥接与四级 CDN 容灾架构](./docs/adr/0024-gfriends-avatar-mapping-alias-bridge-and-cdn-disaster-recovery.md)
 25. [ADR-0025: 云端多端同步增量字段胜者合并算法与冲突裁决矩阵](./docs/adr/0025-cloud-sync-field-level-completeness-merge-and-conflict-resolution.md)
 26. [ADR-0026: 媒体库多维流式筛选器即时草稿状态机与共演交集算子](./docs/adr/0026-multi-dimensional-filter-draft-snapshot-and-coact-intersection-engine.md)
 27. [ADR-0027: DYNAMIC FOCUS 动态聚焦布局、视口防碰撞大图浮层与环境流光跟随架构](./docs/adr/0027-dynamic-focus-layout-collision-avoidance-and-ambient-preview.md)
-28. [ADR-0028: 封面悬停视频预览双源容灾引擎与防抖播放架构](./docs/adr/0028-hover-preview-video-dual-source-fallback-and-debounced-playback.md)
+28. [ADR-0028: 封面悬停双源视频预览、防抖播放与详情页多源直连高清预告片引擎架构](./docs/adr/0028-hover-preview-video-dual-source-fallback-and-debounced-playback.md)
 29. [ADR-0029: 排行榜路由精确解耦、TOP250 网页登录态优先拉取与运行时高频节流架构](./docs/adr/0029-rankings-route-decoupling-web-session-top250-and-runtime-throttling.md)
 30. [ADR-0030: 公开清单 40/页稳定路由切换、双语维基 MediaWiki API 跨域解析与看过评分分桶同步架构](./docs/adr/0030-public-list-routing-mediawiki-actress-resolution-and-star-bucket-sync.md)
 31. [ADR-0031: 主页「每週推薦」精选横栏隔离改造与 `/lucky`「手氣不錯」全景发现架构](./docs/adr/0031-homepage-weekly-recommend-rail-and-lucky-discovery-architecture.md)

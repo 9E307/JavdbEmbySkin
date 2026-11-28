@@ -1,12 +1,25 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.7.2
+// @version      7.8.0
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
+// @connect      tp.spfcas.com
 // @connect      fourhoi.com
 // @connect      icdn.123av.me
+// @connect      www.dmm.co.jp
+// @connect      api.dmm.com
+// @connect      cc3001.dmm.com
+// @connect      cc3001.dmm.co.jp
+// @connect      smovie.1pondo.tv
+// @connect      smovie.caribbeancom.com
+// @connect      smovie.pacopacomama.com
+// @connect      smovie.10musume.com
+// @connect      www.heyzo.com
+// @connect      my.cdn.tokyo-hot.com
+// @connect      api.javspyl.eu.org
+// @connect      cdn.jsdelivr.net
 // @connect      api.github.com
 // @connect      gitee.com
 // @connect      whatslink.info
@@ -176,7 +189,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.7.2';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.0';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -798,11 +811,13 @@
     { id: 'translate', name: '标题翻译', desc: '调用谷歌官方接口自动将日文标题翻译为中文，并在详情页展示', default: true },
     { id: 'dfPreview', name: '悬停封面大图', desc: '鼠标悬停封面弹出超清大图浮层与详细参数', default: true },
     { id: 'otherSite', name: '外部播放站点', desc: '开启后在番号详情页提供多源跳转播放；关闭时默认直接调用 JAVDB 官方播放（会员免跳转）', default: true },
-    { id: 'infoSites', name: '番号信息站点', desc: '开启后在番号后面以网站LOGO形式展示 JAVBUS、JAVLib、FANZA動画、javtxt 快捷跳转入口', default: true },
+    { id: 'infoSites', name: '番号信息站点', desc: '开启后在番号后面以网站LOGO形式展示 JAVBUS、JAVLib、FANZA動画、JAVtxt、LTXlib 快捷跳转入口', default: true },
     { id: 'infiniteScroll', name: '无限加载', desc: '浏览列表时滚动到底部自动加载下一页，免去手动点击翻页', default: true },
     { id: 'reviewListInfinite', name: '绕过JAVDB限制', desc: '为非 VIP 账号扩展完整评论与相关清单浏览和LTX破解筛选；TOP250 与热播榜优先通过 JAVDB 网页会话直读，无需移动端 Token', default: false },
     { id: 'actressInfo', name: '女优信息与收藏标记', desc: '查询女优现役/退役状态、年龄、身高、三围等体检数据，并控制女优头像红心收藏标记的显示', default: true },
     { id: 'gfriendsAvatar', name: '演员头像高清替换', desc: '开启后优先从高清头像库匹配演员头像（男女演员均支持），未匹配则平滑回退 JAVDB 官方头像', default: true },
+    { id: 'javdbAppCover', name: 'JAVDB 无水印封面', desc: '通过官方客户端加密图床通道解密加载高清无水印原图封面（含二进制帧尾完整性校验，异常自动无感回退）', default: true },
+    { id: 'hdTrailer', name: '多源高清预告片解析', desc: '在详情页预览栏提供 DMM 4K/1080p、官方与无码厂商直链及跨域 HLS 多线路预告片解析播放器', default: true },
     { id: 'quickStatusPreview', name: '状态快捷标记和预览图', desc: '在作品封面提供「想看/已看评分」快捷标记按钮，以及预览大图嗅探抓取与画廊浮层', default: false },
     { id: 'ltxFeature', name: 'LTX 影片专区与角标', desc: '开启「LTX 破解」专区索引同步、Cyber Violet 紫晶角标标注、磁力流出提示与列表联动过滤', default: true },
     { id: 'ltxRail', name: '首页 LTX 破解推荐滑轨', desc: '在 JAVDB 首页展示「✦ LTX 破解精选」横向沉浸式滑轨，发现最新流出佳作', default: true }
@@ -819,8 +834,8 @@
     return true;
   }
 
-  function setPluginEnabled(id, enabled) {
-    localStorage.setItem('javdb_plugin_' + id, enabled ? '1' : '0');
+  function setPluginEnabled(id, enabledVal) {
+    localStorage.setItem('javdb_plugin_' + id, enabledVal ? '1' : '0');
     if (id === 'translate') {
       try { syncDetailTranslation(); } catch (e) {}
     } else if (id === 'otherSite') {
@@ -831,8 +846,18 @@
       try { syncQuickStatusPreviewUI(); } catch (e) {}
     } else if (id === 'gfriendsAvatar') {
       try { if (typeof refreshAllAvatarsUI === 'function') refreshAllAvatarsUI(); } catch (e) {}
+    } else if (id === 'javdbAppCover') {
+      try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
+    } else if (id === 'hdTrailer') {
+      try {
+        if (!enabledVal && typeof HdTrailerService !== 'undefined') HdTrailerService.close();
+        if (enabled && isDetailPage()) restructureDetail(true);
+      } catch (e) {}
     } else if (id === 'ltxFeature' || id === 'ltxRail') {
       try {
+        if (enabled && isPluginEnabled('ltxFeature') && typeof LtxIndexManager !== 'undefined') {
+          LtxIndexManager.ensureFresh();
+        }
         if (typeof LtxViewManager !== 'undefined') {
           LtxViewManager.applyToAllItems();
           LtxViewManager.renderHomeRail();
@@ -2439,6 +2464,7 @@ html:not(.emby-skin) #jhs-ltx-rail {
   gap: 6px;
   margin-left: auto;
 }
+.jhs-ltx-refresh-btn,
 .jhs-ltx-arrow-btn,
 .jhs-ltx-toggle-btn {
   display: inline-flex;
@@ -2452,10 +2478,32 @@ html:not(.emby-skin) #jhs-ltx-rail {
   cursor: pointer;
   transition: all .2s ease;
 }
+.jhs-ltx-refresh-btn,
 .jhs-ltx-arrow-btn {
   width: 28px;
   height: 28px;
   padding: 0;
+}
+.jhs-ltx-refresh-btn span {
+  font-size: 16px;
+  transition: transform .25s ease, color .2s ease;
+}
+.jhs-ltx-refresh-btn:hover:not(.is-syncing) span {
+  transform: rotate(90deg);
+}
+.jhs-ltx-refresh-btn.is-syncing {
+  pointer-events: none;
+  opacity: 0.82;
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(168, 85, 247, 0.65);
+}
+.jhs-ltx-refresh-btn.is-syncing span {
+  animation: jhsLtxRefreshSpin .85s linear infinite;
+  color: #e9d5ff;
+}
+@keyframes jhsLtxRefreshSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 .jhs-ltx-arrow-btn span {
   font-size: 18px;
@@ -2465,6 +2513,7 @@ html:not(.emby-skin) #jhs-ltx-rail {
   font-size: .82em;
   font-weight: 600;
 }
+.jhs-ltx-refresh-btn:hover,
 .jhs-ltx-arrow-btn:hover,
 .jhs-ltx-toggle-btn:hover {
   background: rgba(168, 85, 247, 0.25);
@@ -3224,7 +3273,8 @@ html.emby-native-overlay-open .dropdown-menu { z-index:2147483600 !important; }
   line-height: 1.2;
 }
 .emby-preview-sniff-btn,
-.emby-preview-video-btn {
+.emby-preview-video-btn,
+.emby-preview-trailer-btn {
   position: static !important;
   opacity: 0.85 !important;
   visibility: visible !important;
@@ -3244,12 +3294,131 @@ html.emby-native-overlay-open .dropdown-menu { z-index:2147483600 !important; }
 }
 .emby-preview-sniff-btn:hover,
 .emby-preview-video-btn:hover,
-.emby-preview-video-btn.is-active {
+.emby-preview-video-btn.is-active,
+.emby-preview-trailer-btn:hover,
+.emby-preview-trailer-btn.is-active {
   opacity: 1 !important;
   transform: scale(1.08);
   color: #38bdf8 !important;
   border-color: rgba(56, 189, 248, 0.6) !important;
   box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35);
+}
+/* 融合版多源高清预告片播放器弹窗 (#emby-hd-trailer-modal) */
+.emby-hd-trailer-overlay {
+  position: fixed; inset: 0; z-index: 2147483580;
+  background: rgba(5, 8, 15, 0.78);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px; box-sizing: border-box;
+  animation: jhsFadeIn .18s ease-out;
+}
+@keyframes jhsFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.emby-hd-trailer-card {
+  width: min(980px, 94vw);
+  max-height: 92vh;
+  display: flex; flex-direction: column;
+  background: rgba(16, 20, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  overflow: hidden; color: #e2e8f0;
+  transition: width 0.22s cubic-bezier(0.2, 0, 0.2, 1);
+}
+.emby-hd-trailer-card.is-wide { width: min(1280px, 96vw); }
+.emby-hd-trailer-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 11px 16px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.emby-hd-trailer-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; font-weight: 700; color: #f8fafc; min-width: 0;
+}
+.emby-hd-trailer-badge {
+  font-size: 11px; font-weight: 600; color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.emby-hd-trailer-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.emby-hd-trailer-tbtn {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 9px; border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: all .16s ease;
+}
+.emby-hd-trailer-tbtn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #fff;
+}
+.emby-hd-trailer-tbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+.emby-hd-trailer-tbtn .material-symbols-outlined { font-size: 16px; }
+.emby-hd-trailer-close {
+  width: 28px; height: 28px; padding: 0; border-radius: 7px;
+  border: 1px solid transparent; background: rgba(255, 255, 255, 0.06);
+  color: #94a3b8; font-size: 18px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.emby-hd-trailer-close:hover { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+.emby-hd-trailer-routes {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px 16px;
+  background: rgba(0, 0, 0, 0.26);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  max-height: 86px; overflow-y: auto;
+}
+.emby-hd-route-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1; font-size: 11.5px; cursor: pointer;
+  transition: all .15s ease; white-space: nowrap;
+}
+.emby-hd-route-chip:hover { border-color: rgba(56, 189, 248, 0.5); color: #fff; }
+.emby-hd-route-chip.is-active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(56, 189, 248, 0.18));
+  border-color: #38bdf8; color: #fff; font-weight: 600;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.22);
+}
+.emby-hd-route-chip.is-dead { opacity: 0.42; text-decoration: line-through; }
+.emby-hd-route-dot { width: 6px; height: 6px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
+.emby-hd-route-dot.ok { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.7); }
+.emby-hd-route-dot.bad { background: #ef4444; }
+.emby-hd-route-dot.wait { background: #f59e0b; }
+.emby-hd-route-tag {
+  font-size: 10px; padding: 1px 5px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09); color: #94a3b8;
+}
+.emby-hd-trailer-stage {
+  position: relative; width: 100%; aspect-ratio: 16 / 9;
+  max-height: calc(92vh - 150px);
+  background: #000; display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.emby-hd-trailer-video {
+  width: 100%; height: 100%; max-height: calc(92vh - 150px);
+  object-fit: contain; background: #000; outline: none;
+}
+.emby-hd-trailer-state {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px; text-align: center; background: rgba(6, 9, 15, 0.82);
+  color: #cbd5e1; z-index: 2; overflow-y: auto;
+}
+.emby-hd-trailer-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 16px; font-size: 12px; color: #94a3b8;
+  background: rgba(255, 255, 255, 0.02);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.emby-hd-trailer-auto {
+  display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; user-select: none; color: #cbd5e1; white-space: nowrap;
 }
 /* 详情页预览视频弹窗（悬停 video_template 按钮触发，尺寸根据视频原生分辨率自适应） */
 .emby-detail-video-pop {
@@ -6104,6 +6273,12 @@ html.emby-skin.cover-hybrid .emby-play-menu.pos-bottom {
   box-shadow:0 3px 10px rgba(245,158,11,.35);
 }
 .emby-info-site-btn.emby-info-site-javtxt .emby-site-logo-fallback { color:#fbbf24; }
+
+.emby-info-site-btn.emby-info-site-ltxlib:hover {
+  border-color:rgba(168,85,247,.75);
+  box-shadow:0 3px 10px rgba(168,85,247,.42);
+}
+.emby-info-site-btn.emby-info-site-ltxlib .emby-site-logo-fallback { color:#c084fc; }
 
 /* 快捷设置下拉选择器与悬停提示 Tooltip */
 .mini-switch {
@@ -10883,17 +11058,19 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   /* =======================================================================
    * LTX 影片专区索引管理器 (LtxIndexManager)
    * 1. 自动同步 JAVDB「LTX破解」专区（/tags?c7=390）数据，建立本地高速索引表；
-   * 2. 深度融合 VIP 鉴权引擎：优先采用同源凭据（支持各类镜像站 javdb580/jdforrepam 等独立 Cookie 会话），
-   *    若探测到未登录或会员拦截（openAuthModal / /plans/ypay）则平滑走移动端授权/签名兜底；
-   * 3. 采用增量首屏校验算法：第 1 页前 30 个 ID 一致即跳过后续 30+ 页探测，极大降低带宽开销；
-   * 4. 7 天超长 TTL 本地缓存，保证秒级查询。
+   * 2. 空闲期静默自动巡检（6 小时增量周期）+ 15 分钟异常冷却保护，零首屏带宽抢占；
+   * 3. 增量水位线追新算法：本地已有索引时按最新页倒序合并，一旦命中已收录重叠水位线立即停止翻页（日常仅需 1 次请求）；
+   * 4. 顺路采集支持：用户直接浏览 /tags?c7=390 时零请求自动并入当前页番号。
    * ===================================================================== */
   const LtxIndexManager = (function () {
     const TAG_PATH = '/tags?c7=390';
     const INDEX_KEY = 'jhs_ltx_index_v1';
-    const INDEX_TTL = 7 * 24 * 60 * 60 * 1000; // 7 天
+    const INDEX_TTL = 6 * 60 * 60 * 1000; // 6 小时自动增量巡检周期
+    const FAIL_COOLDOWN = 15 * 60 * 1000; // 异常或未登录拦截 15 分钟冷却
     let cacheMem = null;
     let syncPromise = null;
+    let idleTimer = 0;
+    let lastFailAt = 0;
 
     function normalizeCode(v) {
       return String(v || '').replace(/\s+/g, '').toUpperCase();
@@ -10924,9 +11101,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
     }
 
-    function writeIndex(ids, codes, head, recent) {
+    function writeIndex(ids, codes, head, recent, customTs) {
       const payload = {
-        ts: Date.now(),
+        ts: (typeof customTs === 'number') ? customTs : Date.now(),
         ids: Array.from(ids),
         codes: Array.from(codes),
         head: Array.isArray(head) ? head.slice(0, 30) : [],
@@ -10948,29 +11125,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return cacheMem;
     }
 
-    async function fetchTagPage(page) {
-      const url = getTagUrl() + '&page=' + page;
-      let html = '';
-      try {
-        const r = await fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } });
-        if (r && r.ok) html = await r.text();
-      } catch (e) {}
-      if (!html && typeof gmHttp !== 'undefined' && gmHttp.get) {
-        try { html = await gmHttp.get(url, { 'Accept': 'text/html' }); } catch (e) {}
-      }
-
-      const headSnippet = String(html || '').slice(0, 300);
-      if (/openAuthModal|location\.href\s*=\s*["']\/login|\/plans\/ypay/i.test(headSnippet)) {
-        const err = new Error('需要登录或开启VIP权限以读取 LTX 专区');
-        err.code = 'NEED_AUTH';
-        throw err;
-      }
-
-      const doc = new DOMParser().parseFromString(html || '', 'text/html');
+    function parseItemsFromDoc(doc) {
       const items = Array.prototype.slice.call(doc.querySelectorAll('.movie-list .item'));
-      const out = { ids: [], codes: [], recent: [], maxPage: page };
-
+      const out = { ids: [], codes: [], recent: [], maxPage: 1 };
       items.forEach(function (it) {
+        if (it.closest && (it.closest('#emby-favorites-panel') || it.closest('#emby-top250-panel') || it.closest('#recommend-container'))) return;
         const a = it.querySelector('a.box[href*="/v/"], a[href*="/v/"]');
         const href = a ? (a.getAttribute('href') || '') : '';
         const m = href.match(/\/v\/([^\/?#]+)/);
@@ -10981,7 +11140,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (code) out.codes.push(code);
 
         const img = it.querySelector('.cover img');
-        const cover = img ? (img.getAttribute('src') || '') : '';
+        const cover = img ? (img.getAttribute('data-javdb-app-cover-orig') || img.getAttribute('src') || '') : '';
         const titleEl = it.querySelector('.video-title');
         const title = titleEl ? titleEl.textContent.trim() : code;
 
@@ -10994,46 +11153,139 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           });
         }
       });
-
       doc.querySelectorAll('nav.pagination a[href*="page="], .pagination a[href*="page="]').forEach(function (a) {
         const mm = (a.getAttribute('href') || '').match(/[?&]page=(\d+)/);
         if (mm) out.maxPage = Math.max(out.maxPage, parseInt(mm[1], 10) || 1);
       });
-
       return out;
+    }
+
+    async function fetchTagPage(page) {
+      const url = getTagUrl() + '&page=' + page;
+      let html = '';
+      let redirectedToAuth = false;
+      try {
+        const r = await fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } });
+        if (r && r.redirected && /\/(?:login|plans|user_sessions|users\/sign_in)/i.test(r.url || '')) {
+          redirectedToAuth = true;
+        } else if (r && r.ok) {
+          html = await r.text();
+        }
+      } catch (e) {}
+      if (!redirectedToAuth && !html && typeof gmHttp !== 'undefined' && gmHttp.get) {
+        try { html = await gmHttp.get(url, { 'Accept': 'text/html' }); } catch (e) {}
+      }
+
+      if (redirectedToAuth || /openAuthModal|location\.href\s*=\s*["']\/(?:login|plans)|\/plans\/ypay|action=["']\/user_sessions/i.test(String(html || '').slice(0, 4000))) {
+        const docCheck = html ? new DOMParser().parseFromString(html, 'text/html') : null;
+        if (redirectedToAuth || !docCheck || !docCheck.querySelector('.movie-list .item')) {
+          const err = new Error('需要登录或开启VIP权限以读取 LTX 专区');
+          err.code = 'NEED_AUTH';
+          throw err;
+        }
+      }
+
+      const doc = new DOMParser().parseFromString(html || '', 'text/html');
+      const out = parseItemsFromDoc(doc);
+      out.maxPage = Math.max(page, out.maxPage || 1);
+      return out;
+    }
+
+    let lastSyncError = null;
+
+    function notifyIndexUpdated(res) {
+      try {
+        if (typeof LtxViewManager !== 'undefined') {
+          LtxViewManager.applyToAllItems();
+          LtxViewManager.renderHomeRail();
+          if (typeof LtxViewManager.refreshHomeRailDom === 'function') {
+            LtxViewManager.refreshHomeRailDom(res, false);
+          }
+        }
+      } catch (e) {}
     }
 
     async function sync(force) {
       if (syncPromise) return syncPromise;
       const cached = readIndex();
-      const ids = new Set();
-      const codes = new Set();
-      let head = [];
-      let recent = [];
+      const hasCompleteCache = !!(cached && cached.ts > 0 && cached.ids && cached.ids.size > 0);
+      const ids = (!force && hasCompleteCache) ? new Set(cached.ids) : new Set();
+      const codes = (!force && hasCompleteCache) ? new Set(cached.codes) : new Set();
 
       syncPromise = (async function () {
+        lastSyncError = null;
         try {
-          let page = 1;
-          let maxPage = 1;
-          let emptyPages = 0;
+          const firstPart = await fetchTagPage(1);
+          if (!firstPart.ids.length && !firstPart.codes.length) {
+            lastFailAt = Date.now();
+            lastSyncError = new Error('EMPTY_LTX_LIST');
+            return cached || null;
+          }
+          lastFailAt = 0;
 
-          if (!force && cached && cached.head && cached.head.length) {
-            const firstPart = await fetchTagPage(1);
-            const sameHead = firstPart.ids.slice(0, cached.head.length).join(',') === cached.head.join(',');
-            if (sameHead && firstPart.ids.length) {
-              const renewed = writeIndex(cached.ids, cached.codes, cached.head, firstPart.recent || cached.recent);
-              return renewed;
+          const head = firstPart.ids.slice(0, 30);
+          const recent = (firstPart.recent && firstPart.recent.length) ? firstPart.recent : ((cached && cached.recent) || []);
+
+          // 分支 1：增量水位线追新（本地已有完整索引，按页合并新番号，命中旧记录水位线立即停翻）
+          if (!force && hasCompleteCache) {
+            let pageOverlap = 0;
+            firstPart.ids.forEach(function (id) {
+              if (cached.ids.has(id)) pageOverlap++;
+              ids.add(id);
+            });
+            firstPart.codes.forEach(function (c) { codes.add(c); });
+
+            let page = 2;
+            const maxIncrementalPages = Math.min(firstPart.maxPage || 1, 15);
+            while (pageOverlap === 0 && page <= maxIncrementalPages) {
+              await new Promise(function (r) { setTimeout(r, 320); });
+              try {
+                const part = await fetchTagPage(page);
+                if (!part.ids.length && !part.codes.length) break;
+                part.ids.forEach(function (id) {
+                  if (cached.ids.has(id)) pageOverlap++;
+                  ids.add(id);
+                });
+                part.codes.forEach(function (c) { codes.add(c); });
+              } catch (err) {
+                if (err && err.code === 'NEED_AUTH') throw err;
+                break;
+              }
+              page++;
             }
+
+            const renewed = writeIndex(ids, codes, head, recent, Date.now());
+            notifyIndexUpdated(renewed);
+            return renewed;
           }
 
+          // 分支 2：首次建库或手动强制全量拉取
+          firstPart.ids.forEach(function (id) { ids.add(id); });
+          firstPart.codes.forEach(function (c) { codes.add(c); });
+
+          if (!hasCompleteCache) {
+            // 首次建库：先写入第 1 页种子数据供首屏滑轨与最新角标秒用（ts=0 标记全量未完）
+            const seed = writeIndex(ids, codes, head, recent, 0);
+            notifyIndexUpdated(seed);
+          } else {
+            // 手动强制刷新且已有旧缓存：先把第 1 页最新滑轨合并预览，避免拉取历史页期间收录数从上千跳回 40
+            const previewIds = new Set(cached.ids);
+            const previewCodes = new Set(cached.codes);
+            ids.forEach(function (id) { previewIds.add(id); });
+            codes.forEach(function (c) { previewCodes.add(c); });
+            notifyIndexUpdated({ ts: cached.ts, ids: previewIds, codes: previewCodes, head: head, recent: recent });
+          }
+
+          let page = 2;
+          let maxPage = firstPart.maxPage || 1;
+          let emptyPages = 0;
+          let hadPageError = false;
+
           while (page <= maxPage && emptyPages < 2) {
+            await new Promise(function (r) { setTimeout(r, 350); });
             try {
               const part = await fetchTagPage(page);
               maxPage = Math.max(maxPage, part.maxPage || 1);
-              if (page === 1) {
-                head = part.ids.slice(0, 30);
-                recent = part.recent || [];
-              }
               if (!part.ids.length && !part.codes.length) {
                 emptyPages++;
               } else {
@@ -11043,26 +11295,78 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
               }
             } catch (err) {
               if (err && err.code === 'NEED_AUTH') throw err;
+              hadPageError = true;
               emptyPages++;
             }
             page++;
-            if (page <= maxPage) {
-              await new Promise(function (r) { setTimeout(r, 280); });
-            }
+          }
+
+          // 若中途个别分页遇到网络波动，合并既有缓存防止丢失尾部历史记录
+          if (hadPageError && hasCompleteCache) {
+            cached.ids.forEach(function (id) { ids.add(id); });
+            cached.codes.forEach(function (c) { codes.add(c); });
           }
 
           if (ids.size > 0 || codes.size > 0) {
-            return writeIndex(ids, codes, head, recent);
-          } else if (cached) {
-            return cached;
+            const full = writeIndex(ids, codes, head, recent, Date.now());
+            notifyIndexUpdated(full);
+            return full;
           }
-          return null;
+          return cached || null;
+        } catch (err) {
+          lastFailAt = Date.now();
+          lastSyncError = err || new Error('SYNC_FAILED');
+          return cached || null;
         } finally {
           syncPromise = null;
         }
       })();
 
       return syncPromise;
+    }
+
+    // 顺路白嫖：用户主动访问 /tags?c7=390 时，零网络开销将当前 DOM 卡片合并入本地索引
+    function harvestCurrentDoc() {
+      try {
+        if (!location.pathname.startsWith('/tags') || !/[?&]c7=390\b/.test(location.search)) return;
+        const parsed = parseItemsFromDoc(document);
+        if (!parsed.ids.length && !parsed.codes.length) return;
+        const cur = readIndex();
+        if (!cur) return; // 无基础索引时交由 ensureFresh 走完整同步
+        let added = 0;
+        parsed.ids.forEach(function (id) { if (!cur.ids.has(id)) { cur.ids.add(id); added++; } });
+        parsed.codes.forEach(function (c) { if (!cur.codes.has(c)) { cur.codes.add(c); added++; } });
+        const isFirstPage = !/[?&]page=(?:[2-9]|\d{2,})\b/.test(location.search);
+        if (added > 0 || isFirstPage) {
+          const nextHead = isFirstPage && parsed.ids.length ? parsed.ids.slice(0, 30) : cur.head;
+          const nextRecent = isFirstPage && parsed.recent.length ? parsed.recent : cur.recent;
+          writeIndex(cur.ids, cur.codes, nextHead, nextRecent, cur.ts);
+        }
+      } catch (e) {}
+    }
+
+    // 空闲期静默自动巡检：首次安装建库 + 每 6 小时单页增量追新
+    function ensureFresh(immediate) {
+      if (!enabled || !isPluginEnabled('ltxFeature')) return Promise.resolve(null);
+      harvestCurrentDoc();
+      if (syncPromise) return syncPromise;
+      if (lastFailAt && (Date.now() - lastFailAt) < FAIL_COOLDOWN) return Promise.resolve(readIndex());
+      const idx = readIndex();
+      if (idx && idx.ts > 0 && idx.ids.size > 0 && (Date.now() - idx.ts) < INDEX_TTL) {
+        return Promise.resolve(idx);
+      }
+      if (immediate) return sync(false);
+      if (idleTimer) return Promise.resolve(idx);
+      idleTimer = setTimeout(function () {
+        idleTimer = 0;
+        if (!enabled || !isPluginEnabled('ltxFeature')) return;
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(function () { sync(false).catch(function () {}); }, { timeout: 2000 });
+        } else {
+          sync(false).catch(function () {});
+        }
+      }, 1500);
+      return Promise.resolve(idx);
     }
 
     function isLtx(slug, code) {
@@ -11076,10 +11380,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     return {
       readIndex: readIndex,
       sync: sync,
+      ensureFresh: ensureFresh,
+      harvestCurrentDoc: harvestCurrentDoc,
       isLtx: isLtx,
       normalizeCode: normalizeCode,
       getTagUrl: getTagUrl,
-      fetchTagPage: fetchTagPage
+      fetchTagPage: fetchTagPage,
+      getLastError: function () { return lastSyncError; }
     };
   })();
 
@@ -11206,6 +11513,47 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       });
     }
 
+    function buildRailCardsHtml(items) {
+      let cardsHtml = '';
+      (items || []).slice(0, 16).forEach(function (m) {
+        cardsHtml +=
+          '<a class="jhs-ltx-rail-card" href="/v/' + escapeAttr(m.id) + '" title="' + escapeAttr(m.title) + '">' +
+            '<div class="rail-cover">' +
+              '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeAttr(m.cover) + '" alt="' + escapeAttr(m.code) + '">' +
+              '<span class="tag jhs-ltx-tag" style="position:absolute;bottom:6px;left:6px;margin:0;">✦ LTX</span>' +
+            '</div>' +
+            '<div class="rail-info">' +
+              '<div class="rail-code">' + escapeHtml(m.code) + '</div>' +
+              '<div class="rail-title">' + escapeHtml(m.title) + '</div>' +
+            '</div>' +
+          '</a>';
+      });
+      return cardsHtml;
+    }
+
+    function refreshHomeRailDom(idxData, resetScroll) {
+      const section = document.getElementById('jhs-ltx-rail');
+      if (!section) return;
+      const data = idxData || LtxIndexManager.readIndex();
+      if (!data) return;
+      const cntEl = section.querySelector('.jhs-ltx-rail-count');
+      const totalCount = (data.ids && typeof data.ids.size === 'number') ? data.ids.size : ((data.recent && data.recent.length) || 0);
+      if (cntEl && totalCount > 0) {
+        cntEl.textContent = '(' + totalCount + ' 部)';
+      }
+      if (data.recent && data.recent.length) {
+        const container = section.querySelector('.jhs-ltx-rail-container');
+        if (container) {
+          const sig = data.recent.slice(0, 16).map(function (m) { return m.id; }).join(',');
+          if (container.getAttribute('data-rail-sig') !== sig) {
+            container.innerHTML = buildRailCardsHtml(data.recent);
+            container.setAttribute('data-rail-sig', sig);
+          }
+          if (resetScroll) container.scrollLeft = 0;
+        }
+      }
+    }
+
     // 渲染首页专属横向滑轨推荐频道 (置于每周推荐下方，支持展开与收起)
     async function renderHomeRail() {
       if (!isLtxPluginEnabled() || !isLtxRailEnabled()) return;
@@ -11220,18 +11568,20 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
       if (!recCont && !mainList) return;
 
-      const idx = LtxIndexManager.readIndex();
+      let idx = LtxIndexManager.readIndex();
       let recent = (idx && idx.recent) ? idx.recent : [];
       if (!recent || !recent.length) {
         try {
-          const firstPage = await LtxIndexManager.fetchTagPage(1);
-          if (firstPage && firstPage.recent && firstPage.recent.length) {
-            recent = firstPage.recent;
+          const synced = await LtxIndexManager.ensureFresh(true);
+          if (synced && synced.recent && synced.recent.length) {
+            idx = synced;
+            recent = synced.recent;
           }
         } catch (e) {}
       }
 
       if (!recent || !recent.length) return;
+      if (document.getElementById('jhs-ltx-rail')) return;
 
       // 读取用户保存的折叠/展开状态（默认展开）
       const storedCollapsed = localStorage.getItem('jhs_ltx_rail_collapsed');
@@ -11241,20 +11591,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       section.id = 'jhs-ltx-rail';
       section.className = 'jhs-ltx-rail-section' + (isCollapsed ? ' collapsed' : '');
 
-      let cardsHtml = '';
-      recent.slice(0, 16).forEach(function (m) {
-        cardsHtml +=
-          '<a class="jhs-ltx-rail-card" href="/v/' + escapeAttr(m.id) + '" title="' + escapeAttr(m.title) + '">' +
-            '<div class="rail-cover">' +
-              '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeAttr(m.cover) + '" alt="' + escapeAttr(m.code) + '">' +
-              '<span class="tag jhs-ltx-tag" style="position:absolute;bottom:6px;left:6px;margin:0;">✦ LTX</span>' +
-            '</div>' +
-            '<div class="rail-info">' +
-              '<div class="rail-code">' + escapeHtml(m.code) + '</div>' +
-              '<div class="rail-title">' + escapeHtml(m.title) + '</div>' +
-            '</div>' +
-          '</a>';
-      });
+      const cardsHtml = buildRailCardsHtml(recent);
+      const initSig = recent.slice(0, 16).map(function (m) { return m.id; }).join(',');
 
       const totalCount = (idx && idx.ids) ? idx.ids.size : (recent.length || 0);
       const countDisplay = totalCount > 0 ? ('(' + totalCount + ' 部)') : '';
@@ -11264,12 +11602,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           '<div class="jhs-ltx-rail-left">' +
             '<span class="material-symbols-outlined rail-icon">auto_awesome</span>' +
             '<span class="jhs-ltx-rail-title">LTX 破解精选</span>' +
-            (countDisplay ? '<span class="jhs-ltx-rail-count">' + escapeHtml(countDisplay) + '</span>' : '') +
-            '<a class="jhs-ltx-ext-btn" href="https://ltx.libray.workers.dev/" target="_blank" rel="noopener noreferrer" title="访问外部LTX资源库（第三方收集站点，数据更全）">' +
+            '<span class="jhs-ltx-rail-count">' + escapeHtml(countDisplay) + '</span>' +
+            '<a class="jhs-ltx-ext-btn" href="https://ltxlib.dpdns.org/" target="_blank" rel="noopener noreferrer" title="访问外部LTX资源库（第三方收集站点，数据更全）">' +
               '<span class="material-symbols-outlined ext-icon">open_in_new</span> 外部LTX资源库' +
             '</a>' +
           '</div>' +
           '<div class="jhs-ltx-rail-actions">' +
+            '<button type="button" class="jhs-ltx-refresh-btn" title="强制重新拉取最新 LTX 破解名单" aria-label="刷新 LTX 破解名单">' +
+              '<span class="material-symbols-outlined">refresh</span>' +
+            '</button>' +
             '<button type="button" class="jhs-ltx-arrow-btn" data-dir="-1" title="向左滚动" aria-label="向左滚动">' +
               '<span class="material-symbols-outlined">chevron_left</span>' +
             '</button>' +
@@ -11283,7 +11624,40 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             '</button>' +
           '</div>' +
         '</div>' +
-        '<div class="jhs-ltx-rail-container">' + cardsHtml + '</div>';
+        '<div class="jhs-ltx-rail-container" data-rail-sig="' + escapeAttr(initSig) + '">' + cardsHtml + '</div>';
+
+      // 绑定手动强制刷新按钮事件
+      const refreshBtn = section.querySelector('.jhs-ltx-refresh-btn');
+      if (refreshBtn) {
+        const notifyLtx = function (msg) {
+          if (typeof showToast === 'function') showToast(msg);
+          else if (typeof toast === 'function') toast(msg);
+        };
+        refreshBtn.addEventListener('click', async function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (refreshBtn.classList.contains('is-syncing')) return;
+          refreshBtn.classList.add('is-syncing');
+          notifyLtx('正在重新拉取 LTX 破解名单…');
+          try {
+            const res = await LtxIndexManager.sync(true);
+            const syncErr = (typeof LtxIndexManager.getLastError === 'function') ? LtxIndexManager.getLastError() : null;
+            if (syncErr && syncErr.code === 'NEED_AUTH') {
+              notifyLtx('请先登录 JAVDB 账号或开启 VIP 破解后再刷新 LTX 名单');
+            } else if (!syncErr && res && res.ids && res.ids.size > 0) {
+              refreshHomeRailDom(res, true);
+              applyToAllItems();
+              notifyLtx('✦ LTX 破解名单已刷新（共收录 ' + res.ids.size + ' 部）');
+            } else {
+              notifyLtx('未能获取到最新 LTX 名单，请稍后重试');
+            }
+          } catch (err) {
+            notifyLtx('刷新 LTX 名单失败，请稍后重试');
+          } finally {
+            refreshBtn.classList.remove('is-syncing');
+          }
+        });
+      }
 
       // 绑定左右滚动箭头事件
       section.querySelectorAll('.jhs-ltx-arrow-btn').forEach(function (btn) {
@@ -11395,6 +11769,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       applyToAllItems: applyToAllItems,
       toggleFilter: toggleFilter,
       renderHomeRail: renderHomeRail,
+      refreshHomeRailDom: refreshHomeRailDom,
       enhanceDetailPage: enhanceDetailPage,
       initClickGuards: initClickGuards,
       updateNativeFilterButton: updateNativeFilterButton
@@ -15416,13 +15791,22 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   ];
 
   /* =======================================================================
-   * 番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt)
+   * 番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)
    * ===================================================================== */
+  const LTXLIB_SVG_ICON = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+      '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#9333ea"/><stop offset="100%" stop-color="#ec4899"/></linearGradient></defs>' +
+      '<rect width="32" height="32" rx="6" fill="url(#g)"/>' +
+      '<path d="M25.5 4.2l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z" fill="#fde047"/>' +
+      '<text x="15.5" y="23" text-anchor="middle" font-family="Arial Black,Impact,system-ui,sans-serif" font-weight="900" font-size="11.5" letter-spacing="-0.4" fill="#ffffff">LTX</text>' +
+    '</svg>'
+  );
   const DEFAULT_INFO_SITES = [
     { id: 'javbus', name: 'JAVBUS', template: 'https://www.javbus.com/{code}', icon: 'https://www.javbus.com/favicon.ico', enabled: true },
     { id: 'javlib', name: 'JAVLib', template: 'https://www.javlibrary.com/cn/vl_searchbyid.php?keyword={code}', icon: 'https://www.javlibrary.com/favicon.ico', enabled: true },
     { id: 'fanza', name: 'FANZA動画', template: 'https://www.dmm.co.jp/search/=/searchstr={code}/', icon: 'https://p.dmm.co.jp/p/favicon.ico', enabled: true },
-    { id: 'javtxt', name: 'JAVtxt', template: 'https://javtxt.com/search?type=id&q={code}', icon: 'https://javtxt.com/favicon.ico', enabled: true }
+    { id: 'javtxt', name: 'JAVtxt', template: 'https://javtxt.com/search?type=id&q={code}', icon: 'https://javtxt.com/favicon.ico', enabled: true },
+    { id: 'ltxlib', name: 'LTXlib', template: 'https://ltxlib.dpdns.org/?q={code}', icon: LTXLIB_SVG_ICON, enabled: true }
   ];
 
   function getInfoSiteConfigs() {
@@ -15434,8 +15818,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           const defMap = {};
           DEFAULT_INFO_SITES.forEach(function (d) { defMap[d.id] = d; });
           const existingIds = new Set();
+          let needsResave = false;
           arr.forEach(function (s) {
             existingIds.add(s.id);
+            if (s.template && s.template.indexOf('ltx.libray.workers.dev') !== -1) {
+              s.template = s.template.replace('ltx.libray.workers.dev', 'ltxlib.dpdns.org');
+              needsResave = true;
+            }
             if (defMap[s.id]) {
               if (!s.icon) s.icon = defMap[s.id].icon;
               if (s.enabled === undefined) s.enabled = true;
@@ -15444,8 +15833,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           DEFAULT_INFO_SITES.forEach(function (d) {
             if (!existingIds.has(d.id)) {
               arr.push(JSON.parse(JSON.stringify(d)));
+              needsResave = true;
             }
           });
+          if (needsResave) saveInfoSiteConfigs(arr);
           return arr;
         }
       }
@@ -16722,6 +17113,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
               '<div style="width:160px;"><select id="full-home-rec-mode" class="jhs-input-text"><option value="rail">单行精选横栏</option><option value="pill">默认收起胶囊</option><option value="hide">彻底隐藏</option></select></div>' +
             '</div>' +
             '<div class="jhs-item-row">' +
+              '<div class="jhs-item-info"><div class="jhs-item-name">JAVDB 无水印封面</div><div class="jhs-item-desc">自动从官方加密图床解密加载高清无水印原图封面（含二进制完整性校验，默认开启）</div></div>' +
+              '<div><input type="checkbox" id="full-javdb-app-cover" class="mini-switch"></div>' +
+            '</div>' +
+            '<div class="jhs-item-row">' +
               '<div class="jhs-item-info"><div class="jhs-item-name">主页显示「手气不错」入口</div><div class="jhs-item-desc">在首页标签栏与顶栏快捷区提供内嵌随机推荐面板；关闭后仍可由侧边抽屉打开 /lucky</div></div>' +
               '<div><input type="checkbox" id="full-lucky-tab" class="mini-switch"></div>' +
             '</div>' +
@@ -17016,6 +17411,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">翻译功能、女优信息、设置界面、插件开关、WebDAV 备份、跳转外部观看</div>' +
                 '</div>' +
                 '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
+                  '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://greasyfork.org/zh-CN/scripts/576375" target="_blank" style="color:inherit;text-decoration:none;">JAV老司机-新 ↗</a></div>' +
+                  '<div style="font-size:11px;color:#aaa;line-height:1.4;">JAVDB 无水印封面解密与校验、跨域 HLS 预告片播放与下载内核、LTX 破解标记与 LTXlib 资源联动</div>' +
+                '</div>' +
+                '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
                   '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://greasyfork.org/scripts/590818" target="_blank" style="color:inherit;text-decoration:none;">JavDB 增强：评论 & 清单无限加载 ↗</a></div>' +
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">JAVDB 评论和清单绕过会员限制展开</div>' +
                 '</div>' +
@@ -17027,7 +17426,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
                   '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://greasyfork.org/zh-CN/scripts/539525" target="_blank" style="color:inherit;text-decoration:none;">Javdb 增强脚本 ↗</a></div>' +
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">想看/看过标记状态和预览图嗅探获取</div>' +
                 '</div>' +
-                '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;grid-column:1/-1;">' +
+                '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
                   '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://github.com/gfriends/gfriends" target="_blank" style="color:inherit;text-decoration:none;">gfriends 媒体服务器演员头像仓库 ↗</a></div>' +
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">用以替换 JAVDB 官方普通头像为 Gfriends 超清写真档案</div>' +
                 '</div>' +
@@ -17149,6 +17548,14 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     if (fHomeRecMode) {
       fHomeRecMode.addEventListener('change', function () {
         onHomeRecModeChange(fHomeRecMode.value);
+      });
+    }
+    const fAppCover = mask.querySelector('#full-javdb-app-cover');
+    if (fAppCover) {
+      fAppCover.addEventListener('change', function () {
+        setPluginEnabled('javdbAppCover', fAppCover.checked);
+        if (typeof renderPluginList === 'function') renderPluginList(mask);
+        syncSettingsControls();
       });
     }
     const fLuckyTab = mask.querySelector('#full-lucky-tab');
@@ -18444,6 +18851,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (fhrm) fhrm.value = homeRecMode;
       const flt = mask.querySelector('#full-lucky-tab');
       if (flt) flt.checked = luckyTabOn;
+      const fac = mask.querySelector('#full-javdb-app-cover');
+      if (fac) fac.checked = isPluginEnabled('javdbAppCover');
 
       const rawLa = localStorage.getItem(SET_KEYS.liquidAmp);
       let laPct = 50;
@@ -19802,6 +20211,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const extraSlot = info.querySelector('.dfp-extra');
     if (extraSlot) extraSlot.innerHTML = dfPopupExtraRow(item);
     img.src = src;
+    if (typeof JavdbAppCoverService !== 'undefined' && JavdbAppCoverService.isActive()) {
+      const origUrl = srcEl.getAttribute('data-large') || srcEl.getAttribute('data-javdb-app-cover-orig') || srcEl.getAttribute('src') || '';
+      if (origUrl) JavdbAppCoverService.upgradePopupImg(img, origUrl);
+    }
     dfPopup.wh = dfPopupSize(srcEl);
     p.style.width = dfPopup.wh.w + 'px';
     dfPopupReposition();
@@ -20010,10 +20423,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const IMG_HOST_RE = /^(https?:\/\/[a-z0-9.-]*jdbstatic\.com)/i;
     let imgHostDetected = false; // 本次页面是否真实探测到 jdbstatic 图床（未探测到时不做域名迁移，避免用默认值误报）
     function detectImgHost() {
-      // 从页面里任意 jdbstatic 图片提取图床域名（封面/头像均同域）
+      // 从页面里任意 jdbstatic 图片提取图床域名（封面/头像均同域；优先读取无水印替换前保存的原始地址）
       const imgs = document.images || [];
       for (let i = 0; i < imgs.length; i++) {
-        const src = imgs[i].getAttribute('src') || imgs[i].getAttribute('data-src') || '';
+        const src = imgs[i].getAttribute('data-javdb-app-cover-orig') || imgs[i].getAttribute('src') || imgs[i].getAttribute('data-src') || '';
         const m = src.match(IMG_HOST_RE);
         if (m) { IMG_HOST = m[1]; imgHostDetected = true; return; }
       }
@@ -20024,9 +20437,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (m) { IMG_HOST = m[1]; imgHostDetected = true; return; }
       }
     }
-    // 入库：完整 URL → 路径（剥掉协议+域名）；已是路径则原样返回
+    // 入库：完整 URL → 路径（剥掉协议+域名）；严禁将运行期内存 blob: 地址写入 IndexedDB
     function stripHost(url) {
       if (!url) return url;
+      if (typeof url === 'string' && url.indexOf('blob:') === 0) return '';
       const m = url.match(/^https?:\/\/[^\/]+(\/.*)$/i);
       return m ? m[1] : url;
     }
@@ -20899,7 +21313,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
       }
       const coverEl = root.querySelector('img.video-cover');
-      const coverLarge = coverEl ? stripHost(coverEl.getAttribute('src') || '') : '';
+      const coverRawSrc = coverEl ? (coverEl.getAttribute('data-javdb-app-cover-orig') || coverEl.getAttribute('src') || '') : '';
+      const coverLarge = coverRawSrc ? stripHost(coverRawSrc) : '';
       // 金标（榜单徽章，实测结构）：.ranking-tags a.tags 内 .tag.is-dark=排名(No.N)、.tag.is-warning=金标名
       const awardEls = Array.from(root.querySelectorAll('.ranking-tags a.tags'));
       const awards = awardEls.map(function (a) {
@@ -23520,6 +23935,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         state.ltxOnly = !state.ltxOnly;
         syncLtxFavBtn();
         saveState();
+        if (state.ltxOnly && typeof LtxIndexManager !== 'undefined') {
+          const idx = LtxIndexManager.readIndex();
+          if (!idx || !idx.ids || idx.ids.size === 0) {
+            if (typeof showToast === 'function') showToast('正在后台同步 LTX 破解索引，完成后自动刷新筛选…');
+            LtxIndexManager.sync(false).then(function () {
+              if (state.ltxOnly) applyAndRender();
+            }).catch(function () {});
+          }
+        }
         applyAndRender();
       });
       bar.appendChild(ltxFavBtn);
@@ -25888,6 +26312,1876 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   } catch (e) {}
 
   /* =======================================================================
+   * JAVDB 官方客户端加密图床无水印封面服务 (JavdbAppCoverService)
+   * 1. 将网页端带水印封面 (jdbstatic.com) 映射至官方 App 加密通道 (tp.spfcas.com/rhe951l4q)；
+   * 2. 纯前端首字节异或 (1-Byte XOR) 脱壳解密，生成内存 Blob URL 无缝替换展示；
+   * 3. 内置 JPEG SOF/SOS/EOI (0xFFD9)、PNG IEND 与 WebP 帧长二进制完整性校验，截断残图自动清缓存重拉；
+   * 4. 4 并发限流队列 + 预告片播放期间挂起让路 (pause/resume) + 原图属性留底确保 IndexedDB 零 blob 泄漏。
+   * ===================================================================== */
+  const JavdbAppCoverService = (function () {
+    const APP_HOST = 'tp.spfcas.com';
+    const APP_PREFIX = '/rhe951l4q';
+    const IMG_ATTRS = ['src', 'data-src', 'data-original', 'data-lazy-src'];
+    const MAX_CONCURRENCY = 4;
+    const MAX_BLOB_CACHE = 400;
+    const FAIL_RETRY_MS = 60000;
+    const MIN_VERIFY_BYTES = 1024;
+    const TAIL_SLACK = 64;
+
+    const blobCache = new Map();   // appUrl -> blobUrl
+    const inFlight = new Map();    // appUrl -> Promise<blobUrl>
+    const failMap = new Map();     // appUrl -> 0 (permanent 403/404) | expireTs
+    const dirtySet = new Set();    // appUrls that needed cache-busting retry
+    const queue = [];
+
+    let activeCount = 0;
+    let pauseDepth = 0;
+    let paused = false;
+    let started = false;
+    let generation = 0;
+    let bustSeq = 0;
+    let observer = null;
+
+    function isActive() {
+      return !!(enabled && isPluginEnabled('javdbAppCover'));
+    }
+
+    function isBlocked(appUrl) {
+      const exp = failMap.get(appUrl);
+      if (exp === undefined) return false;
+      if (exp === 0) return true;
+      if (Date.now() >= exp) {
+        failMap.delete(appUrl);
+        return false;
+      }
+      return true;
+    }
+
+    function toAppCoverUrl(rawUrl, preferFullCover) {
+      if (!rawUrl || typeof rawUrl !== 'string') return '';
+      const trimmed = rawUrl.trim();
+      if (!trimmed || trimmed.indexOf('blob:') === 0 || trimmed.indexOf('data:') === 0) return '';
+      let u;
+      try {
+        u = new URL(trimmed, location.href);
+      } catch (e) {
+        return '';
+      }
+      const host = u.hostname.toLowerCase();
+      if (host !== APP_HOST && !/(?:^|\.)jdbstatic\.com$/i.test(host)) return '';
+      const m = u.pathname.match(/^\/(?:rhe951l4q\/)?(covers|small_covers|thumbs)\/([^\/]+)\/([^\/]+)\.jpg$/i);
+      if (!m) return '';
+      const kind = (preferFullCover || m[1].toLowerCase() === 'covers') ? 'covers' : 'small_covers';
+      let part = '', file = '';
+      try {
+        part = decodeURIComponent(m[2]).toLowerCase();
+        file = decodeURIComponent(m[3]);
+      } catch (e) {
+        return '';
+      }
+      if (!/^[a-z0-9_-]+$/i.test(part) || !/^[a-z0-9._~-]+$/i.test(file)) return '';
+      return 'https://' + APP_HOST + APP_PREFIX + '/' + kind + '/' + encodeURIComponent(part) + '/' + encodeURIComponent(file) + '.jpg';
+    }
+
+    function asBytes(buf) {
+      if (!buf) return null;
+      if (buf instanceof Uint8Array) return buf;
+      if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+      if (ArrayBuffer.isView(buf)) return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      return null;
+    }
+
+    function detectMime(bytes) {
+      const b = asBytes(bytes);
+      if (!b || b.length < 4) return '';
+      if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
+      if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
+      if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+          b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
+        return 'image/webp';
+      }
+      return '';
+    }
+
+    function decodePayload(rawBytes) {
+      const b = asBytes(rawBytes);
+      if (!b || b.length < 4) throw new Error('Empty App cover payload');
+      if (detectMime(b)) return b;
+      const key = b[0];
+      const out = new Uint8Array(b.length - 1);
+      for (let i = 1; i < b.length; i++) {
+        out[i - 1] = b[i] ^ key;
+      }
+      if (!detectMime(out)) throw new Error('Decoded App cover is not a valid image');
+      return out;
+    }
+
+    function isSofMarker(mk) {
+      return mk === 0xC0 || mk === 0xC1 || mk === 0xC2 || mk === 0xC3 ||
+             mk === 0xC5 || mk === 0xC6 || mk === 0xC7 ||
+             mk === 0xC9 || mk === 0xCA || mk === 0xCB ||
+             mk === 0xCD || mk === 0xCE || mk === 0xCF;
+    }
+
+    function isCompleteJpeg(b) {
+      let pos = 2;
+      let seenSof = false;
+      let seenSos = false;
+      while (pos < b.length) {
+        if (b[pos] !== 0xFF) return false;
+        while (pos < b.length && b[pos] === 0xFF) pos++;
+        if (pos >= b.length) return false;
+        const mk = b[pos++];
+        if (mk === 0x00) return false;
+        if (mk === 0xD9) return seenSof && seenSos && (b.length - pos) <= TAIL_SLACK;
+        if (mk === 0xD8 || (mk >= 0xD0 && mk <= 0xD7)) return false;
+        if (mk === 0x01) continue;
+        if (mk < 0xC0 || pos + 2 > b.length) return false;
+        const segLen = (b[pos] << 8) | b[pos + 1];
+        if (segLen < 2 || pos + segLen > b.length) return false;
+        if (isSofMarker(mk)) seenSof = true;
+        pos += segLen;
+        if (mk === 0xDA) {
+          seenSos = true;
+          while (pos < b.length - 1) {
+            if (b[pos] !== 0xFF) { pos++; continue; }
+            const next = b[pos + 1];
+            if (next === 0x00 || (next >= 0xD0 && next <= 0xD7)) { pos += 2; continue; }
+            if (next === 0xFF) { pos++; continue; }
+            break;
+          }
+          if (pos >= b.length - 1) return false;
+        }
+      }
+      return false;
+    }
+
+    function hasBytesNearEnd(b, sig) {
+      const floor = Math.max(0, b.length - TAIL_SLACK);
+      for (let i = b.length - sig.length; i >= floor; i--) {
+        let match = true;
+        for (let j = 0; j < sig.length; j++) {
+          if (b[i + j] !== sig[j]) { match = false; break; }
+        }
+        if (match) return true;
+      }
+      return false;
+    }
+
+    function isCompleteImage(bytes) {
+      const b = asBytes(bytes);
+      const mime = detectMime(b);
+      if (!b || !mime) return false;
+      if (b.length < MIN_VERIFY_BYTES) return true;
+      if (mime === 'image/jpeg') return isCompleteJpeg(b);
+      if (mime === 'image/png') return hasBytesNearEnd(b, [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]);
+      if (mime === 'image/webp') {
+        const riffSize = ((b[4]) | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) >>> 0;
+        return (riffSize + 8) <= b.length && (riffSize + 8) >= (b.length - TAIL_SLACK);
+      }
+      return true;
+    }
+
+    function freshUrl(url) {
+      bustSeq++;
+      return url + (url.indexOf('?') === -1 ? '?' : '&') + '_jhs_ac=' + Date.now() + '_' + bustSeq;
+    }
+
+    function fetchRawBytes(url) {
+      const xhr = __gmRawXhr || (typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null);
+      if (!xhr) return Promise.reject(new Error('GM_xmlhttpRequest unavailable'));
+      return new Promise(function (resolve, reject) {
+        xhr({
+          method: 'GET',
+          url: url,
+          responseType: 'arraybuffer',
+          timeout: 20000,
+          headers: { 'Accept': 'image/jpeg,image/*,*/*' },
+          onload: function (res) {
+            const st = Number(res && res.status) || 0;
+            if (st < 200 || st >= 400) {
+              const err = new Error('HTTP ' + st);
+              err.missing = (st === 403 || st === 404);
+              reject(err);
+              return;
+            }
+            let bytes = asBytes(res && res.response);
+            if (!bytes && res && typeof res.responseText === 'string' && res.responseText) {
+              bytes = new Uint8Array(res.responseText.length);
+              for (let i = 0; i < res.responseText.length; i++) bytes[i] = res.responseText.charCodeAt(i) & 0xFF;
+            }
+            try {
+              resolve(decodePayload(bytes));
+            } catch (decErr) {
+              decErr.invalidPayload = true;
+              reject(decErr);
+            }
+          },
+          onerror: function () { reject(new Error('Network error')); },
+          ontimeout: function () { reject(new Error('Timeout')); },
+          onabort: function () { reject(new Error('Aborted')); }
+        });
+      });
+    }
+
+    function pumpQueue() {
+      if (paused) return;
+      while (activeCount < MAX_CONCURRENCY && queue.length > 0) {
+        const job = queue.shift();
+        activeCount++;
+        Promise.resolve().then(job.run).then(job.resolve, job.reject).finally(function () {
+          activeCount--;
+          pumpQueue();
+        });
+      }
+    }
+
+    function enqueue(run) {
+      return new Promise(function (resolve, reject) {
+        queue.push({ run: run, resolve: resolve, reject: reject });
+        pumpQueue();
+      });
+    }
+
+    function pause() {
+      pauseDepth++;
+      paused = true;
+    }
+
+    function resume() {
+      pauseDepth = Math.max(0, pauseDepth - 1);
+      if (pauseDepth === 0) {
+        paused = false;
+        pumpQueue();
+      }
+    }
+
+    function storeBlobUrl(appUrl, decodedBytes) {
+      const mime = detectMime(decodedBytes) || 'image/jpeg';
+      const blobUrl = URL.createObjectURL(new Blob([decodedBytes], { type: mime }));
+      blobCache.set(appUrl, blobUrl);
+      if (blobCache.size > MAX_BLOB_CACHE) {
+        const liveBlobSet = new Set();
+        try {
+          document.querySelectorAll('img[data-javdb-app-cover]').forEach(function (el) {
+            if (el.src && el.src.indexOf('blob:') === 0) liveBlobSet.add(el.src);
+          });
+        } catch (e) {}
+        for (const entry of blobCache.entries()) {
+          if (blobCache.size <= MAX_BLOB_CACHE) break;
+          if (!liveBlobSet.has(entry[1])) {
+            try { URL.revokeObjectURL(entry[1]); } catch (e) {}
+            blobCache.delete(entry[0]);
+          }
+        }
+      }
+      return blobUrl;
+    }
+
+    function loadAppCover(appUrl) {
+      if (blobCache.has(appUrl)) return Promise.resolve(blobCache.get(appUrl));
+      if (inFlight.has(appUrl)) return inFlight.get(appUrl);
+      if (isBlocked(appUrl)) return Promise.reject(new Error('Blocked cover'));
+
+      const myGen = generation;
+      const p = enqueue(async function () {
+        if (myGen !== generation) {
+          const cancelErr = new Error('Cancelled');
+          cancelErr.cancelled = true;
+          throw cancelErr;
+        }
+        let decoded = null;
+        const initialUrl = dirtySet.has(appUrl) ? freshUrl(appUrl) : appUrl;
+        try {
+          decoded = await fetchRawBytes(initialUrl);
+        } catch (err) {
+          if (!err || !err.invalidPayload) throw err;
+        }
+        if (!decoded || !isCompleteImage(decoded)) {
+          dirtySet.add(appUrl);
+          const retried = await fetchRawBytes(freshUrl(appUrl));
+          if (!isCompleteImage(retried)) {
+            const incErr = new Error('Incomplete JPEG after retry');
+            incErr.invalidPayload = true;
+            throw incErr;
+          }
+          decoded = retried;
+        }
+        if (myGen !== generation) {
+          const cancelErr2 = new Error('Cancelled');
+          cancelErr2.cancelled = true;
+          throw cancelErr2;
+        }
+        return storeBlobUrl(appUrl, decoded);
+      });
+
+      inFlight.set(appUrl, p);
+      return p.catch(function (err) {
+        if (!err || !err.cancelled) {
+          if (myGen === generation) {
+            failMap.set(appUrl, (err && err.missing) ? 0 : (Date.now() + FAIL_RETRY_MS));
+          }
+        }
+        throw err;
+      }).finally(function () {
+        if (inFlight.get(appUrl) === p) inFlight.delete(appUrl);
+      });
+    }
+
+    function extractTargetInfo(img) {
+      if (!img || img.tagName !== 'IMG') return null;
+      if (img.classList && (img.classList.contains('rucaptcha-image') || img.classList.contains('emby-site-logo'))) return null;
+      if (img.hasAttribute('data-official-avatar') || img.hasAttribute('data-gfriends-actress')) return null;
+      if (img.id && img.closest && img.closest('#emby-df-preview')) return null; // 动态聚焦大图由 upgradePopupImg 独立按原尺寸升级
+      for (let i = 0; i < IMG_ATTRS.length; i++) {
+        const attr = IMG_ATTRS[i];
+        const val = img.getAttribute(attr) || '';
+        const appUrl = toAppCoverUrl(val, false);
+        if (appUrl) return { attr: attr, origVal: val, appUrl: appUrl };
+      }
+      return null;
+    }
+
+    function syncDetailHeroMirrors(origVal, blobUrl) {
+      try {
+        if (!isDetailPage()) return;
+        const bg = document.getElementById('emby-detail-bg');
+        if (bg) {
+          if (!bg.dataset.javdbAppCoverOrig) bg.dataset.javdbAppCoverOrig = origVal;
+          const nextBg = 'url("' + blobUrl + '")';
+          if (bg.style.backgroundImage !== nextBg) bg.style.backgroundImage = nextBg;
+        }
+        const cbImg = document.querySelector('#emby-compact-bar .ecb-poster img');
+        if (cbImg && cbImg.getAttribute('src') !== blobUrl) {
+          if (!cbImg.dataset.javdbAppCoverOrig) cbImg.dataset.javdbAppCoverOrig = cbImg.getAttribute('src') || origVal;
+          cbImg.dataset.javdbAppCover = '1';
+          cbImg.setAttribute('src', blobUrl);
+        }
+      } catch (e) {}
+    }
+
+    function applyBlobToImg(img, info, blobUrl) {
+      if (!img || !blobUrl) return;
+      if (!img.dataset.javdbAppCoverOrig) {
+        img.dataset.javdbAppCoverOrig = info.origVal;
+      }
+      img.dataset.javdbAppCover = info.appUrl;
+      for (let i = 0; i < IMG_ATTRS.length; i++) {
+        const k = IMG_ATTRS[i];
+        if (img.getAttribute(k) === info.origVal) {
+          img.setAttribute(k, blobUrl);
+        }
+      }
+      if (img.getAttribute('src') !== blobUrl) {
+        img.setAttribute('src', blobUrl);
+      }
+      if (img.classList.contains('video-cover') || (img.closest && img.closest('#emby-detail-hero .poster-wrap, .emby-detail-herocover'))) {
+        syncDetailHeroMirrors(img.dataset.javdbAppCoverOrig || info.origVal, blobUrl);
+      }
+    }
+
+    function processImg(img) {
+      if (!isActive() || !img || img.nodeType !== 1) return;
+      const info = extractTargetInfo(img);
+      if (!info) return;
+      const cachedBlob = blobCache.get(info.appUrl);
+      if (cachedBlob) {
+        if (img.getAttribute('src') !== cachedBlob) applyBlobToImg(img, info, cachedBlob);
+        return;
+      }
+      if (isBlocked(info.appUrl) || img.dataset.javdbAppCoverPending === info.appUrl) return;
+      img.dataset.javdbAppCoverPending = info.appUrl;
+      loadAppCover(info.appUrl).then(function (blobUrl) {
+        delete img.dataset.javdbAppCoverPending;
+        if (!isActive() || !img.isConnected) return;
+        const cur = extractTargetInfo(img);
+        if (cur && cur.appUrl !== info.appUrl) return;
+        applyBlobToImg(img, info, blobUrl);
+      }).catch(function () {
+        delete img.dataset.javdbAppCoverPending;
+      });
+    }
+
+    function upgradePopupImg(popupImg, origUrl) {
+      if (!isActive() || !popupImg || !origUrl) return;
+      const fullAppUrl = toAppCoverUrl(origUrl, true);
+      if (!fullAppUrl) return;
+      const cached = blobCache.get(fullAppUrl);
+      if (cached) {
+        if (popupImg.getAttribute('src') !== cached) popupImg.setAttribute('src', cached);
+        return;
+      }
+      if (isBlocked(fullAppUrl)) return;
+      popupImg.dataset.dfExpectedCover = fullAppUrl;
+      loadAppCover(fullAppUrl).then(function (blobUrl) {
+        if (!isActive() || popupImg.dataset.dfExpectedCover !== fullAppUrl) return;
+        if (typeof dfPopup !== 'undefined' && dfPopup.hidden) return;
+        if (popupImg.getAttribute('src') !== blobUrl) popupImg.setAttribute('src', blobUrl);
+      }).catch(function () {});
+    }
+
+    function scanScope(root) {
+      if (!isActive()) return;
+      const scope = root || document;
+      if (scope.nodeType === 1 && scope.tagName === 'IMG') {
+        processImg(scope);
+        return;
+      }
+      if (scope.querySelectorAll) {
+        scope.querySelectorAll('img').forEach(processImg);
+      }
+    }
+
+    function restoreImg(img) {
+      const orig = img && img.dataset ? img.dataset.javdbAppCoverOrig : '';
+      if (!img || !orig) return;
+      const curSrc = img.getAttribute('src') || '';
+      IMG_ATTRS.forEach(function (attr) {
+        const v = img.getAttribute(attr);
+        if (v === curSrc || (v && v.indexOf('blob:') === 0)) {
+          img.setAttribute(attr, orig);
+        }
+      });
+      if (img.getAttribute('src') !== orig) img.setAttribute('src', orig);
+      delete img.dataset.javdbAppCover;
+      delete img.dataset.javdbAppCoverPending;
+      delete img.dataset.javdbAppCoverOrig;
+    }
+
+    function restoreAll() {
+      document.querySelectorAll('img[data-javdb-app-cover], img[data-javdb-app-cover-orig]').forEach(restoreImg);
+      const bg = document.getElementById('emby-detail-bg');
+      if (bg && bg.dataset.javdbAppCoverOrig) {
+        bg.style.backgroundImage = 'url("' + bg.dataset.javdbAppCoverOrig + '")';
+        delete bg.dataset.javdbAppCoverOrig;
+      }
+    }
+
+    function startObserver() {
+      const target = document.documentElement || document.body;
+      if (!target || typeof MutationObserver !== 'function') return;
+      if (observer) observer.disconnect();
+      observer = new MutationObserver(function (muts) {
+        if (!isActive()) return;
+        for (let i = 0; i < muts.length; i++) {
+          const m = muts[i];
+          if (m.type === 'attributes') {
+            processImg(m.target);
+          } else if (m.addedNodes && m.addedNodes.length) {
+            for (let j = 0; j < m.addedNodes.length; j++) {
+              const n = m.addedNodes[j];
+              if (n && n.nodeType === 1) scanScope(n);
+            }
+          }
+        }
+      });
+      observer.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: IMG_ATTRS });
+    }
+
+    function start() {
+      if (started || !isActive()) return;
+      started = true;
+      scanScope(document);
+      startObserver();
+    }
+
+    function stop() {
+      generation++;
+      if (observer) { observer.disconnect(); observer = null; }
+      while (queue.length > 0) {
+        const job = queue.shift();
+        const err = new Error('Cancelled');
+        err.cancelled = true;
+        job.reject(err);
+      }
+      inFlight.clear();
+      restoreAll();
+      blobCache.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+      blobCache.clear();
+      started = false;
+    }
+
+    function sync() {
+      if (isActive()) {
+        if (!started) start();
+        else scanScope(document);
+      } else if (started) {
+        stop();
+      }
+    }
+
+    return {
+      isActive: isActive,
+      toAppCoverUrl: toAppCoverUrl,
+      decodePayload: decodePayload,
+      isCompleteImage: isCompleteImage,
+      scanScope: scanScope,
+      upgradePopupImg: upgradePopupImg,
+      pause: pause,
+      resume: resume,
+      start: start,
+      stop: stop,
+      sync: sync
+    };
+  })();
+
+  /* =======================================================================
+   * 融合版多源高清预告片解析引擎 + 跨域 HLS 播放器 (HdTrailerService)
+   * 1. 纯前端四级源站直连解析（零私有后端耦合）：
+   *    - DMM/FANZA 多候选 CID 并发试探 html5_player (最高 4K60/1080p60) + cc3001 直链与 HLS (.m3u8) + ItemList 严格防串片；
+   *    - JAVDB 详情页原生预告片嗅探；
+   *    - 一本道 / 加勒比 / パコパコママ / 天然むすめ / HEYZO / 东京热 官方无码 CDN 直链；
+   *    - javspyl 公开接口与本地 PreviewVideoEngine (123AV/MissAV) 兜底保底。
+   * 2. 融合基于 GM_xmlhttpRequest 的自定义 GMHlsLoader + 按需懒加载 hls.js，
+   *    桌面端 Chrome 无视 CORS 跨域与 Referer 防盗链直接硬解播放 DMM 多码率 m3u8。
+   * 3. 支持 1 字节 Range 线路探活断流、TrailerDiag 失败原因诊断、播放进度记忆、宽屏/画中画与 MP4/HLS 分片下载。
+   * ===================================================================== */
+  const HdTrailerService = (function () {
+    const HLS_CDN_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+    const CACHE_TTL = 10 * 60 * 1000;
+    const resolveCache = new Map();
+    const inFlightMap = new Map();
+    let hlsLibPromise = null;
+    let activeSession = null;
+
+    const DMM_QUALITIES = [
+      { quality: 'sm_s', rank: 10, text: '240p' },
+      { quality: 'dm_s', rank: 20, text: '360p' },
+      { quality: 'dmb_s', rank: 30, text: '480p' },
+      { quality: 'dmb_w', rank: 40, text: '480p 宽' },
+      { quality: 'mmb', rank: 60, text: '432p' },
+      { quality: 'mhb', rank: 70, text: '576p' },
+      { quality: 'mhb_w', rank: 75, text: '720p 宽' },
+      { quality: 'hmb', rank: 80, text: '720p' },
+      { quality: 'hhb', rank: 90, text: '1080p' },
+      { quality: 'hhbs', rank: 100, text: '1080p60' },
+      { quality: '4k', rank: 110, text: '4K' },
+      { quality: '4ks', rank: 120, text: '4K60' }
+    ];
+    const QUALITY_RANK = new Map(DMM_QUALITIES.map(function (i) { return [i.quality, i.rank]; }));
+
+    const TrailerDiag = {
+      items: [],
+      reset: function () { this.items.length = 0; },
+      note: function (stage, source, status, detail) {
+        this.items.push({ stage: stage, source: source || '', status: status || 0, detail: detail || '' });
+        if (this.items.length > 40) this.items.shift();
+      },
+      summary: function () {
+        const c = { rate: 0, nosrc: 0, geo: 0, net: 0, cidEmpty: 0 };
+        this.items.forEach(function (it) {
+          if (it.stage === 'dmm-search') {
+            if (it.status === 403 || it.status === 429 || it.status === 503) c.rate++;
+            else if (it.status === 0) c.net++;
+            else if (it.detail === 'no-match') c.nosrc++;
+          } else if (it.stage === 'dmm-cid') {
+            if (it.detail === 'geo') c.geo++;
+            else if (it.status === 403 || it.status === 429) c.cidEmpty++;
+            else if (it.status === 0) c.net++;
+          }
+        });
+        return c;
+      }
+    };
+
+    function normalizeTrailerCode(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const up = s.replace(/\s+/g, '-').replace(/^FC2[-_]?PPV[-_]?/i, 'FC2-').toUpperCase();
+      const unc = up.match(/^(?:PACOPACOMAMA|PACO|10MUSUME|10MU|1PONDO|CARIBBEANCOM|CARIBBEAN|CARIB|HEYZO)?[-_\s]*(\d{6})([-_])(\d{2,3})$/i);
+      if (unc && !/^(?:PACO|10MU|1PONDO|CARIB|HEYZO)/i.test(up)) return unc[1] + unc[2] + unc[3];
+      const compact = up.match(/^([A-Z]{2,10})(\d{3,6})$/);
+      if (compact) return compact[1] + '-' + compact[2].replace(/^0+(?=\d{3})/, '');
+      return up;
+    }
+
+    function gmReq(opt) {
+      const xhr = __gmRawXhr || (typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null);
+      if (!xhr) return Promise.reject(new Error('GM_xmlhttpRequest unavailable'));
+      return new Promise(function (resolve, reject) {
+        if (opt.signal && opt.signal.aborted) { reject(new Error('Aborted')); return; }
+        let handle = null;
+        const onAbort = function () {
+          try { if (handle && handle.abort) handle.abort(); } catch (e) {}
+          reject(new Error('Aborted'));
+        };
+        if (opt.signal) opt.signal.addEventListener('abort', onAbort, { once: true });
+        handle = xhr({
+          method: opt.method || 'GET',
+          url: opt.url,
+          headers: opt.headers || {},
+          data: opt.data,
+          responseType: opt.responseType,
+          timeout: opt.timeout || 6000,
+          onload: function (r) {
+            if (opt.signal) opt.signal.removeEventListener('abort', onAbort);
+            resolve(r);
+          },
+          onerror: function () {
+            if (opt.signal) opt.signal.removeEventListener('abort', onAbort);
+            reject(new Error('Network error'));
+          },
+          ontimeout: function () {
+            if (opt.signal) opt.signal.removeEventListener('abort', onAbort);
+            reject(new Error('Timeout'));
+          },
+          onabort: function () {
+            if (opt.signal) opt.signal.removeEventListener('abort', onAbort);
+            reject(new Error('Aborted'));
+          }
+        });
+      });
+    }
+
+    // 严格比对 DMM content_id 与目标番号，仅容忍补零位数差异与 1STAR 类单数字前缀，彻底杜绝子串播错片
+    function dmmContentIdMatches(contentId, makerProduct, idLower, idNoHyphen) {
+      if (makerProduct && makerProduct === idLower) return true;
+      if (!contentId) return false;
+      const split = function (str) {
+        const m = String(str || '').toLowerCase().match(/^(\d*)([a-z]+)(\d+)([a-z]*)$/);
+        if (!m || !m[2]) return null;
+        return { lead: m[1], maker: m[2], num: String(m[3] || '').replace(/^0+(?=\d)/, '') };
+      };
+      const a = split(contentId);
+      const b = split(idNoHyphen);
+      if (!a || !b || a.num !== b.num) return false;
+      return a.maker === b.maker || a.maker === (b.lead + b.maker) || (a.lead + a.maker) === b.maker;
+    }
+
+    function inferDmmHitsFromCode(code) {
+      const m = String(code || '').trim().match(/^(\d*[A-Z]{2,10})-(\d{2,6})$/i);
+      if (!m) return [];
+      const maker = m[1].toLowerCase();
+      const num = m[2];
+      const nums = [num];
+      const stripped = num.replace(/^0+(?=\d)/, '');
+      if (stripped && stripped !== num) nums.push(stripped);
+      nums.push(num.padStart(5, '0'), num.padStart(6, '0'), num.padStart(7, '0'));
+      const makers = [maker];
+      if (/^[a-z]/.test(maker)) makers.push('1' + maker);
+      makers.push(maker + '1');
+      const cids = [];
+      makers.forEach(function (mk) {
+        nums.forEach(function (n) {
+          const cid = mk + n;
+          if (/^[a-z0-9]{4,18}$/.test(cid) && cids.indexOf(cid) === -1) cids.push(cid);
+        });
+      });
+      const rankFn = function (cid) {
+        const isBaseMaker = cid.indexOf(maker) === 0 && !/^\d/.test(cid.slice(maker.length, maker.length + 1) === '1' && cid.length > maker.length + 5 ? '1' : '');
+        const basePenalty = (cid === maker + num.padStart(5, '0')) ? 0
+          : (cid === maker + num || (stripped && cid === maker + stripped)) ? 1
+          : (cid === maker + num.padStart(6, '0')) ? 2
+          : (cid === maker + num.padStart(7, '0')) ? 3
+          : (cid === '1' + maker + num.padStart(5, '0')) ? 4
+          : (cid === '1' + maker + num) ? 5
+          : 6;
+        return isBaseMaker ? basePenalty : basePenalty;
+      };
+      cids.sort(function (a, b) { return rankFn(a) - rankFn(b); });
+      return cids.slice(0, 7).map(function (cid) {
+        return { serviceCode: 'digital', floorCode: 'videoa', contentId: cid };
+      });
+    }
+
+    function buildDmmGuessCandidates(hit) {
+      const cid = String((hit && hit.contentId) || '').toLowerCase();
+      if (!/^[a-z0-9]{4,18}$/.test(cid)) return [];
+      const pfx = cid.slice(0, 3);
+      const out = [];
+      // HLS 多码率清单优先于低清猜测 MP4（配合 GMHlsLoader 在桌面端 Chrome 可免跨域自适应最高画质）
+      out.push({
+        url: 'https://cc3001.dmm.com/hlsvideo/freepv/' + cid[0] + '/' + pfx + '/' + cid + '/playlist.m3u8',
+        alt: 'https://cc3001.dmm.co.jp/hlsvideo/freepv/' + cid[0] + '/' + pfx + '/' + cid + '/playlist.m3u8',
+        label: 'DMM HLS 自适应 (m3u8)',
+        quality: 'hls',
+        source: 'dmm',
+        isHls: true,
+        unverified: true
+      });
+      const suffixes = [
+        { s: '_mhb_w', q: '720p' },
+        { s: '_dmb_w', q: '480p 宽' },
+        { s: '_dm_w', q: '360p' },
+        { s: '_sm_w', q: '240p' }
+      ];
+      suffixes.forEach(function (item) {
+        const mk = function (host) {
+          return 'https://' + host + '/litevideo/freepv/' + cid[0] + '/' + pfx + '/' + cid + '/' + cid + item.s + '.mp4';
+        };
+        out.push({
+          url: mk('cc3001.dmm.com'),
+          alt: mk('cc3001.dmm.co.jp'),
+          label: 'DMM 直链 ' + item.q,
+          quality: '',
+          source: 'dmm',
+          unverified: true
+        });
+      });
+      return out;
+    }
+
+    async function extractDmmTrailerLinks(hit, signal, timeoutMs) {
+      if (!hit || !hit.contentId) return null;
+      const playerUrl = (hit.serviceCode && hit.floorCode)
+        ? ('https://www.dmm.co.jp/service/digitalapi/-/html5_player/=/cid=' + hit.contentId +
+           '/mtype=AhRVShI_/service=' + hit.serviceCode + '/floor=' + hit.floorCode + '/mode=/')
+        : ('https://www.dmm.co.jp/service/digitalapi/-/html5_player/=/cid=' + hit.contentId +
+           '/v=' + Math.floor(Date.now() / 1000));
+      let r;
+      try {
+        r = await gmReq({
+          url: playerUrl,
+          timeout: timeoutMs || 4000,
+          signal: signal,
+          headers: { 'Accept-Language': 'ja-JP,ja;q=0.9', 'Cookie': 'age_check_done=1' }
+        });
+      } catch (e) {
+        TrailerDiag.note('dmm-cid', hit.contentId, 0, 'network');
+        return null;
+      }
+      const txt = (r && r.responseText) || '';
+      if (txt.indexOf('このサービスはお住まいの地域からは') >= 0) {
+        TrailerDiag.note('dmm-cid', hit.contentId, r.status || 0, 'geo');
+        return null;
+      }
+      const argsMatch = txt.match(/const\s+args\s*=\s*({[\s\S]*?});/);
+      if (!argsMatch) {
+        TrailerDiag.note('dmm-cid', hit.contentId, r.status || 0, 'no-bitrates');
+        return null;
+      }
+      let args = null;
+      try { args = JSON.parse(argsMatch[1]); } catch (e) { return null; }
+      if (!args || !Array.isArray(args.bitrates)) return null;
+      const qKeys = DMM_QUALITIES.map(function (i) { return i.quality; }).join('|');
+      const qRx = new RegExp('(' + qKeys + ')\\.mp4(?:[?#].*)?$');
+      const qMap = {};
+      args.bitrates.forEach(function (item) {
+        let u = item && item.src;
+        if (!u || typeof u !== 'string') return;
+        const m = u.match(qRx);
+        if (!m || !m[1]) return;
+        if (u.indexOf('//') === 0) u = 'https:' + u;
+        u = u.replace(/^http:/i, 'https:');
+        qMap[m[1]] = u;
+      });
+      return Object.keys(qMap).length ? qMap : null;
+    }
+
+    async function searchDmmContentIds(code, signal) {
+      const idLower = code.toLowerCase();
+      const idNoHyphen = code.replace(/-/g, '').toLowerCase();
+      const keywords = [code.replace('-', '00'), code];
+      const lists = await Promise.all(keywords.map(async function (kw) {
+        if (signal && signal.aborted) return [];
+        try {
+          const qs = new URLSearchParams({
+            api_id: 'UrwskPfkqQ0DuVry2gYL',
+            affiliate_id: '10278-996',
+            output: 'json',
+            site: 'FANZA',
+            sort: 'match',
+            keyword: kw
+          });
+          const r = await gmReq({
+            url: 'https://api.dmm.com/affiliate/v3/ItemList?' + qs.toString(),
+            headers: { 'Accept': 'application/json,text/plain,*/*' },
+            timeout: 4200,
+            signal: signal
+          });
+          let data = null;
+          try { data = JSON.parse(r.responseText || ''); } catch (e) {
+            TrailerDiag.note('dmm-search', 'DMM ItemList', r ? r.status : 0, 'not-json');
+            return [];
+          }
+          const items = (data && data.result && data.result.items) || [];
+          if (!items.length) TrailerDiag.note('dmm-search', 'DMM ItemList', r ? r.status : 0, 'no-match');
+          const out = [];
+          for (let i = 0; i < items.length && out.length < 3; i++) {
+            const it = items[i];
+            const cid = String(it.content_id || '').toLowerCase();
+            const mp = String(it.maker_product || '').toLowerCase();
+            if (!dmmContentIdMatches(cid, mp, idLower, idNoHyphen)) continue;
+            out.push({ serviceCode: it.service_code, floorCode: it.floor_code, contentId: it.content_id });
+          }
+          return out;
+        } catch (e) {
+          TrailerDiag.note('dmm-search', 'DMM ItemList', 0, 'network');
+          return [];
+        }
+      }));
+      const seen = new Set();
+      const merged = [];
+      lists.forEach(function (arr) {
+        arr.forEach(function (h) {
+          const k = [h.serviceCode, h.floorCode, h.contentId].join('|');
+          if (h.contentId && !seen.has(k)) { seen.add(k); merged.push(h); }
+        });
+      });
+      return merged.slice(0, 4);
+    }
+
+    function getOfficialJavdbTrailerUrl(code) {
+      try {
+        if (!isDetailPage()) return '';
+        const pageC = (typeof currentPageCode === 'function' ? currentPageCode() : '') || '';
+        if (pageC && normalizeTrailerCode(pageC) !== normalizeTrailerCode(code)) return '';
+        const box = document.querySelector('.preview-video-container');
+        if (!box) return '';
+        const a = box.querySelector('a[href*=".mp4"], a[href*=".m3u8"]');
+        if (a && a.href) return a.href;
+        const v = box.querySelector('video');
+        if (v) {
+          if (v.src && /^https?:/i.test(v.src)) return v.src;
+          const s = v.querySelector('source[src]');
+          if (s && s.src) return s.src;
+        }
+      } catch (e) {}
+      return '';
+    }
+
+    function buildStudioDirectSources(rawCode) {
+      const id = String(rawCode || '').trim();
+      const out = [];
+      const pondo = id.match(/^(?:1pondo[-_])?(\d{6})[-_](\d{3})$/i);
+      if (pondo) {
+        const slug = pondo[1] + '_' + pondo[2];
+        out.push({ url: 'https://smovie.1pondo.tv/sample/movies/' + slug + '/720p.mp4', label: '一本道直链 720p', quality: 'hmb', source: 'direct' });
+        out.push({ url: 'https://smovie.1pondo.tv/sample/movies/' + slug + '/480p.mp4', label: '一本道直链 480p', quality: 'dmb_s', source: 'direct' });
+      }
+      const carib = id.match(/^(?:carib(?:bean)?|caribbeancom)[-_]?(\d{6})[-_](\d{3})$/i);
+      if (carib) {
+        out.push({ url: 'https://smovie.caribbeancom.com/sample/movies/' + carib[1] + '_' + carib[2] + '/480p.mp4', label: '加勒比直链 480p', quality: 'dmb_s', source: 'direct' });
+      }
+      const paco = id.match(/^(?:paco(?:pacomama)?)[-_]?(\d{6})[-_](\d{3})$/i);
+      if (paco) {
+        out.push({ url: 'https://smovie.pacopacomama.com/sample/movies/' + paco[1] + '_' + paco[2] + '/480p.mp4', label: 'Pacopacomama 480p', quality: 'dmb_s', source: 'direct' });
+      }
+      const tenmu = id.match(/^(?:10mu(?:sume)?)[-_]?(\d{6})[-_](\d{2,3})$/i);
+      if (tenmu) {
+        out.push({ url: 'https://smovie.10musume.com/sample/movies/' + tenmu[1] + '_' + tenmu[2] + '/480p.mp4', label: '天然むすめ 480p', quality: 'dmb_s', source: 'direct' });
+      }
+      const heyzo = id.match(/^heyzo[-_]?(\d{3,5})$/i);
+      if (heyzo) {
+        out.push({ url: 'https://www.heyzo.com/contents/3000/' + heyzo[1] + '/sample.mp4', label: 'HEYZO 官方直链', quality: 'dmb_s', source: 'direct' });
+      }
+      const th = id.match(/^(?:tokyo[-_]?hot[-_]?)?([kn])[-_]?0*(\d{1,6})$/i);
+      if (th) {
+        out.push({ url: 'https://my.cdn.tokyo-hot.com/media/samples/' + th[1].toLowerCase() + th[2].padStart(4, '0') + '.mp4', label: '东京热官方直链', quality: 'dmb_s', source: 'direct' });
+      }
+      return out;
+    }
+
+    async function queryJavSpylUrl(code, signal) {
+      try {
+        const r = await gmReq({
+          url: 'https://api.javspyl.eu.org/api/',
+          method: 'POST',
+          timeout: 1200,
+          signal: signal,
+          headers: { 'Origin': 'https://api.javspyl.eu.org', 'Content-Type': 'application/x-www-form-urlencoded' },
+          data: 'ID=' + encodeURIComponent(code)
+        });
+        const j = JSON.parse((r && r.responseText) || '{}');
+        if (j && j.info && j.info.url) {
+          return 'https://' + String(j.info.url).replace(/^https?:\/\//i, '');
+        }
+      } catch (e) {}
+      return '';
+    }
+
+    function cleanSource(s) {
+      return {
+        url: s.url,
+        alt: s.alt || '',
+        label: s.label,
+        quality: s.quality || '',
+        source: s.source || '',
+        isHls: !!(s.isHls || /\.m3u8(?:[?#]|$)/i.test(s.url || '')),
+        unverified: !!s.unverified
+      };
+    }
+
+    function getQualityText(q) {
+      const hit = DMM_QUALITIES.find(function (i) { return i.quality === q; });
+      return hit ? hit.text : q;
+    }
+
+    async function doResolve(rawCode, cacheKey, notify) {
+      TrailerDiag.reset();
+      const code = normalizeTrailerCode(rawCode);
+      const sources = [];
+      const seen = new Set();
+      const push = function (item) {
+        if (!item || !item.url || seen.has(item.url)) return;
+        seen.add(item.url);
+        sources.push(cleanSource(item));
+      };
+
+      // 1. JAVDB 页面现成原生预告片（0 延迟立即可用）
+      const officialUrl = getOfficialJavdbTrailerUrl(rawCode);
+      if (officialUrl) {
+        push({ url: officialUrl, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
+        notify(sources);
+      }
+
+      // 2. 无码厂商官方直链
+      buildStudioDirectSources(rawCode).forEach(push);
+      if (sources.length) notify(sources);
+
+      // 3. DMM / FANZA 高清多码率直连 + HLS
+      if (/^\d*[A-Z]{2,10}-\d{2,6}$/i.test(code) && !/^FC2-/i.test(code) && code.indexOf('VR-') === -1) {
+        try {
+          const inferredHits = inferDmmHitsFromCode(code);
+          if (inferredHits.length) {
+            buildDmmGuessCandidates(inferredHits[0]).forEach(push);
+            notify(sources);
+          }
+          let qualityMaps = [];
+          if (inferredHits.length) {
+            const maps = await Promise.all(inferredHits.map(function (h) {
+              return extractDmmTrailerLinks(h, null, 2800);
+            }));
+            maps.forEach(function (m) { if (m) qualityMaps.push(m); });
+          }
+          if (!qualityMaps.length) {
+            const searchedHits = await searchDmmContentIds(code, null);
+            const maps2 = await Promise.all(searchedHits.slice(0, 3).map(function (h) {
+              return extractDmmTrailerLinks(h, null, 3500);
+            }));
+            maps2.forEach(function (m) { if (m) qualityMaps.push(m); });
+          }
+          const dmmVerified = [];
+          const dmmSeen = new Set();
+          qualityMaps.forEach(function (qm) {
+            Object.keys(qm).forEach(function (q) {
+              const u = qm[q];
+              if (!u || dmmSeen.has(u)) return;
+              dmmSeen.add(u);
+              dmmVerified.push({
+                url: u,
+                label: 'DMM/FANZA ' + getQualityText(q),
+                quality: q,
+                source: 'dmm',
+                unverified: false
+              });
+            });
+          });
+          dmmVerified.sort(function (a, b) {
+            return (QUALITY_RANK.get(b.quality) || 0) - (QUALITY_RANK.get(a.quality) || 0);
+          });
+          dmmVerified.forEach(push);
+          if (dmmVerified.length) notify(sources);
+        } catch (e) {}
+      }
+
+      // 4. 公开接口与本地双源引擎 (123AV/MissAV) 终极保底
+      const hasVerified = sources.some(function (s) { return !s.unverified; });
+      if (!hasVerified) {
+        const spylUrl = await queryJavSpylUrl(code, null);
+        if (spylUrl) push({ url: spylUrl, label: 'javspyl 备用源', quality: '', source: 'javspyl' });
+        if (!sources.some(function (s) { return !s.unverified; }) && typeof getPreviewVideoBlobUrl === 'function') {
+          try {
+            const fallbackBlob = await getPreviewVideoBlobUrl(rawCode);
+            if (fallbackBlob) {
+              push({ url: fallbackBlob, label: '流媒体预览源 (123AV/MissAV)', quality: 'dmb_s', source: 'stream' });
+            }
+          } catch (e) {}
+        }
+      }
+
+      const finalOut = sources.map(cleanSource);
+      // 仅在包含已验证非 blob 线路时写 10 分钟缓存（blob 会随 dfVideoCache FIFO 回收）
+      const cacheable = finalOut.filter(function (s) { return s.url.indexOf('blob:') !== 0; });
+      if (cacheable.length && cacheable.some(function (s) { return !s.unverified; })) {
+        resolveCache.set(cacheKey, { sources: cacheable, expires: Date.now() + CACHE_TTL });
+        if (resolveCache.size > 80) resolveCache.delete(resolveCache.keys().next().value);
+      }
+      if (finalOut.length) notify(finalOut);
+      return finalOut;
+    }
+
+    function resolve(rawCode, onUpdate) {
+      const key = normalizeTrailerCode(rawCode) || String(rawCode || '').trim().toUpperCase();
+      if (!key) return Promise.resolve([]);
+      const cached = resolveCache.get(key);
+      if (cached && cached.expires > Date.now()) {
+        const copy = cached.sources.map(cleanSource);
+        if (onUpdate && copy.length) onUpdate(copy);
+        return Promise.resolve(copy);
+      }
+      const existing = inFlightMap.get(key);
+      if (existing) {
+        if (onUpdate && existing._addListener) existing._addListener(onUpdate);
+        return existing.then(function (list) { return list.map(cleanSource); });
+      }
+      const listeners = [];
+      if (onUpdate) listeners.push(onUpdate);
+      const notify = function (list) {
+        const snap = list.map(cleanSource);
+        listeners.forEach(function (fn) { try { fn(snap); } catch (e) {} });
+      };
+      const task = doResolve(rawCode, key, notify).finally(function () {
+        inFlightMap.delete(key);
+      });
+      task._addListener = function (fn) { if (typeof fn === 'function') listeners.push(fn); };
+      inFlightMap.set(key, task);
+      return task;
+    }
+
+    function prefetch(rawCode) {
+      if (!rawCode || !isPluginEnabled('hdTrailer')) return;
+      resolve(rawCode, null).catch(function () {});
+    }
+
+    // 1 字节 Range 探活：收到 200/206 响应头立即 abort() 断流，避免后台跑满整部 MP4
+    function probeUrl(url) {
+      if (!url || url.indexOf('blob:') === 0) return Promise.resolve(true);
+      const xhr = __gmRawXhr || (typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null);
+      if (!xhr) return Promise.resolve(null);
+      return new Promise(function (resolveProbe) {
+        let done = false;
+        let req = null;
+        const isHls = /\.m3u8(?:[?#]|$)/i.test(url);
+        const abortRaw = function () { try { if (req && req.abort) req.abort(); } catch (e) {} };
+        const finish = function (val) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolveProbe(val);
+        };
+        const timer = setTimeout(function () { finish(null); abortRaw(); }, 5500);
+        try {
+          const headers = isHls
+            ? { 'Accept': 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*', 'Referer': 'https://www.dmm.co.jp/' }
+            : { 'Range': 'bytes=0-0', 'Accept': '*/*' };
+          req = xhr({
+            method: 'GET',
+            url: url,
+            headers: headers,
+            timeout: 5500,
+            anonymous: true,
+            onreadystatechange: function (r) {
+              if (done || !r || r.readyState < 2 || !r.status) return;
+              if (r.status === 200 || r.status === 206) {
+                finish(true);
+                if (!isHls) abortRaw();
+              } else if (r.status >= 400) {
+                finish(false);
+                abortRaw();
+              }
+            },
+            onload: function (r) {
+              if (isHls) {
+                const ok = (r.status === 200) && /#EXTM3U/i.test(String(r.responseText || '').slice(0, 128));
+                finish(ok);
+              } else {
+                finish(r.status === 200 || r.status === 206);
+              }
+            },
+            onerror: function () { finish(false); },
+            ontimeout: function () { finish(false); },
+            onabort: function () { finish(null); }
+          });
+        } catch (e) { finish(false); }
+      });
+    }
+
+    // 融合自 laosiji 的免跨域 GMHlsLoader + 按需懒加载 hls.js（突破桌面 Chrome 无法直播防盗链 m3u8 的限制）
+    function loadHlsClass() {
+      const existing = window.Hls || (typeof unsafeWindow !== 'undefined' && unsafeWindow && unsafeWindow.Hls);
+      if (existing && typeof existing.isSupported === 'function' && existing.isSupported()) {
+        return Promise.resolve(existing);
+      }
+      if (hlsLibPromise) return hlsLibPromise;
+      hlsLibPromise = gmReq({ url: HLS_CDN_URL, timeout: 15000 }).then(function (r) {
+        if (!r || r.status < 200 || r.status >= 300 || !r.responseText) return null;
+        try {
+          const factory = new Function('window', 'self', 'globalThis', r.responseText + '\n;return window.Hls || self.Hls || (typeof Hls !== "undefined" ? Hls : null);');
+          const scope = {};
+          const HlsCls = factory.call(window, window, window, window) || window.Hls || scope.Hls;
+          if (HlsCls && typeof HlsCls.isSupported === 'function' && HlsCls.isSupported()) {
+            window.Hls = HlsCls;
+            return HlsCls;
+          }
+        } catch (e) { log('hls.js 初始化失败: ' + e.message); }
+        return null;
+      }).catch(function () {
+        hlsLibPromise = null;
+        return null;
+      });
+      return hlsLibPromise;
+    }
+
+    function createGmHlsLoaderClass() {
+      const xhr = __gmRawXhr || GM_xmlhttpRequest;
+      return class GMHlsLoader {
+        constructor(config) {
+          this.config = config;
+          this.context = null;
+          this.callbacks = null;
+          this.loader = null;
+          this.requestId = 0;
+          this.stats = this.makeStats();
+        }
+        makeStats() {
+          return {
+            aborted: false, loaded: 0, retry: 0, total: 0, chunkCount: 0, bwEstimate: 0,
+            trequest: 0, tfirst: 0, tload: 0,
+            loading: { start: 0, first: 0, end: 0 },
+            parsing: { start: 0, end: 0 },
+            buffering: { start: 0, first: 0, end: 0 }
+          };
+        }
+        destroy() { this.abort(); }
+        abort() {
+          if (this.stats) this.stats.aborted = true;
+          this.requestId++;
+          try { if (this.loader && this.loader.abort) this.loader.abort(); } catch (e) {}
+          this.loader = null;
+        }
+        load(context, config, callbacks) {
+          const reqId = ++this.requestId;
+          this.context = context;
+          this.callbacks = callbacks;
+          const url = context.url;
+          const isBin = context.responseType === 'arraybuffer' || /\.(?:ts|m4s|mp4|key)(?:[?#]|$)/i.test(url);
+          const now = performance.now();
+          const st = this.stats = this.makeStats();
+          st.trequest = now; st.tfirst = now; st.tload = now; st.loading.start = now;
+          const headers = {
+            'Accept': isBin ? '*/*' : 'application/vnd.apple.mpegurl, application/x-mpegURL, */*'
+          };
+          if (/dmm\.co(?:m|\.jp)/i.test(url)) {
+            headers['Referer'] = 'https://www.dmm.co.jp/';
+          }
+          if (context.rangeStart !== undefined && context.rangeEnd !== undefined) {
+            headers['Range'] = 'bytes=' + context.rangeStart + '-' + (context.rangeEnd - 1);
+          }
+          this.loader = xhr({
+            method: 'GET',
+            url: url,
+            responseType: isBin ? 'arraybuffer' : 'text',
+            timeout: 20000,
+            headers: headers,
+            onprogress: function (ev) {
+              if (reqId !== this.requestId || st.aborted) return;
+              st.loaded = Number((ev && ev.loaded) || st.loaded || 0);
+              st.total = Number((ev && ev.total) || st.total || st.loaded || 0);
+              if (!st.loading.first && st.loaded > 0) st.loading.first = performance.now();
+              if (st.loaded > 0 && callbacks.onProgress) callbacks.onProgress(st, context, undefined, null);
+            }.bind(this),
+            onload: function (res) {
+              if (reqId !== this.requestId || st.aborted) return;
+              const code = Number(res.status || 0);
+              const endNow = performance.now();
+              st.tload = endNow; st.loading.end = endNow;
+              st.loading.first = st.loading.first || endNow;
+              if (code < 200 || code >= 300) {
+                if (callbacks.onError) callbacks.onError({ code: code, text: res.statusText || '', url: url }, context, null, st);
+                return;
+              }
+              let data = res.response !== undefined ? res.response : (res.responseText || '');
+              if (isBin && !(data instanceof ArrayBuffer)) {
+                if (ArrayBuffer.isView(data)) {
+                  data = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+                } else {
+                  const txt = String(data || '');
+                  const u8 = new Uint8Array(txt.length);
+                  for (let i = 0; i < txt.length; i++) u8[i] = txt.charCodeAt(i) & 0xFF;
+                  data = u8.buffer;
+                }
+              }
+              st.loaded = (data && (data.byteLength || data.length)) || st.loaded || 0;
+              st.total = st.total || st.loaded;
+              if (callbacks.onSuccess) {
+                callbacks.onSuccess({ data: data, url: res.finalUrl || url }, st, context, { code: code, url: res.finalUrl || url });
+              }
+            }.bind(this),
+            onerror: function () {
+              if (reqId !== this.requestId || st.aborted) return;
+              if (callbacks.onError) callbacks.onError({ code: 0, text: 'network error', url: url }, context, null, st);
+            }.bind(this),
+            ontimeout: function () {
+              if (reqId !== this.requestId || st.aborted) return;
+              if (callbacks.onTimeout) callbacks.onTimeout(st, context, null);
+            }.bind(this)
+          });
+        }
+      };
+    }
+
+    function renderDiagHtml(kind, srcList) {
+      const s = TrailerDiag.summary();
+      let title = '未找到可用预告片源';
+      let desc = '已尝试：JAVDB 原生预告 / DMM 高清画质与 HLS / 无码厂商直链 / 备用流媒体源。';
+      let tip = '';
+      if (kind === 'timeout') {
+        title = '解析响应超时';
+        desc = '网络响应较慢，可关闭窗口后重新点击重试。';
+      } else if (s.rate > 0) {
+        title = 'DMM 接口触发频率限制 (HTTP 403/429)';
+        desc = 'DMM/FANZA 搜索接口暂时限制了当前出口 IP，并非该番号没有预告片。';
+        tip = '建议稍等片刻或切换代理节点后再试。';
+      } else if (s.geo > 0) {
+        title = 'DMM 判定当前网络为受限地区';
+        desc = '该作品在 DMM 限制仅日本地区可获取预览流。';
+        tip = '建议切换日本出口代理再试，或直接使用右侧外部播放站点。';
+      } else if (s.nosrc > 0) {
+        title = '该番号在 DMM/FANZA 未收录对应商品';
+        desc = '商品检索正常返回，但未匹配到该番号的官方预告片。';
+      } else if (s.cidEmpty > 0) {
+        title = '该作品在 DMM 未提供预览视频';
+        desc = '已定位到商品，但官方未上传免费试看片段。';
+      } else if (kind === 'play-failed') {
+        title = '已解析到片源，但所有线路加载失败';
+        desc = '可能由于当前网络环境到源站 CDN 连接中断或防盗链阻断。';
+      }
+      const triedTxt = (kind === 'play-failed' && srcList && srcList.length)
+        ? ('<div style="margin-top:8px;font-size:11.5px;color:#64748b;">已尝试线路：' + srcList.map(function (x) { return escapeHtml(x.label); }).join('、') + '</div>')
+        : '';
+      return '<div style="max-width:480px;line-height:1.6;">' +
+        '<div style="font-size:15px;font-weight:700;color:#f1f5f9;">' + escapeHtml(title) + '</div>' +
+        '<div style="font-size:12.5px;color:#94a3b8;margin-top:6px;">' + escapeHtml(desc) + '</div>' +
+        (tip ? '<div style="font-size:12px;color:#38bdf8;margin-top:6px;">' + escapeHtml(tip) + '</div>' : '') +
+        triedTxt +
+      '</div>';
+    }
+
+    function saveBlobDownload(blob, filename) {
+      const a = document.createElement('a');
+      const objUrl = URL.createObjectURL(blob);
+      a.href = objUrl;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        a.remove();
+        try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      }, 10000);
+    }
+
+    async function downloadRouteMedia(route, code, onProgress, signal) {
+      const safeName = (String(code || 'trailer') + '-' + String(route.label || 'HD')).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 72);
+      const xhr = __gmRawXhr || GM_xmlhttpRequest;
+      const fetchBytes = function (u, extraHeaders) {
+        return new Promise(function (resolveB, rejectB) {
+          if (signal && signal.aborted) { rejectB(new Error('已取消')); return; }
+          let h = null;
+          const onAb = function () { try { if (h && h.abort) h.abort(); } catch (e) {} rejectB(new Error('已取消')); };
+          if (signal) signal.addEventListener('abort', onAb, { once: true });
+          const hdrs = Object.assign({ 'Accept': '*/*' }, extraHeaders || {});
+          if (/dmm\.co(?:m|\.jp)/i.test(u)) hdrs['Referer'] = 'https://www.dmm.co.jp/';
+          h = xhr({
+            method: 'GET',
+            url: u,
+            responseType: 'arraybuffer',
+            timeout: 180000,
+            headers: hdrs,
+            onprogress: function (ev) {
+              if (!route.isHls && ev && ev.total > 0 && onProgress) {
+                onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+              }
+            },
+            onload: function (res) {
+              if (signal) signal.removeEventListener('abort', onAb);
+              if (!res || res.status < 200 || res.status >= 300) {
+                rejectB(new Error('HTTP ' + (res ? res.status : 0)));
+                return;
+              }
+              const b = res.response instanceof ArrayBuffer ? new Uint8Array(res.response) : new Uint8Array(0);
+              resolveB(b);
+            },
+            onerror: function () { if (signal) signal.removeEventListener('abort', onAb); rejectB(new Error('网络错误')); },
+            ontimeout: function () { if (signal) signal.removeEventListener('abort', onAb); rejectB(new Error('下载超时')); }
+          });
+        });
+      };
+
+      if (route.url.indexOf('blob:') === 0) {
+        const resp = await fetch(route.url);
+        const blob = await resp.blob();
+        saveBlobDownload(blob, safeName + '.mp4');
+        return;
+      }
+
+      if (!route.isHls) {
+        const bytes = await fetchBytes(route.url);
+        saveBlobDownload(new Blob([bytes], { type: 'video/mp4' }), safeName + '.mp4');
+        return;
+      }
+
+      // HLS 分片并发下载合并
+      const resolveRel = function (base, rel) { try { return new URL(rel.trim(), base).href; } catch (e) { return rel.trim(); } };
+      let plUrl = route.url;
+      let plText = new TextDecoder('utf-8').decode(await fetchBytes(plUrl, { 'Accept': 'application/vnd.apple.mpegurl,*/*' }));
+      if (/#EXT-X-STREAM-INF:/i.test(plText)) {
+        const lines = plText.split(/\r?\n/);
+        let bestUrl = '';
+        let bestBw = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].indexOf('#EXT-X-STREAM-INF:') === 0) {
+            const bwM = lines[i].match(/BANDWIDTH=(\d+)/i);
+            const bw = bwM ? parseInt(bwM[1], 10) : 0;
+            for (let j = i + 1; j < lines.length; j++) {
+              const uLine = lines[j].trim();
+              if (!uLine) continue;
+              if (uLine.charAt(0) !== '#' && bw >= bestBw) {
+                bestBw = bw;
+                bestUrl = resolveRel(plUrl, uLine);
+              }
+              break;
+            }
+          }
+        }
+        if (!bestUrl) throw new Error('未找到可用 HLS 子流');
+        plUrl = bestUrl;
+        plText = new TextDecoder('utf-8').decode(await fetchBytes(plUrl, { 'Accept': 'application/vnd.apple.mpegurl,*/*' }));
+      }
+      const segUrls = [];
+      plText.split(/\r?\n/).forEach(function (ln) {
+        const t = ln.trim();
+        if (t && t.charAt(0) !== '#') segUrls.push(resolveRel(plUrl, t));
+      });
+      if (!segUrls.length || segUrls.length > 1500) throw new Error('HLS 分片异常 (' + segUrls.length + ')');
+      const chunks = new Array(segUrls.length);
+      let cursor = 0;
+      let doneCnt = 0;
+      const workers = Array.from({ length: Math.min(4, segUrls.length) }, async function () {
+        while (cursor < segUrls.length) {
+          const myIdx = cursor++;
+          if (signal && signal.aborted) throw new Error('已取消');
+          chunks[myIdx] = await fetchBytes(segUrls[myIdx]);
+          doneCnt++;
+          if (onProgress) onProgress(Math.min(99, Math.round((doneCnt / segUrls.length) * 100)));
+        }
+      });
+      await Promise.all(workers);
+      const isFmp4 = /\.(?:m4s|mp4)(?:[?#]|$)/i.test(segUrls[0]);
+      saveBlobDownload(new Blob(chunks, { type: isFmp4 ? 'video/mp4' : 'video/mp2t' }), safeName + (isFmp4 ? '.mp4' : '.ts'));
+    }
+
+    function getDetailPosterUrl() {
+      try {
+        const img = document.querySelector('#emby-detail-hero .poster-wrap img, .video-detail img.video-cover');
+        return img ? (img.currentSrc || img.src || '') : '';
+      } catch (e) { return ''; }
+    }
+
+    function close() {
+      if (activeSession) activeSession.close();
+    }
+
+    function open(rawCode) {
+      const code = String(rawCode || (typeof currentPageCode === 'function' ? currentPageCode() : '') || '').trim();
+      if (!code) {
+        if (typeof showToast === 'function') showToast('未识别到番号，无法解析预告片');
+        return;
+      }
+      if (activeSession) activeSession.close();
+      const oldModal = document.getElementById('emby-hd-trailer-modal');
+      if (oldModal) oldModal.remove();
+
+      if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.pause();
+
+      const isWideInit = (typeof GM_getValue === 'function' ? GM_getValue('jhs_hd_tr_wide', false) : false) === true;
+      const autoplayInit = (typeof GM_getValue === 'function' ? GM_getValue('jhs_hd_tr_autoplay', true) : true) !== false;
+      const savedVol = Number(typeof GM_getValue === 'function' ? GM_getValue('jhs_hd_tr_vol', 0.6) : 0.6);
+
+      const overlay = document.createElement('div');
+      overlay.id = 'emby-hd-trailer-modal';
+      overlay.className = 'emby-hd-trailer-overlay';
+      overlay.innerHTML =
+        '<div class="emby-hd-trailer-card' + (isWideInit ? ' is-wide' : '') + '" role="dialog" aria-modal="true">' +
+          '<div class="emby-hd-trailer-head">' +
+            '<div class="emby-hd-trailer-title">' +
+              '<span class="material-symbols-outlined" style="font-size:20px;color:#38bdf8;">full_hd</span>' +
+              '<span>' + escapeHtml(code) + ' · 高清预告片</span>' +
+              '<span class="emby-hd-trailer-badge" id="jhsTrBadge">解析中…</span>' +
+            '</div>' +
+            '<div class="emby-hd-trailer-tools">' +
+              '<button type="button" class="emby-hd-trailer-tbtn" id="jhsTrDownload" title="下载当前线路视频"><span class="material-symbols-outlined">download</span><span id="jhsTrDlTxt">下载</span></button>' +
+              '<button type="button" class="emby-hd-trailer-tbtn" id="jhsTrPip" title="画中画播放"><span class="material-symbols-outlined">picture_in_picture_alt</span></button>' +
+              '<button type="button" class="emby-hd-trailer-tbtn" id="jhsTrWide" title="切换标准/宽屏窗口"><span class="material-symbols-outlined">aspect_ratio</span><span>' + (isWideInit ? '标准' : '宽屏') + '</span></button>' +
+              '<button type="button" class="emby-hd-trailer-close" id="jhsTrClose" title="关闭 (Esc)">×</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="emby-hd-trailer-routes" id="jhsTrRoutes"><span style="font-size:12px;color:#64748b;">正在并发探测 DMM 4K / 官方 / 厂商直链线路…</span></div>' +
+          '<div class="emby-hd-trailer-stage" id="jhsTrStage">' +
+            '<video class="emby-hd-trailer-video" id="jhsTrVideo" controls playsinline loop preload="auto" referrerpolicy="no-referrer"></video>' +
+            '<div class="emby-hd-trailer-state" id="jhsTrState">' +
+              '<div class="edv-spinner" style="margin-bottom:10px;"></div>' +
+              '<div style="font-size:13px;">正在直连解析高清片源…</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="emby-hd-trailer-foot">' +
+            '<span id="jhsTrHint">空格播放/暂停 · 方向键快进/调音量 · Enter 全屏</span>' +
+            '<label class="emby-hd-trailer-auto"><input type="checkbox" id="jhsTrAuto"' + (autoplayInit ? ' checked' : '') + '> 打开自动播放</label>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(overlay);
+
+      const card = overlay.querySelector('.emby-hd-trailer-card');
+      const video = overlay.querySelector('#jhsTrVideo');
+      const stateEl = overlay.querySelector('#jhsTrState');
+      const badgeEl = overlay.querySelector('#jhsTrBadge');
+      const routesEl = overlay.querySelector('#jhsTrRoutes');
+      const hintEl = overlay.querySelector('#jhsTrHint');
+      const dlBtn = overlay.querySelector('#jhsTrDownload');
+      const dlTxt = overlay.querySelector('#jhsTrDlTxt');
+      const pipBtn = overlay.querySelector('#jhsTrPip');
+      const wideBtn = overlay.querySelector('#jhsTrWide');
+      const autoBox = overlay.querySelector('#jhsTrAuto');
+
+      video.poster = getDetailPosterUrl();
+      video.volume = (isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) ? savedVol : 0.6;
+
+      let closed = false;
+      let started = false;
+      let sourceLoaded = false;
+      let resolutionDone = false;
+      let sources = [];
+      let curIdx = 0;
+      let failCount = 0;
+      let probeToken = 0;
+      let attachSeq = 0;
+      let activeHls = null;
+      let dlAbort = null;
+      let restoredPos = false;
+      const posKey = 'jhs_hd_tr_pos_' + normalizeTrailerCode(code);
+
+      const destroyHls = function () {
+        if (activeHls) {
+          try { activeHls.destroy(); } catch (e) {}
+          activeHls = null;
+        }
+      };
+
+      const savePlaybackPos = function () {
+        try {
+          const ct = video.currentTime || 0;
+          const dur = video.duration || 0;
+          if (ct > 3 && isFinite(dur) && dur > 0 && (dur - ct) > 3) {
+            sessionStorage.setItem(posKey, String(Math.floor(ct)));
+          } else if (isFinite(dur) && dur > 0 && (dur - ct) <= 3) {
+            sessionStorage.removeItem(posKey);
+          }
+        } catch (e) {}
+      };
+
+      const restorePlaybackPos = function () {
+        if (restoredPos) return;
+        const dur = video.duration || 0;
+        if (!isFinite(dur) || dur <= 0) return;
+        restoredPos = true;
+        try {
+          const saved = parseInt(sessionStorage.getItem(posKey) || '0', 10);
+          if (saved > 3 && saved < dur - 3) {
+            video.currentTime = saved;
+          }
+        } catch (e) {}
+      };
+
+      const closeModal = function () {
+        if (closed) return;
+        closed = true;
+        probeToken++;
+        attachSeq++;
+        savePlaybackPos();
+        if (dlAbort) { try { dlAbort.abort(); } catch (e) {} dlAbort = null; }
+        destroyHls();
+        try {
+          if (document.pictureInPictureElement === video && document.exitPictureInPicture) {
+            document.exitPictureInPicture().catch(function () {});
+          }
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch (e) {}
+        overlay.remove();
+        document.removeEventListener('keydown', onKeyDown, true);
+        if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.resume();
+        if (activeSession && activeSession.overlay === overlay) activeSession = null;
+      };
+
+      const scoreOf = function (s) {
+        if (s.unverified) return s.isHls ? -0.5 : -1;
+        const r = QUALITY_RANK.get(s.quality);
+        return typeof r === 'number' ? r : 15;
+      };
+
+      const sortSources = function (list) {
+        return list.slice().sort(function (a, b) { return scoreOf(b) - scoreOf(a); });
+      };
+
+      const tryPlay = function () {
+        if (closed || !sourceLoaded) return;
+        const p = video.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
+            if (err && err.name === 'NotAllowedError' && !video.muted) {
+              video.muted = true;
+              hintEl.textContent = '已静音自动播放（点击播放器音量图标开启声音）';
+              video.play().catch(function () {});
+            }
+          });
+        }
+      };
+
+      const renderRoutes = function () {
+        if (!sources.length) {
+          routesEl.innerHTML = '<span style="font-size:12px;color:#64748b;">' + (resolutionDone ? '未找到可用线路' : '正在聚合线路…') + '</span>';
+          badgeEl.textContent = resolutionDone ? '无源' : '解析中…';
+          return;
+        }
+        routesEl.innerHTML = '';
+        sources.forEach(function (s, i) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'emby-hd-route-chip' + (i === curIdx ? ' is-active' : '') + (s._dead ? ' is-dead' : '');
+          const tagMap = { dmm: 'DMM', official: '官方', direct: '直链', javspyl: '备用', stream: '流媒体' };
+          const dotCls = s._probe === true ? ' ok' : (s._probe === false ? ' bad' : (s._probe === null ? ' wait' : ''));
+          btn.innerHTML =
+            '<span class="emby-hd-route-dot' + dotCls + '"></span>' +
+            '<span>' + escapeHtml(s.label || ('线路 ' + (i + 1))) + '</span>' +
+            '<span class="emby-hd-route-tag">' + escapeHtml(tagMap[s.source] || '源') + '</span>';
+          btn.addEventListener('click', function () {
+            selectRoute(i, { manual: true, play: true });
+          });
+          routesEl.appendChild(btn);
+        });
+        const verCnt = sources.filter(function (s) { return !s.unverified; }).length;
+        badgeEl.textContent = sources.length + ' 线路' + (verCnt ? (' · ' + verCnt + ' 已验证') : '') + (resolutionDone ? '' : ' · 解析中');
+      };
+
+      const handleRouteFailure = function () {
+        if (closed) return;
+        const cur = sources[curIdx];
+        // 若当前线路配有备用同构域名 (.co.jp) 且尚未尝试，先原地切换 alt 域名重试一次
+        if (cur && cur.alt && !cur._altTried) {
+          cur._altTried = true;
+          cur.url = cur.alt;
+          selectRoute(curIdx, { play: started || autoBox.checked, forceReload: true });
+          return;
+        }
+        if (cur) { cur._dead = true; renderRoutes(); }
+        failCount++;
+        if (failCount > sources.length + 1) {
+          if (resolutionDone) {
+            stateEl.style.display = 'flex';
+            stateEl.innerHTML = renderDiagHtml('play-failed', sources);
+          }
+          return;
+        }
+        let nextIdx = -1;
+        for (let i = curIdx + 1; i < sources.length; i++) { if (!sources[i]._dead) { nextIdx = i; break; } }
+        if (nextIdx < 0) {
+          for (let i = 0; i < curIdx; i++) { if (!sources[i]._dead) { nextIdx = i; break; } }
+        }
+        if (nextIdx >= 0) {
+          selectRoute(nextIdx, { play: started || autoBox.checked });
+        } else if (resolutionDone) {
+          stateEl.style.display = 'flex';
+          stateEl.innerHTML = renderDiagHtml('play-failed', sources);
+        }
+      };
+
+      const attachStreamUrl = function (route, shouldPlay) {
+        const mySeq = ++attachSeq;
+        destroyHls();
+        stateEl.style.display = 'flex';
+        stateEl.innerHTML = '<div class="edv-spinner" style="margin-bottom:10px;"></div><div style="font-size:12.5px;">正在连接 ' + escapeHtml(route.label) + '…</div>';
+
+        const isM3u8 = !!(route.isHls || /\.m3u8(?:[?#]|$)/i.test(route.url));
+        if (!isM3u8) {
+          video.src = route.url;
+          video.load();
+          sourceLoaded = true;
+          if (shouldPlay) tryPlay();
+          return;
+        }
+
+        // HLS (.m3u8)：优先使用 GMHlsLoader + hls.js 免跨域播放，原生 Safari 兜底
+        loadHlsClass().then(function (HlsCls) {
+          if (closed || mySeq !== attachSeq) return;
+          if (HlsCls) {
+            const LoaderCls = createGmHlsLoaderClass();
+            const hls = new HlsCls({
+              enableWorker: false,
+              loader: LoaderCls,
+              maxBufferLength: 20,
+              maxMaxBufferLength: 40
+            });
+            activeHls = hls;
+            hls.on(HlsCls.Events.MANIFEST_PARSED, function (ev, data) {
+              if (closed || mySeq !== attachSeq) return;
+              // 默认选最高码率层
+              if (data && Array.isArray(data.levels) && data.levels.length > 1) {
+                hls.currentLevel = data.levels.length - 1;
+              }
+              sourceLoaded = true;
+              stateEl.style.display = 'none';
+              if (shouldPlay) tryPlay();
+            });
+            hls.on(HlsCls.Events.ERROR, function (ev, data) {
+              if (closed || mySeq !== attachSeq) return;
+              if (data && data.fatal) {
+                if (data.type === HlsCls.ErrorTypes.MEDIA_ERROR) {
+                  try { hls.recoverMediaError(); return; } catch (e) {}
+                }
+                handleRouteFailure();
+              }
+            });
+            hls.loadSource(route.url);
+            hls.attachMedia(video);
+          } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = route.url;
+            video.load();
+            sourceLoaded = true;
+            if (shouldPlay) tryPlay();
+          } else {
+            handleRouteFailure();
+          }
+        });
+      };
+
+      const selectRoute = function (idx, opts) {
+        opts = opts || {};
+        const s = sources[idx];
+        if (!s || closed) return;
+        curIdx = idx;
+        if (opts.manual || opts.resetFail) { s._dead = false; failCount = 0; }
+        if (opts.manual) {
+          try { if (typeof GM_setValue === 'function') GM_setValue('jhs_hd_tr_quality', s.label || ''); } catch (e) {}
+        }
+        renderRoutes();
+        if (opts.forceReload || video.dataset.jhsRouteUrl !== s.url) {
+          video.dataset.jhsRouteUrl = s.url;
+          attachStreamUrl(s, !!opts.play);
+        } else if (opts.play) {
+          tryPlay();
+        }
+      };
+
+      const pickPreferredIdx = function () {
+        let savedLabel = '';
+        try { savedLabel = (typeof GM_getValue === 'function' ? GM_getValue('jhs_hd_tr_quality', '') : '') || ''; } catch (e) {}
+        if (savedLabel) {
+          for (let i = 0; i < sources.length; i++) {
+            if (!sources[i]._dead && sources[i].label === savedLabel) return i;
+          }
+        }
+        for (let i = 0; i < sources.length; i++) {
+          if (!sources[i]._dead && !sources[i].unverified) return i;
+        }
+        for (let i = 0; i < sources.length; i++) {
+          if (!sources[i]._dead) return i;
+        }
+        return 0;
+      };
+
+      const runBackgroundProbes = function () {
+        if (closed) return;
+        const myToken = ++probeToken;
+        const pending = sources.slice(0, 8).filter(function (s) { return s._probe === undefined; });
+        if (!pending.length) return;
+        pending.forEach(function (s) { s._probe = null; });
+        renderRoutes();
+        let active = 0;
+        const step = function () {
+          while (active < 2 && pending.length > 0 && !closed && myToken === probeToken) {
+            const item = pending.shift();
+            const itemIdx = sources.indexOf(item);
+            active++;
+            probeUrl(item.url).then(function (ok) {
+              active--;
+              if (closed || myToken !== probeToken) return;
+              item._probe = (ok === null) ? undefined : ok;
+              if (ok === false && item.unverified && itemIdx !== curIdx) item._dead = true;
+              renderRoutes();
+              step();
+            });
+          }
+        };
+        step();
+      };
+
+      const onReceiveSources = function (incoming) {
+        if (closed || !Array.isArray(incoming)) return;
+        const prevUrl = sources[curIdx] && sources[curIdx].url;
+        // 保留已有运行期探测状态
+        const prevMap = new Map(sources.map(function (s) { return [s.url, s]; }));
+        sources = sortSources(incoming.map(function (s) {
+          const old = prevMap.get(s.url);
+          return old ? Object.assign({}, s, { _dead: old._dead, _probe: old._probe, _altTried: old._altTried }) : Object.assign({}, s);
+        }));
+        if (prevUrl) {
+          const ni = sources.findIndex(function (s) { return s.url === prevUrl; });
+          if (ni >= 0) curIdx = ni;
+        }
+        const cur = sources[curIdx];
+        const hasVerifiedAlive = sources.some(function (s) { return !s.unverified && !s._dead; });
+        const canSilentUpgrade = (!started && cur && cur.unverified && hasVerifiedAlive);
+        if (sources.length && (!sourceLoaded || !cur || cur._dead || canSilentUpgrade)) {
+          selectRoute(pickPreferredIdx(), { play: started || autoBox.checked, resetFail: true });
+        }
+        renderRoutes();
+        runBackgroundProbes();
+      };
+
+      video.addEventListener('loadedmetadata', function () {
+        if (closed) return;
+        stateEl.style.display = 'none';
+        sourceLoaded = true;
+        restorePlaybackPos();
+        const res = video.videoWidth ? (video.videoWidth + '×' + video.videoHeight) : '';
+        const dur = isFinite(video.duration) && video.duration > 0 ? (Math.round(video.duration) + 's') : '';
+        const curLabel = (sources[curIdx] && sources[curIdx].label) || '';
+        hintEl.textContent = [curLabel, res, dur].filter(Boolean).join(' · ') || '片源已就绪';
+      });
+      video.addEventListener('playing', function () {
+        if (closed) return;
+        started = true;
+        stateEl.style.display = 'none';
+      });
+      video.addEventListener('timeupdate', savePlaybackPos);
+      video.addEventListener('volumechange', function () {
+        try { if (typeof GM_setValue === 'function') GM_setValue('jhs_hd_tr_vol', video.volume); } catch (e) {}
+      });
+      video.addEventListener('error', function () {
+        if (!activeHls) handleRouteFailure();
+      });
+
+      if (!document.pictureInPictureEnabled || typeof video.requestPictureInPicture !== 'function') {
+        pipBtn.style.display = 'none';
+      }
+      pipBtn.addEventListener('click', function () {
+        if (document.pictureInPictureElement === video) {
+          document.exitPictureInPicture().catch(function () {});
+        } else {
+          video.requestPictureInPicture().catch(function () {
+            if (typeof showToast === 'function') showToast('当前状态暂无法开启画中画');
+          });
+        }
+      });
+
+      wideBtn.addEventListener('click', function () {
+        const nextWide = !card.classList.contains('is-wide');
+        card.classList.toggle('is-wide', nextWide);
+        wideBtn.querySelector('span:last-child').textContent = nextWide ? '标准' : '宽屏';
+        try { if (typeof GM_setValue === 'function') GM_setValue('jhs_hd_tr_wide', nextWide); } catch (e) {}
+      });
+
+      dlBtn.addEventListener('click', async function () {
+        if (dlAbort) {
+          dlAbort.abort();
+          dlAbort = null;
+          dlTxt.textContent = '下载';
+          return;
+        }
+        const cur = sources[curIdx];
+        if (!cur || !cur.url) {
+          if (typeof showToast === 'function') showToast('当前暂无可下载的有效线路');
+          return;
+        }
+        dlAbort = typeof AbortController !== 'undefined' ? new AbortController() : { signal: null, abort: function () {} };
+        dlTxt.textContent = '准备中…';
+        try {
+          await downloadRouteMedia(cur, code, function (pct) {
+            dlTxt.textContent = pct + '%';
+          }, dlAbort.signal);
+          dlTxt.textContent = '已保存';
+          if (typeof showToast === 'function') showToast('预告片下载完成');
+          setTimeout(function () { if (!closed) dlTxt.textContent = '下载'; }, 2000);
+        } catch (err) {
+          dlTxt.textContent = '下载';
+          if (err && err.message !== '已取消' && typeof showToast === 'function') {
+            showToast('下载失败: ' + err.message);
+          }
+        } finally {
+          dlAbort = null;
+        }
+      });
+
+      autoBox.addEventListener('change', function () {
+        const on = !!autoBox.checked;
+        try { if (typeof GM_setValue === 'function') GM_setValue('jhs_hd_tr_autoplay', on); } catch (e) {}
+        if (on && sourceLoaded && video.paused) tryPlay();
+      });
+
+      const onKeyDown = function (e) {
+        if (closed) return;
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopPropagation();
+          closeModal();
+          return;
+        }
+        const tag = (e.target && e.target.tagName) || '';
+        if (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(tag)) return;
+        if (e.key === ' ' || e.key === 'Spacebar') {
+          e.preventDefault();
+          if (video.paused) tryPlay(); else video.pause();
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (isFinite(video.duration)) video.currentTime = Math.min(video.duration, (video.currentTime || 0) + 3);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          video.currentTime = Math.max(0, (video.currentTime || 0) - 3);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          video.muted = false;
+          video.volume = Math.min(1, Math.round((video.volume + 0.05) * 100) / 100);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          video.volume = Math.max(0, Math.round((video.volume - 0.05) * 100) / 100);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const stage = overlay.querySelector('#jhsTrStage');
+          if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+          else if (stage && stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
+        }
+      };
+
+      document.addEventListener('keydown', onKeyDown, true);
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
+      overlay.querySelector('#jhsTrClose').addEventListener('click', closeModal);
+
+      activeSession = { overlay: overlay, close: closeModal };
+
+      resolve(code, onReceiveSources).then(function (finalList) {
+        if (closed) return;
+        resolutionDone = true;
+        onReceiveSources(finalList);
+        if (!sources.length) {
+          stateEl.style.display = 'flex';
+          stateEl.innerHTML = renderDiagHtml('no-source', []);
+          badgeEl.textContent = '无源';
+        } else {
+          renderRoutes();
+        }
+      }).catch(function () {
+        if (closed) return;
+        resolutionDone = true;
+        if (!sources.length) {
+          stateEl.style.display = 'flex';
+          stateEl.innerHTML = renderDiagHtml('no-source', []);
+          badgeEl.textContent = '失败';
+        }
+      });
+    }
+
+    return {
+      resolve: resolve,
+      prefetch: prefetch,
+      open: open,
+      close: close,
+      dmmContentIdMatches: dmmContentIdMatches,
+      inferDmmHitsFromCode: inferDmmHitsFromCode
+    };
+  })();
+
+  /* =======================================================================
    * v7.308 状态快捷标记与预览图系统 (Quick Status & Preview Modal)
    * 移植自 Javdb_Enhanced_Script，支持想看/已看评分快捷标记、预览嗅探与画廊浮层
    * ===================================================================== */
@@ -25899,6 +28193,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     heart: '<span class="material-symbols-outlined" style="font-size:1.35rem;line-height:1;pointer-events:none;">play_lesson</span>',
     preview: '<span class="material-symbols-outlined" style="font-size:1.35rem;line-height:1;pointer-events:none;">image_search</span>',
     videoPreview: '<span class="material-symbols-outlined" style="font-size:1.35rem;line-height:1;pointer-events:none;">video_template</span>',
+    hdTrailer: '<span class="material-symbols-outlined" style="font-size:1.35rem;line-height:1;pointer-events:none;">full_hd</span>',
     list: '<span class="material-symbols-outlined" style="font-size:1.35rem;line-height:1;pointer-events:none;">format_list_bulleted_add</span>'
   };
 
@@ -29051,7 +31346,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     removeDetailDom();
 
     const coverImg = root.querySelector('img.video-cover');
-    const coverUrl = coverImg ? (coverImg.getAttribute('src') || '') : '';
+    const coverOrigUrl = coverImg ? (coverImg.getAttribute('data-javdb-app-cover-orig') || coverImg.getAttribute('src') || '') : '';
+    const coverUrl = coverImg ? (coverImg.getAttribute('src') || coverOrigUrl) : '';
     const originTitleEl = root.querySelector('h2.title.is-4 .origin-title');
     const currentTitleEl = root.querySelector('h2.title.is-4 strong.current-title');
     const isBlockTr = isPluginEnabled('blockJavdbTranslate');
@@ -29073,7 +31369,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
     // 背景虚化（封面大图）
     const bg = document.createElement('div'); bg.id = 'emby-detail-bg';
-    if (coverUrl) bg.style.backgroundImage = 'url("' + coverUrl + '")';
+    if (coverUrl) {
+      bg.style.backgroundImage = 'url("' + coverUrl + '")';
+      if (coverOrigUrl && coverUrl !== coverOrigUrl) bg.dataset.javdbAppCoverOrig = coverOrigUrl;
+    }
     const scrim = document.createElement('div'); scrim.id = 'emby-detail-scrim';
     document.body.appendChild(bg); document.body.appendChild(scrim);
 
@@ -29170,7 +31469,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const hero = document.createElement('div');
     hero.className = 'emby-detail-hero'; hero.id = 'emby-detail-hero';
     hero.innerHTML =
-      '<div class="poster-wrap">' + (coverUrl ? '<img src="' + escapeHtml(coverUrl) + '" alt="poster">' : '') + '</div>' +
+      '<div class="poster-wrap">' + (coverUrl ? '<img src="' + escapeHtml(coverUrl) + '"' + (coverOrigUrl ? ' data-javdb-app-cover-orig="' + escapeAttr(coverOrigUrl) + '"' : '') + ' alt="poster">' : '') + '</div>' +
       '<div class="info">' +
         '<h1 class="emby-title">' + escapeHtml(displayTitle) + '</h1>' +
         barHtml +
@@ -29197,7 +31496,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     // 用 <img> 元素（非 background）确保 100% 展示原始比例、不裁切；羽化遮罩由 ::before/::after 叠加
     const heroCover = document.createElement('div');
     heroCover.className = 'emby-detail-herocover';
-    if (coverUrl) heroCover.innerHTML = '<img src="' + escapeHtml(coverUrl) + '" alt="cover">';
+    if (coverUrl) heroCover.innerHTML = '<img src="' + escapeHtml(coverUrl) + '"' + (coverOrigUrl ? ' data-javdb-app-cover-orig="' + escapeAttr(coverOrigUrl) + '"' : '') + ' alt="cover">';
     body.insertBefore(heroCover, hero);
 
     // 预览图：移动原版 Fancybox 画廊（保留原生播放/看图控件），并挂载快捷嗅探大图按钮
@@ -29222,6 +31521,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           '<button type="button" class="csb-preview-icon-container emby-preview-video-btn" title="悬停播放预览视频">' +
             QuickIcons.videoPreview +
           '</button>' +
+          (isPluginEnabled('hdTrailer') ? (
+            '<button type="button" class="csb-preview-icon-container emby-preview-trailer-btn" title="解析播放多源高清预告片 (DMM 4K / 官方 / 厂商直链 / HLS)">' +
+              QuickIcons.hdTrailer +
+            '</button>'
+          ) : '') +
         '</div>';
       if (nativePrev) {
         sec.appendChild(nativePrev);
@@ -29257,6 +31561,19 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (videoBtn && typeof DetailVideoPreview !== 'undefined') {
         DetailVideoPreview.bindBtn(videoBtn, function () {
           return currentPageCode() || code;
+        });
+      }
+
+      const trailerBtn = sec.querySelector('.emby-preview-trailer-btn');
+      if (trailerBtn && typeof HdTrailerService !== 'undefined') {
+        trailerBtn.addEventListener('mouseenter', function () {
+          HdTrailerService.prefetch(currentPageCode() || code);
+        }, { passive: true });
+        trailerBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof DetailVideoPreview !== 'undefined') DetailVideoPreview.hide(true);
+          HdTrailerService.open(currentPageCode() || code);
         });
       }
     }
@@ -30263,10 +32580,16 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
      'emby-df-preview','emby-df-scrim',
      'efav-gallery-lb','efav-style-morph','efav-filter-mask','efav-collect-mask','efav-backup-mask','emby-note-tip',
      'jhs-settings-mask','emby-quick-settings-popover','jhs-wd-list-modal','jhs-infinite-loader','plugin-diag-modal','top250-login-modal',
-     'jdbe-preview-modal','emby-detail-video-pop'].forEach(function (id) {
+     'jdbe-preview-modal','emby-detail-video-pop','emby-hd-trailer-modal'].forEach(function (id) {
       const el = document.getElementById(id);
       if (el) el.remove();
     });
+    if (typeof HdTrailerService !== 'undefined') {
+      try { HdTrailerService.close(); } catch (e) {}
+    }
+    if (typeof JavdbAppCoverService !== 'undefined') {
+      try { JavdbAppCoverService.stop(); } catch (e) {}
+    }
     if (typeof DetailVideoPreview !== 'undefined') {
       try { DetailVideoPreview.hide(true); DetailVideoPreview.pop = null; DetailVideoPreview.video = null; } catch (e) {}
     }
@@ -30543,6 +32866,8 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
       try { hideJavdbAds(); } catch (e) {}
       try { restructureCurrent(); } catch (e) { log('restructureCurrent 异常: ' + e.message); }
       try { syncQuickStatusPreviewUI(); } catch (e) {}
+      try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
+      try { if (typeof LtxIndexManager !== 'undefined') LtxIndexManager.ensureFresh(); } catch (e) {}
     } else {
       document.documentElement.classList.remove('emby-skin');
       if (skinEl && skinEl.parentNode) { skinEl.parentNode.removeChild(skinEl); skinEl = null; }
@@ -30636,7 +32961,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     '#emby-gallery-panel,#emby-top250-panel,#emby-df-preview,#emby-df-scrim,#emby-search-modal,#emby-settings-panel,#jhs-settings-mask,' +
     '#emby-quick-settings-popover,#jhs-wd-list-modal,#emby-compact-bar,#emby-detail-root,#emby-detail-bg,' +
     '#emby-detail-scrim,#emby-backtop,#emby-toast,#javdb-emby-toggle,.emby-home-tabs,' +
-    '.emby-morph-overlay,.efav-modal-mask,.emby-card-shine,.emby-note-tip,#efav-gallery-lb,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop';
+    '.emby-morph-overlay,.efav-modal-mask,.emby-card-shine,.emby-note-tip,#efav-gallery-lb,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop,#emby-hd-trailer-modal';
   // 全部变化都落在皮肤子树内 → true（跳过调度）。任一记录的目标或新增节点在皮肤子树外 → false（相关）。
   // 纯移除类记录（无 addedNodes）只看 target：javdb 原生区移除属于相关，面板内移除属于皮肤自管。
   function allInsideSkinChrome(muts) {
@@ -30750,7 +33075,10 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
         try { if (isDetailPage()) autoBlockJavdbTranslate(); } catch (e) {}
         if (enabled) {
           detailBuilt = false;
+          try { if (typeof HdTrailerService !== 'undefined') HdTrailerService.close(); } catch (e) {}
           restructureCurrent(true);
+          try { if (typeof LtxIndexManager !== 'undefined') LtxIndexManager.ensureFresh(); } catch (e) {}
+          try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
           if (/^\/(actors|directors|makers|series|video_codes)\//.test(location.pathname)) startDetailFilterBtnWatcher();
           // 排行榜全局拦截器（只绑一次）：仅拦截 /rankings/top 与 /rankings/playback，放行 /rankings/movies
           if (!window.__rankingClickBound) {

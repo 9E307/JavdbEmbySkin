@@ -1,7 +1,7 @@
-# 0028. 封面悬停视频预览双源容灾引擎与防抖播放架构 (Hover Preview Video Dual-Source Fallback & Debounced Playback Engine)
+# 0028. 封面悬停双源视频预览、防抖播放与详情页多源直连高清预告片引擎架构
 
 ## 状态
-已接受 (Accepted)
+已接受 (Accepted，于 `v7.8.0` 扩展详情页纯前端多源直连高清预告片解析与 `GMHlsLoader` 特权跨域 HLS 播放引擎)
 
 ## 上下文与需求驱动 (Context & Motivation)
 
@@ -114,7 +114,28 @@ flowchart TD
 
 * **单调递增令牌 `dfVideoToken`**：每次开始或停止时 `dfVideoToken++`。异步网络抓取与解码完成后，必须校验 `if (dfPopup.hidden || dfVideoToken !== token) return;`，彻底避免上一张卡片的延迟回包在下一张卡片上误播；
 * **卸载彻底清理**：在 `dfPopupHide()`、详情页换页（`restorePreviewNode()`）及皮肤卸载（`removeEmbyDOM()`）时无条件重置清理视频与弹窗状态，彻底销毁 `#emby-detail-video-pop` 并暂停后台播放，杜绝幽灵后台音频；
-* **MutationObserver 递归隔离**：新增弹窗 `#emby-detail-video-pop` 必须纳入 `SKIN_CHROME_SEL` 性能过滤白名单，防止弹窗内部自身的淡入淡出动画与文字变化被页面的全局 Mutation 监听器误识别为外部内容变动，引发高频无效的路由重构。
+* **MutationObserver 递归隔离**：新增弹窗 `#emby-detail-video-pop` 与 `#emby-hd-trailer-modal` 必须纳入 `SKIN_CHROME_SEL` 性能过滤白名单，防止弹窗内部自身的淡入淡出动画与文字变化被页面的全局 Mutation 监听器误识别为外部内容变动，引发高频无效的路由重构。
+
+---
+
+### 6. 详情页多源直连高清预告片解析与特权跨域 HLS 引擎 (`HdTrailerService` & `GMHlsLoader` - v7.8.0)
+
+前述 `PreviewVideoEngine` 面向卡片快速扫视与轻量秒开预览，采用约 8 秒的低体积切片源；而在番号详情页深度选片场景下，用户进一步需要完整时长、最高可达 `4K60` / `1080p60` 的官方高码率预告片。若依赖任何第三方私有解析后端，一旦该后端停服、封禁 IP 或强制校验客户端版本即会全线瘫痪；而若仅把源站 `.m3u8` 地址直接交给桌面端 Chromium 原生 `<video>`，又会因缺少原生 HLS 解复用及受到 CORS / `Referer` 防盗链拦截而无法播放。
+
+为此，`v7.8.0` 在详情页「預覽圖 / 預覽影片」标题栏快捷预览按钮（`video_template`）之后并列增设独立的高清预告片入口（`full_hd` 图标，`.emby-preview-trailer-btn`），采用 **100% 纯前端源站直连解析 + 油猴特权跨域 HLS 硬解** 架构：
+
+1. **零私有后端的四级源站直连流水线**：
+   * **第一级（站内原生预告）**：优先提取当前详情页原生挂载的 `#preview-video` 有效视频源；
+   * **第二级（无码厂商官方 CDN 直链）**：基于番号规则直连一本道（1Pondo）、加勒比（Caribbeancom / Caribbeancompr）、Pacopacomama、天然むすめ（10musume）、HEYZO 及东京热（Tokyo-Hot）官方样本流；
+   * **第三级（DMM / FANZA 多变体高码率流与防串片搜索）**：推导 7 种番号 CID 编码变体并发请求 `digital/videoa/-/html5_player` 提取签名高清 MP4（最高 `4K60` / `1080p60`），同时拼装 `cc3001.dmm.co.jp` 与 `cc3001.r18.com` 双域名热备 MP4 及 HLS `.m3u8` 播放列表；若直推未命中则回退 DMM `ItemList` 搜索，并通过 `dmmContentIdMatches` 严格校验字母段与数字段边界（如 `snos00471` 精确对应 `SNOS-471`），彻底杜绝短番号子串误匹配到合集或其他作品；
+   * **第四级（外部公开接口与双源缓存保底）**：当源站直连均未命中时，自动降级至公开流媒体接口与本地 `PreviewVideoEngine` 会话缓存保底。
+2. **按需懒加载 `hls.js` 与 `GMHlsLoader` 跨域防盗链突破**：
+   * 仅在用户切换到 `.m3u8` 线路且当前浏览器无原生 HLS 支持时，按需通过 `GM_xmlhttpRequest` 拉取并初始化 `hls.js`；
+   * 自定义注入 `GMHlsLoader` 接管 manifest 与 `.ts` / `.m4s` 分片请求，针对 DMM 媒体域名自动附带 `Referer: https://www.dmm.co.jp/`，在桌面端 Chrome / Edge 下彻底打通跨域防盗链多码率自适应播放。
+3. **1 字节 `Range` 实时探活、诊断归因与全功能播放面板**：
+   * 探活器发送 `Range: bytes=0-0` 并在收到 `200` / `206` 响应头瞬间主动 `abort()`，零流量浪费地在线路胶囊上实时标记可用性与最高画质；
+   * 内置 `TrailerDiag` 诊断器，遇到全部线路不可用时明确区分「地区网络出口限制」「请求频控」与「源站未发布预告片」；
+   * 支持鼠标悬停按钮静默预热、打开播放器期间自动暂停无水印封面队列礼让带宽、会话内播放进度记忆续播、标准/宽屏切换、画中画（PiP）以及 MP4 流式下载 / HLS 分片并发拉取合并下载。
 
 ---
 

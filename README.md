@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat%20%7C%20Violentmonkey-orange.svg?style=flat-square)](https://www.tampermonkey.net/)
 [![Style](https://img.shields.io/badge/theme-Emby%20%7C%20Glass%20%7C%20Liquid-purple.svg?style=flat-square)](https://github.com/)
 [![License](https://img.shields.io/badge/license-BSD-green.svg?style=flat-square)](https://opensource.org/licenses/BSD-3-Clause)
-[![Changelog](https://img.shields.io/badge/changelog-v7.7.2-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-v7.8.0-blue.svg?style=flat-square)](CHANGELOG.md)
 
 **`JavdbEmbySkin` 是一个运行在浏览器里的Javdb前端重构脚本。将 JAVDB 原来的老式网页界面替换成一套美观优雅的界面现代化样式结构与高级数据收藏管理脚本——风格参考了大家熟悉的影音服务器 Emby。**
 
@@ -784,8 +784,8 @@ TOP250 面板里的 **"筛选"** 按钮，用的就是收藏夹那套高级筛�
 
 | 设置面板 | 可调控选项 |
 | :--- | :--- |
-| **外观与显示** | 视觉风格（Emby经典 / 毛玻璃 / 液态玻璃）、展示布局（标准网格 / 瀑布流 / 动态聚焦）、封面裁切与融合模式、金标荣誉卡样式、背景模糊强度调节（0~80px）、封面卡片大小自由缩放（240~560px）、液态折射微调、悬停大图弹出延迟与尺寸 |
-| **插件管理（可根据需求决定开关）** | 日文原标题还原、谷歌标题翻译、悬停封面大图浮层、外部多源播放、番号数据库直达、无限翻页加载、绕过VIP评论限制、女优情报与红心收藏、Gfriends高清头像替换、快捷标记与预览大图嗅探 |
+| **外观与显示** | 视觉风格（Emby经典 / 毛玻璃 / 液态玻璃）、展示布局（标准网格 / 瀑布流 / 动态聚焦）、封面裁切与融合模式、JAVDB 高清无水印封面开关、金标荣誉卡样式、背景模糊强度调节（0~80px）、封面卡片大小自由缩放（240~560px）、液态折射微调、悬停大图弹出延迟与尺寸 |
+| **插件管理（可根据需求决定开关）** | 日文原标题还原、谷歌标题翻译、JAVDB 高清无水印封面、悬停封面大图浮层、外部多源播放、番号数据库直达、无限翻页加载、绕过VIP评论限制、LTX 破解标记与精选专区、女优情报与红心收藏、Gfriends高清头像替换、快捷标记与预览大图嗅探 |
 | **外部网站** | 拖拽调整播放站点优先级、自定义添加新播放站点、番号情报站启闭与排序、剧照嗅探源优先级设置 |
 | **云端备份** | WebDAV 坚果云/NAS 快速配置与一键测试、GitHub/Gitee 私有仓库同步、敏感凭据脱敏导出开关 |
 | **数据管理** | 完整数据 JSON 导入与导出、无归属孤儿数据一键深度清理、本地数据库维护 |
@@ -801,6 +801,7 @@ TOP250 面板里的 **"筛选"** 按钮，用的就是收藏夹那套高级筛�
 | 脚本名称 | 移植功能说明 |
 | :--- | :--- |
 | **[JHS-Pro](https://greasyfork.org/zh-CN/scripts/590210)** | 翻译功能、女优信息、设置界面、插件开关、WebDAV 备份、跳转外部观看 |
+| **[JAV老司机-新](https://greasyfork.org/zh-CN/scripts/576375)** | JAVDB 无水印封面解密与校验、跨域 HLS 预告片播放与下载内核、LTX 破解标记与 LTXlib 资源联动 |
 | **[JavDB 增强：评论 & 清单无限加载](https://greasyfork.org/scripts/590818)** | JAVDB评论和清单绕过会员限制 |
 | **[JavDB Power Tools](https://greasyfork.org/scripts/586120)** | 热播/Top250榜单、GITHUB备份 |
 | **[Javdb 增强脚本](https://greasyfork.org/zh-CN/scripts/539525)** | 想看，看过标记状态和预览图获取 |
