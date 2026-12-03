@@ -53,15 +53,9 @@
 
 规则：[FILTER-DRAFT-COMMIT、FILTER-DOMAIN-CONSISTENT、FILTER-MODE-EXPLICIT-ARG、FILTER-VIDS-INIT、FILTER-RECOMPUTE-DIMS、FILTER-ACTOR-NORM](../../CODING_STANDARDS.md#筛选浮窗)；验证：[筛选浮窗](../agents/browser-checks.md#筛选浮窗)。
 
-## 五、液态玻璃模糊分档：按界面任务分离背景
+## 五、液态玻璃专项说明
 
-`updateScale` 同时设置折射和基础背景模糊；这里的分档服务的是画面分离与阅读场景，不是材质、光学或所有背景下可读性的保证。
-普通控件使用默认轻模糊档，尽量保留背后内容的连续性，避免按钮和顶栏形成厚重遮罩。
-`isTranslucentPanel` 当前只覆盖 `#emby-drawer` 与 `.jhs-qs-popover`，给抽屉和半透明浮层略强的背景分离，同时保持容器之间的联系。
-`isHeavyPanel` 当前覆盖 `.emby-play-menu`、`.jhs-settings-dialog`、`#emby-settings-panel`、`.efav-modal`、`.efav-panel`、`.efav-scope-menu` 和 `.efav-lists-menu`，为重文字面板提供更强的阅读底色。
-调整选择器分类即可改变视觉策略；它不需要独立 ADR，也不应把审美判断写成跨浏览器、跨背景的显示承诺。
-
-规则：[LIQUIDGLASS-REGISTER-TARGET、LIQUIDGLASS-AMP-CLAMP](../../CODING_STANDARDS.md#视觉风格与液态玻璃)；验证：[视觉风格与液态玻璃](../agents/browser-checks.md#视觉风格与液态玻璃)。
+折射几何、位移图采样、参数换算、样式最终写入点、嵌套 backdrop root、实例生命周期和性能验证集中在 [liquid-glass.md](liquid-glass.md)。本文不保留另一份模糊分档表；液态玻璃的目标选择、光影与文字可读性调整以该专项说明为按需阅读入口。
 
 ## 六、维护边界与验证入口
 
