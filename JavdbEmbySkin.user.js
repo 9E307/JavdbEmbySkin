@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.8.0
+// @version      7.8.1
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -18,7 +18,6 @@
 // @connect      smovie.10musume.com
 // @connect      www.heyzo.com
 // @connect      my.cdn.tokyo-hot.com
-// @connect      api.javspyl.eu.org
 // @connect      cdn.jsdelivr.net
 // @connect      api.github.com
 // @connect      gitee.com
@@ -105,11 +104,26 @@
    * 全局图片容错捕获委托 (setupImgFallbackDelegation)
    * 采用事件捕获阶段统一分级降级，替代分散内联 onerror="..."，符合标准 CSP 规范
    * ===================================================================== */
+  // 每一级降级都换成一个新地址，并由各分支的「目标地址不同」条件防止原地重试；
+  // imgFbTries 是总次数上限，保证任何意外情况下都会落到最终的隐藏兜底，不会无限循环。
+  const IMG_FB_MAX_TRIES = 4;
   function handleImgFallback(img) {
     try {
-      if (!img || img.tagName !== 'IMG' || img.dataset.imgFbDone) return;
+      if (!img || img.tagName !== 'IMG') return;
       const d = img.dataset;
-      img.dataset.imgFbDone = '1';
+      const ownImg = !!(d.officialAvatar !== undefined || d.gfriendsActress !== undefined || d.large || d.imgFbHide ||
+        (img.classList && img.classList.contains('emby-site-logo')) || (img.src && img.src.indexOf('aboutlogo.webp') !== -1));
+      // 皮肤关闭时保持原生页面零侵入：只处理脚本自己生成的图片
+      let skinOn = true;
+      try { skinOn = enabled; } catch (e) {}
+      if (!skinOn && !ownImg) return;
+      const tries = parseInt(d.imgFbTries || '0', 10) + 1;
+      d.imgFbTries = String(tries);
+      if (tries > IMG_FB_MAX_TRIES) {
+        img.style.display = 'none';
+        if (img.nextElementSibling) img.nextElementSibling.style.display = 'inline-flex';
+        return;
+      }
 
       // 1. 站点 Logo: 首次走 DuckDuckGo favicon 兜底，二次失败则隐藏并露出文字徽章
       if (img.classList && img.classList.contains('emby-site-logo')) {
@@ -119,7 +133,6 @@
             const h = new URL(img.src).hostname;
             if (h && h.indexOf('duckduckgo') === -1) {
               img.src = 'https://icons.duckduckgo.com/ip3/' + h + '.ico';
-              img.dataset.imgFbDone = ''; // 允许二次尝试失败后进入隐藏
               return;
             }
           } catch (e) {}
@@ -143,6 +156,7 @@
 
       // 4. 女优/演员官方头像与 Gfriends 别名桥接回退
       if (d.officialAvatar && img.src !== d.officialAvatar) {
+        if (d.gfriendsActress !== undefined) img.setAttribute('data-gf-failed', '1'); // 刷新头像时不再重试已失败的 Gfriends 地址
         img.src = d.officialAvatar;
         return;
       }
@@ -189,7 +203,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.0';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.1';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -690,21 +704,25 @@
       pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.json';
   }
 
-  function isJavdbUserLoggedIn() {
+  // 登录态只能从页面 DOM 判断：JAVDB 的会话 Cookie（_jdb_session、remember_user_token）是 HttpOnly，document.cookie 读不到。
+  // 返回 'in' | 'out' | 'unknown'。导航栏尚未渲染或结构变化时返回 'unknown'，调用方不得把它当成「未登录」去删数据。
+  function getJavdbLoginState() {
     try {
       const nav = document.querySelector('nav.navbar.is-fixed-top.main-nav, .navbar');
       if (nav) {
         const hasLogout = !!nav.querySelector('a[href*="/logout"], a[href*="/sign_out"]');
         const hasUserMenu = !!nav.querySelector('a[href*="/users/profile"], a[href*="/users/lists"], a[href*="/users/collection_actors"]');
-        const hasLogoutText = /登出|logout|sign\.out/i.test(nav.textContent || '');
-        if (hasLogout || hasUserMenu || hasLogoutText) return true;
+        const hasLogoutText = /登出|logout|sign[\s._-]?out/i.test(nav.textContent || '');
+        if (hasLogout || hasUserMenu || hasLogoutText) return 'in';
         const hasLoginLink = !!nav.querySelector('a[href*="/login"], a[href*="/sign_in"], a[href*="/users/sign_in"]');
-        if (hasLoginLink) return false;
+        if (hasLoginLink) return 'out';
       }
-      if (document.cookie && /(?:^|;\s*)(?:remember_user_token|_javdb_session|_jdb_session)\s*=/i.test(document.cookie)) return true;
-      if (document.getElementById('save-list-button')) return true;
+      if (document.getElementById('save-list-button')) return 'in';
     } catch (e) {}
-    return false;
+    return 'unknown';
+  }
+  function isJavdbUserLoggedIn() {
+    return getJavdbLoginState() === 'in';
   }
 
   function isJavdbVipUser() {
@@ -817,7 +835,7 @@
     { id: 'actressInfo', name: '女优信息与收藏标记', desc: '查询女优现役/退役状态、年龄、身高、三围等体检数据，并控制女优头像红心收藏标记的显示', default: true },
     { id: 'gfriendsAvatar', name: '演员头像高清替换', desc: '开启后优先从高清头像库匹配演员头像（男女演员均支持），未匹配则平滑回退 JAVDB 官方头像', default: true },
     { id: 'javdbAppCover', name: 'JAVDB 无水印封面', desc: '通过官方客户端加密图床通道解密加载高清无水印原图封面（含二进制帧尾完整性校验，异常自动无感回退）', default: true },
-    { id: 'hdTrailer', name: '多源高清预告片解析', desc: '在详情页预览栏提供 DMM 4K/1080p、官方与无码厂商直链及跨域 HLS 多线路预告片解析播放器', default: true },
+    { id: 'hdTrailer', name: '多源高清预告片解析', desc: '在详情页预览栏提供 DMM 4K/1080p、官方与无码厂商直链及跨域 HLS 多线路预告片解析播放器，直连线路都不可用时改用 javspyl 在线解析', default: true },
     { id: 'quickStatusPreview', name: '状态快捷标记和预览图', desc: '在作品封面提供「想看/已看评分」快捷标记按钮，以及预览大图嗅探抓取与画廊浮层', default: false },
     { id: 'ltxFeature', name: 'LTX 影片专区与角标', desc: '开启「LTX 破解」专区索引同步、Cyber Violet 紫晶角标标注、磁力流出提示与列表联动过滤', default: true },
     { id: 'ltxRail', name: '首页 LTX 破解推荐滑轨', desc: '在 JAVDB 首页展示「✦ LTX 破解精选」横向沉浸式滑轨，发现最新流出佳作', default: true }
@@ -879,6 +897,11 @@
     if (kind === 'playback') return /^\/rankings\/playback(\/|$)/.test(p);
     return false;
   }
+  // 判断一段 URL 或查询串是否指向 LTX 专区：vft=6 / c7=390 参数，或作为独立词出现的 ltx。
+  // 只做参数和词边界匹配，避免路径里碰巧含有 "ltx" 字样的来源页被误判。
+  function isLtxRouteText(text) {
+    return /(?:[?&]vft=6(?![0-9])|[?&]c7=390(?![0-9])|(?:^|[^a-z0-9])ltx(?![a-z0-9]))/i.test(String(text || ''));
+  }
   function safeDecodeSearch() {
     try { return decodeURIComponent(location.search || ''); } catch (e) { return location.search || ''; }
   }
@@ -891,7 +914,7 @@
     if (isPluginEnabled('reviewListInfinite') && !isJavdbVipUser()) {
       const search = safeDecodeSearch();
       const ref = document.referrer || '';
-      const isLtx = /(?:[?&]vft=6\b|ltx|c7=390)/i.test(search) || /(?:[?&]vft=6\b|ltx|c7=390)/i.test(ref);
+      const isLtx = isLtxRouteText(search) || isLtxRouteText(ref);
       if (isLtx) {
         location.replace('/tags?c7=390');
         return;
@@ -1162,7 +1185,7 @@
     noteTipEl._actorName = actorName;
 
     if (isActor) {
-      // 方案 1：一体化分层精美悬浮卡片（全覆盖任何演员）
+      // 一体化分层精美悬浮卡片（全覆盖任何演员）
       const isFav = (typeof FavoriteActressManager !== 'undefined') && (
         FavoriteActressManager.isFavorite(actorName) ||
         (starId && FavoriteActressManager.isFavorite(starId)) ||
@@ -1482,7 +1505,7 @@
     return html;
   }
 
-  /* ====== 多语言 DOM 解析统一助手（兼容 繁中 / 简中 / English / 日本語，ADR-0018/0032） ====== */
+  /* ====== 多语言 DOM 解析统一助手（兼容 繁中 / 简中 / English / 日本語，见 docs/adr 0018） ====== */
   var DETAIL_FIELD_RES = {
     code: /^(?:番號|番号|番号组|code|id|number|品番)$/i,
     date: /^(?:日期|發行日期|发行日期|發售日|发售日|released?\s*date|date|発売日|公開日)$/i,
@@ -2646,6 +2669,7 @@ html:not(.emby-skin) #jhs-ltx-rail {
   overflow: hidden;
   position: relative;
 }
+/* JAVDB 横版封套通常以右半为正面：放大后贴右取景，避免竖框把封套中缝或书脊当成主体。 */
 .jhs-ltx-rail-card .rail-cover img {
   position: absolute !important;
   top: 0 !important;
@@ -2731,7 +2755,7 @@ html:not(.emby-skin) #jhs-ltx-rail {
   background:var(--e-accent); border-color:var(--e-accent);
   color:#000; font-weight:700;
 }
-/* 详情页多源播放选择菜单 —— 方案 B：分体式双功能胶囊键 (Split Pill Button) */
+/* 详情页多源播放选择菜单 —— 分体式双功能胶囊键 (Split Pill Button) */
 .emby-play-group {
   position:relative; display:inline-flex; align-items:center;
   vertical-align:middle;
@@ -2853,7 +2877,7 @@ html.emby-skin .emby-play-btn:hover {
   transform:translateY(-1px) !important;
 }
 
-/* ====== v4.30 详情信息字段（保留两栏 Hero，按原版 JAVDB 结构竖排，沿用 chip 风格） ====== */
+/* ====== 详情信息字段（保留两栏 Hero，按原版 JAVDB 结构竖排，沿用 chip 风格） ====== */
 .emby-meta { margin:.7em 0 1.1em; display:flex; flex-direction:column; }
 .em-row { display:flex; align-items:center; gap:.7em; font-size:.92em; padding:.26em 0; flex-wrap:wrap; }
 .em-k { color:var(--e-text3); font-size:.8em; min-width:2.6em; flex-shrink:0; letter-spacing:.04em; }
@@ -2872,7 +2896,7 @@ html.emby-skin .emby-play-btn:hover {
 /* 作品有备注时点亮（橙色），一眼识别 */
 .em-note-btn.has-note { color:#ffb84d; }
 .em-note-btn.has-note:hover { color:#ffc966; }
-/* ====== 女优与实体一体化精美悬浮卡片（方案 1：生平体检 + 现役退役 + 个人备注 + 穿透收藏） ====== */
+/* ====== 女优与实体一体化精美悬浮卡片（生平体检 + 现役退役 + 个人备注 + 穿透收藏） ====== */
 .emby-note-tip {
   position:fixed; z-index:2147483647; pointer-events:auto;
   background:rgba(24,24,28,.96); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
@@ -3155,7 +3179,7 @@ html.emby-skin #recommend-container.emby-rec-rail::-webkit-scrollbar-thumb {
 html.emby-skin .emby-row::-webkit-scrollbar-thumb:hover,
 html.emby-skin #recommend-container.emby-rec-rail::-webkit-scrollbar-thumb:hover { background:rgba(255,255,255,.22); }
 
-/* ====== 主页「每周推荐」改造（v7.6.0 方案 D） ======
+/* ====== 主页「每周推荐」改造 ======
  * 支持单行精选横栏 / 默认收起胶囊提醒 / 彻底隐藏，与主新片网格彻底解耦；
  * 高特异性覆盖原生 style="display:none" 与 .movie-list { display:grid !important; } 冲突；
  * 切换到全屏发现页 / 收藏夹 / 画廊 / TOP250（html.emby-fav-view）时强制让位，杜绝背景透底。 */
@@ -3403,6 +3427,10 @@ html.emby-native-overlay-open .dropdown-menu { z-index:2147483600 !important; }
 .emby-hd-trailer-video {
   width: 100%; height: 100%; max-height: calc(92vh - 150px);
   object-fit: contain; background: #000; outline: none;
+}
+.emby-hd-trailer-embed {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  border: 0; display: block; background: #000;
 }
 .emby-hd-trailer-state {
   position: absolute; inset: 0;
@@ -3752,7 +3780,7 @@ html.emby-skin.cover-full .emby-detail-hero .info {
   box-sizing: border-box;
 }
 
-/* ====== 融合模式（cover-fusion v7.257 重构）：原版纯正大图 + 标题触顶平滑切换两栏裁切海报 ======
+/* ====== 融合模式（cover-fusion）：原版纯正大图 + 标题触顶平滑切换两栏裁切海报 ======
  * 1) 顶态：原汁原味完整大封面居中（margin: 0 auto 1.4em），标题与信息区在下方完全舒展（max-width: 1500px）；
  *    彻底废除 position:absolute 与强制缩小宽度，信息区文字宽度舒展完整，无缩窄、无错位、无文字抖动；
  *    悬停在大图上无任何位移漂移（transform: none !important）；
@@ -3843,7 +3871,7 @@ html.emby-skin.cover-fusion.cover-fusion-collapsed .emby-detail-hero .info {
   100% { opacity: 1; }
 }
 
-/* ====== 全封面模式紧凑条（v7.88）：大图 → 小裁切图 + 固定紧凑条 ======
+/* ====== 全封面模式紧凑条：大图 → 小裁切图 + 固定紧凑条 ======
    大图正常滚动离开，标题到达视口顶部时，顶栏下方浮现
    “小裁切图 + 标题 + 演员/日期/时长/评分单行并排”的固定紧凑条，淡入淡出。 */
 #emby-compact-bar {
@@ -4062,7 +4090,7 @@ html.emby-skin .review-items .content p {
 }
 html.emby-skin .review-items .content p { line-height: 1.7; }
 
-/* ====== 瀑布流模式 —— 第一性原理重建（v4.22） ======
+/* ====== 瀑布流模式 ======
  *   右侧的竖版图窗、高度各异 → 真正的瀑布流。若确需字面右半，可另加开关。 */
 html.emby-skin.emby-masonry-large .movie-list.emby-masonry {
   display:block !important;
@@ -4525,7 +4553,7 @@ html:not(.emby-skin) #emby-lucky-panel { display:none !important; }
 html.emby-skin.emby-style-glass #emby-lucky-panel,
 html.emby-skin.emby-style-liquid #emby-lucky-panel { background:transparent !important; }
 
-/* 手氣不錯全屏面板 & 原生 /lucky 路由美化 (v7.6.0) */
+/* 手氣不錯全屏面板 & 原生 /lucky 路由美化 */
 .lucky-wrap { width:100%; max-width:1400px; margin:0 auto; box-sizing:border-box; }
 .lucky-header {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
@@ -4895,7 +4923,7 @@ html.emby-skin.emby-fav-view.efav-tabs-hide .emby-home-tabs {
   transform:translateY(-130%); opacity:0; pointer-events:none;
 }
 
-/* ====== 收藏夹、TOP250 与手氣不錯数据功能（v5.00+ / v7.238 / v7.6.0） ====== */
+/* ====== 收藏夹、TOP250 与手氣不錯数据功能 ====== */
 /* 收藏夹、TOP250 与手氣不錯封面墙直接复用首页 .movie-list/.item/.box 全套样式（同一套 CSS，效果零差异）。
  * emby-fav-view 全局隐藏了原生 .movie-list，这里为面板内部开例外： */
 html.emby-skin.emby-fav-view #emby-favorites-panel .movie-list,
@@ -4928,7 +4956,7 @@ html.emby-skin .movie-list .box .efav-card-note {
 html.emby-skin .movie-list .box .efav-card-note .material-icons,
 html.emby-skin .movie-list .box .efav-card-note .material-symbols-outlined { font-size:1.05em; opacity:.85; flex:none; }
 html.emby-skin .movie-list .box .efav-card-note i { font-style:italic; }
-/* 女优微型头像圆徽徽章（方案 D：微型头像圆徽 + 名字 + 状态微标） */
+/* 女优微型头像圆徽徽章（微型头像圆徽 + 名字 + 状态微标） */
 html.emby-skin .movie-list .box .efav-card-meta .efav-card-actors {
   display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px;
   overflow:hidden; max-width:100%; min-width:0;
@@ -4977,7 +5005,7 @@ html.emby-skin .movie-list .box .efav-card-meta .efav-actor-name {
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   max-width:120px;
 }
-/* 方案 4：头像层叠堆叠圈徽标与折叠/展开体系 */
+/* 头像层叠堆叠圈徽标与折叠/展开体系 */
 html.emby-skin .movie-list .box .efav-card-meta .efav-actor-stack-badge {
   display:inline-flex; align-items:center; gap:3px;
   padding:2px 7px 2px 3px; border-radius:999px;
@@ -6364,7 +6392,7 @@ html:not(.emby-skin) #emby-detail-scrim,
 html:not(.emby-skin) .emby-detail-hero,
 html:not(.emby-skin) .emby-card-play { display:none !important; }
 
-/* ====== JAVDB 荣誉榜单 金标展示 (v7.261 精细化重构：全实心图标 + 收藏夹同步HUD) ====== */
+/* ====== JAVDB 荣誉榜单 金标展示（全实心图标 + 收藏夹同步 HUD） ====== */
 /* 核心流光掠影动画（高光光线周期性划过卡片与徽章） */
 @keyframes goldShimmer {
   0% { transform: translateX(-100%); }
@@ -6466,7 +6494,7 @@ html.emby-skin.cover-hybrid .emby-detail-hero .emby-action-panel .emby-trophy-ca
   z-index: 1 !important;
 }
 
-/* 方案 1: 金标荣誉卡 (Steam 3D 物理倾斜 + 缩小10% + 掠影流光，无光标辉光，全实心图标) */
+/* 金标荣誉卡 (Steam 3D 物理倾斜 + 缩小10% + 掠影流光，无光标辉光，全实心图标) */
 .emby-trophy-card {
   position: relative;
   width: 252px;
@@ -6548,7 +6576,7 @@ html.emby-skin.cover-hybrid .emby-detail-hero .emby-action-panel .emby-trophy-ca
   text-align: center;
   border-bottom: 1px solid rgba(234, 179, 8, 0.15);
 }
-/* 番号受奖铭牌（方案 B：排位区上方受奖主体铭条） */
+/* 番号受奖铭牌（排位区上方受奖主体铭条） */
 .emby-trophy-work-plaque {
   display: flex;
   align-items: center;
@@ -6687,7 +6715,7 @@ html.emby-skin.cover-hybrid .emby-detail-hero .emby-action-panel .emby-trophy-ca
   font-family: monospace;
 }
 
-/* 方案 2: 简约金标条 (精简尺寸，单行容纳3个金标，统一皇冠标识) */
+/* 简约金标条 (精简尺寸，单行容纳3个金标，统一皇冠标识) */
 .emby-trophy-bar {
   display: flex;
   flex-wrap: wrap;
@@ -6751,7 +6779,7 @@ html.emby-skin.cover-hybrid .emby-detail-hero .emby-action-panel .emby-trophy-ca
   white-space: nowrap;
 }
 
-/* 方案 4: 紧凑HUD (与收藏夹 .efav-award-badge 完全同步：明黄黑字药丸 + 实心皇冠 + TOP250 + #排名 + 多标+N角标) */
+/* 紧凑 HUD 金标 (与收藏夹 .efav-award-badge 完全同步：明黄黑字药丸 + 实心皇冠 + TOP250 + #排名 + 多标+N角标) */
 .emby-trophy-hud-badge {
   display: inline-flex !important;
   align-items: center;
@@ -7288,7 +7316,7 @@ html.emby-skin.emby-style-liquid .emby-toast {
 }
 
 /* =======================================================================
- * v7.308 元数据自定义纠错体系 CSS (斜红线、淡绿荧光笔、行悬停编辑)
+ * 元数据自定义纠错体系 CSS (斜红线、淡绿荧光笔、行悬停编辑)
  * ===================================================================== */
 /* 标记删除头像与红斜线：直接作用于 .emby-actor-chip.is-deleted .ava，无须任何包装容器，绝对不改变尺寸变形 */
 .emby-actor-chip.is-deleted .ava {
@@ -7696,7 +7724,7 @@ html.emby-skin.emby-style-liquid #actor-search-popover .actor-search-item:hover 
 }
 
 /* =======================================================================
- * v7.308 状态快捷标记与预览图 (Cover Status & Preview Modal)
+ * 状态快捷标记与预览图 (Cover Status & Preview Modal)
  * ===================================================================== */
 :root {
   --color-unmarked: rgba(0, 0, 0, 0.45);
@@ -8444,7 +8472,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     return minW;
   }
 
-  // 金标胶囊徽章构造（方案 A：微型皇冠 + 粗体 TOP250 + 最高优先级名次 + 多金标 +N 角标）
+  // 金标胶囊徽章构造（微型皇冠 + 粗体 TOP250 + 最高优先级名次 + 多金标 +N 角标）
   function buildAwardBadgeHtml(awards) {
     if (!awards || !awards.length) return '';
     // 按优先级排序金标（最高级别金标排最前）
@@ -8637,7 +8665,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
    * 覆盖：用户名/头像、消息、通知、设置等右上角功能入口。
    * ===================================================================== */
   /* 为账号词条推断合适的 material 图标（灰色矢量字形，绝不使用 emoji）。
-   * 覆盖 javdb 用户下拉菜单全部已知词条（v4.28 按截图 2 实际菜单逐条匹配）。 */
+   * 覆盖 javdb 用户下拉菜单的全部已知词条。 */
   function inferAcctIcon(text, href) {
     const t = text || '';
     const h = (href || '').toLowerCase();
@@ -8658,8 +8686,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     if (/個人信息|个人资料|资料|profile|account/i.test(t) || /profile$/.test(h)) return 'account_circle';
     if (/支付記錄|支付记录|receipt|payment|billing/i.test(t)) return 'receipt';
     if (/設置|设置|setting|config|偏好/i.test(t) || /settings/.test(h)) return 'settings';
-    if (/登出|logout|退出|sign\.out/i.test(t)) return 'logout';
-    if (/登入|login|sign\.in/i.test(t)) return 'login';
+    if (/登出|logout|退出|sign[\s._-]?out/i.test(t)) return 'logout';
+    if (/登入|login|sign[\s._-]?in/i.test(t)) return 'login';
     if (/注冊|注册|regist|sign.?up/i.test(t)) return 'person_add';
     if (/消息|message|信件|mail|inbox/i.test(t) || /messages/.test(h)) return 'mail';
     if (/帮助|help|关于|about/i.test(t)) return 'help';
@@ -8668,7 +8696,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
   /* 从 javdb 原版右上角提取「用户账号下拉菜单」完整内容。
    *
-   * 关键修正（v4.28）：javdb navbar-end 存在多个下拉菜单（用户账号 / 主题语言等），
+   * javdb navbar-end 存在多个下拉菜单（用户账号 / 主题语言等），
    * 盲目取第一个 .has-dropdown 会拿到主题设置而非用户菜单。
    * 改为：遍历所有下拉，用「含登出/個人信息/收藏/想看/看過等用户特征词条」
    * 识别真正的用户菜单；提取其全部子项 + 分隔线分组信息，平移到抽屉。
@@ -8853,8 +8881,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     drawer.innerHTML = nh;
     document.body.appendChild(drawer);
 
-    // 登出专属安全处理管道：确保在 Emby 抽屉内点击「登出」时，
-    // 100% 正确触发服务端 RESTful DELETE 请求并销毁会话，杜绝误走 GET /logout 导致假退出
+    // 登出保留 Rails UJS 或原生表单完成整页导航。直接 fetch DELETE 遇到重定向、Set-Cookie
+    // 或会话重置时，本地界面可能已与服务器状态不一致；原生导航顺带完成这些状态切换。
     drawer.querySelectorAll('.emby-logout-action').forEach(function (logoutBtn) {
       logoutBtn.addEventListener('click', function (e) {
         e.preventDefault();
@@ -9218,7 +9246,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     // 必须在销毁【之前】调用本函数，否则旧容器连同它绑定的 MutationObserver 会一直留在 regs 里。
     // （regs 是强引用 Map，且 reg.mo 观察 el 又反向持有 el，换 WeakMap 也无法自动回收。）
     //
-    // v7.144~7.146 连续三版的「inline height 残留」问题，根因之一就是这里缺统一注销口：
+    // 卡片「inline height 残留」问题的根因之一就是这里缺统一注销口：
     // layout() 里那道 `!el.isConnected → unregister` 只是事后自愈，要等下一次 refresh() 才触发，
     // 期间死 observer 会持续累积。现在改由销毁方显式注销，自愈退化为兜底。
     function unregisterTree(scopeEl) {
@@ -9255,6 +9283,21 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       document.fonts.ready.then(function () { setTimeout(refresh, 80); });
     }
     return { register: register, unregister: unregister, unregisterAll: unregisterAll, unregisterTree: unregisterTree, refresh: refresh, clearInline: clearInline, visibleItems: visibleItems, metrics: metrics };
+  })();
+
+  // 卡片共演徽章展开/收起：展开后卡片变高，瀑布流是绝对定位，必须主动重排，否则与下方卡片重叠。
+  // 用捕获阶段的委托处理（徽章位于卡片链接内，需在链接跳转前拦截），不要写成内联 onclick：内联代码运行在页面作用域，访问不到 WaterfallEngine。
+  (function bindActorStackBadges() {
+    document.addEventListener('click', function (e) {
+      const t = e.target && e.target.closest ? e.target.closest('.efav-actor-stack-badge, .efav-actor-collapse-badge') : null;
+      if (!t) return;
+      const wrap = t.closest('.efav-card-actors');
+      if (!wrap) return;
+      e.preventDefault();
+      e.stopPropagation();
+      wrap.classList.toggle('is-expanded', t.classList.contains('efav-actor-stack-badge'));
+      try { WaterfallEngine.refresh(); } catch (err) {}
+    }, true);
   })();
 
   const SET_KEYS = {
@@ -9497,6 +9540,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
       // 触发 Chromium backdrop-filter GPU 缓存更新：通过滑块连续微幅饱和度参数强制刷新重绘
       const sat = (1.08 + (liquidAmp * 0.005) + (Math.round(finalScale) % 2) * 0.0005).toFixed(4);
+      // 模糊服务于信息层级，而非统一强度：普通按钮保留背景，抽屉轻度降噪，
+      // 承载大量表单文字的面板提高模糊以保持文字可读。
       const isHeavyPanel = entry.el && entry.el.matches && entry.el.matches(
         '.emby-play-menu, .jhs-settings-dialog, #emby-settings-panel, .efav-modal, .efav-panel, .efav-scope-menu, .efav-lists-menu'
       );
@@ -9915,7 +9960,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     root.classList.toggle('emby-expand-coact', expandCoact);
   }
 
-  // ====== 融合模式（v7.257 重构 / v7.330 阈值防毒与绝对顶部守卫）：原版纯正大图 + 标题触顶平滑切换两栏裁切海报 ======
+  // ====== 融合模式（含阈值防毒与绝对顶部守卫）：原版纯正大图 + 标题触顶平滑切换两栏裁切海报 ======
   let fusionScrollHandler = null;
   let fusionResizeHandler = null;
   let fusionImgLoadAttached = false;
@@ -9958,6 +10003,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     };
   }
 
+  // 融合模式的取舍：入场先展示完整宽幅封面，进入阅读后再转为双栏，避免标题和操作长期
+  // 被整图压在首屏之外。折叠位移保持标题位置，滞回区防止滚动临界处反复切换布局。
   function fusionOnScroll() {
     const root = document.documentElement;
     if (!root.classList.contains('cover-fusion')) return;
@@ -10069,7 +10116,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     }
   }
 
-  // ====== 全封面模式：大图 → 小裁切图 + 固定紧凑条（v7.86） ======
+  // ====== 全封面模式：大图 → 小裁切图 + 固定紧凑条 ======
   // 全封面模式下大图整图展示并正常滚动离开；标题到达视口顶部时，
   // 顶栏下方浮现“小裁切图 + 标题 + 番号”固定紧凑条，淡入淡出（不影响布局）。
   let compactBarHandler = null;
@@ -10544,6 +10591,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     }
 
     function onScroll() {
+      if (!enabled) return; // scroll 监听常驻，皮肤关闭后不得再向原生列表追加卡片
       if (!isPluginEnabled('infiniteScroll')) return;
       if (isLoading || !hasMore || !nextUrl) return;
       if (document.documentElement.classList.contains('emby-fav-view')) return; // 收藏夹走自管虚拟滚动
@@ -11806,6 +11854,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             method: 'GET',
             url: url,
             headers: { 'Accept': 'application/json' },
+            anonymous: true, // 只读探测，不携带任何 Cookie
             timeout: 20000,
             onload: function (resp) {
               if (resp.status >= 200 && resp.status < 300) {
@@ -12051,6 +12100,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     let cachedMovies = [];
     let isFetching = false;
     let top250LoadSeq = 0;
+    let top250ReloadPending = false; // 加载进行中又收到新的切换请求时置位，当前加载结束后按最新状态重新加载
     let top250FilterState = {
       keyword: '',
       scoreMax: 5.0,
@@ -13019,8 +13069,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     }
 
     async function loadData() {
+      // 代数屏障只阻止旧回包更新界面，不会自动中止旧的全量分页。当前 GM 调用的合并与
+      // 取消语义不统一，不能把 AbortController 当成等价替换；异步取消与过期写入要分开评估。
       const mySeq = ++top250LoadSeq;
-      if (isFetching) return;
+      if (isFetching) { top250ReloadPending = true; return; }
       isFetching = true;
 
       const listEl = currentContainer ? currentContainer.querySelector('#t250-movie-list') : null;
@@ -13177,10 +13229,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           if (spbBtn) spbBtn.addEventListener('click', function () { switchMode('playback'); });
         }
       } finally {
+        // 无论结果是否过期都必须释放锁，否则过期的加载会让面板永久停在加载中
+        isFetching = false;
         if (mySeq === top250LoadSeq) {
-          isFetching = false;
           updateAuthBadge();
           updateCacheBadge();
+        }
+        if (top250ReloadPending) {
+          top250ReloadPending = false;
+          loadData();
         }
       }
     }
@@ -13635,7 +13692,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
     // 5. JAVDB 原生官方页面拦截（注意：/rankings/movies 为常规排行榜，不作为 TOP250 劫持）
     function hookNativePage() {
-      const isPlans = location.pathname.startsWith('/plans');
+      // 只接管「从 TOP250 / 热播榜被 302 到会员页」的情况；从其他页面正常访问 /plans 时保持原生页面
+      const isPlans = location.pathname.startsWith('/plans') && (isReferrerRankingPath('top') || isReferrerRankingPath('playback'));
       const isTop = /^\/rankings\/top(\/|\?|$)/.test(location.pathname) || (location.pathname.startsWith('/advanced_search') && location.search.includes('handleTop'));
       const isPlayback = /^\/rankings\/playback(\/|\?|$)/.test(location.pathname) || (isPlans && isReferrerRankingPath('playback')) || (location.pathname.startsWith('/advanced_search') && location.search.includes('handlePlayback'));
       if (!isTop && !isPlayback && !isPlans) return;
@@ -13810,7 +13868,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   })();
 
   /* =======================================================================
-   * 手气不错全屏发现视图管理器 (LuckyViewManager - v7.6.0+)
+   * 手气不错全屏发现视图管理器 (LuckyViewManager)
    * 适配 JAVDB 新增 /lucky 路由：支持主页标签栏内嵌全屏卡片墙 + 原位 AJAX「换一批」，
    * 复用站内卡片结构、3D 倾斜高光、状态快捷标记及三种布局模式。
    * ===================================================================== */
@@ -15080,6 +15138,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   const FavoriteActressManager = (function () {
     const STORAGE_KEY = 'javdb_fav_actresses';
     const LAST_SYNC_KEY = 'javdb_fav_actresses_sync_time';
+    const LAST_ATTEMPT_KEY = 'javdb_fav_actresses_sync_attempt'; // 后台自动同步的最近尝试时间（含失败与熔断）
+    const LAST_ONLINE_COUNT_KEY = 'javdb_fav_actresses_online_count'; // 最近一次完整同步时线上的演员数（按演员 ID 计）
     const IGNORE_STRINGS = new Set([
       '刪除', '删除', '取消收藏', '收藏', '全部', '演員', '演员', '女優', '女优', '有碼', '有码', '無碼', '无码', '歐美', '欧美', '男優', '男优',
       'censored', 'uncensored', 'western', 'rankings', 'actors', 'actress', 'actresses', 'tags', 'makers', 'series', 'all', 'delete', 'remove', 'follow', 'following', 'unfollow',
@@ -15357,6 +15417,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       let nextUrl = '/users/collection_actors';
       let lastErr = null;
       const onlineSet = new Set();
+      const onlineIds = new Set(); // 只记演员 ID，供熔断按同口径比较（onlineSet 里还混有姓名与别名）
 
       while (nextUrl && page <= maxPages) {
         try {
@@ -15370,6 +15431,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           const doc = parser.parseFromString(html, 'text/html');
           const added = harvestFromDoc(doc, onlineSet);
           total += added;
+          doc.querySelectorAll('.box.actor-box, .actor-box, #actors .box, #collection-actors .box, .actors .box').forEach(function (card) {
+            const a = card.querySelector('a[href^="/actors/"]');
+            const m = a && (a.getAttribute('href') || '').match(/^\/actors\/([a-zA-Z0-9_-]+)/);
+            if (m && !IGNORE_STRINGS.has(m[1])) onlineIds.add(m[1]);
+          });
 
           // 寻找显式下一页链接
           const nextA = doc.querySelector('.pagination a.pagination-next, a[rel="next"].pagination-next, a.pagination-next:not([disabled]):not(.is-disabled)');
@@ -15397,8 +15463,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       // 双向收敛：成功完成全量遍历时，精准同步线上集合，自动清理已在 JAVDB 取消关注的演员
       const isComplete = !lastErr && nextUrl === null;
       const cur = getFavSet();
-      // 防灾熔断：如果本地已有较多收藏，而线上抓取数量断崖式下跌（如下降超过 70%），不执行直接覆盖，避免网页临时改版或会话问题导致清空本地收藏
-      const isCatastrophicDrop = cur.size >= 10 && onlineSet.size < Math.floor(cur.size * 0.3);
+      // 防灾熔断：线上演员数比上次完整同步时断崖式下跌（不足 30%）时不覆盖本地，避免网页临时改版或会话问题清空本地收藏。
+      // 比较必须同口径：本地集合含维基别名会成倍膨胀，所以基准用上次完整同步记录的线上演员 ID 数；没有记录时才退回本地集合大小。
+      const lastOnlineCount = parseInt(localStorage.getItem(LAST_ONLINE_COUNT_KEY) || '0', 10);
+      const isCatastrophicDrop = lastOnlineCount >= 10
+        ? onlineIds.size < Math.floor(lastOnlineCount * 0.3)
+        : (cur.size >= 10 && onlineSet.size < Math.floor(cur.size * 0.3));
 
       if (isComplete && !isCatastrophicDrop && onlineSet.size > 0) {
         memFavs = onlineSet;
@@ -15429,6 +15499,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
       if (isComplete && !isCatastrophicDrop) {
         localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
+        localStorage.setItem(LAST_ONLINE_COUNT_KEY, String(onlineIds.size));
       }
       markBadges(document);
       return curCount;
@@ -15439,8 +15510,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       try {
         if (!isJavdbUserLoggedIn()) return; // 严格守卫：未登录不执行后台自动同步
         const last = parseInt(localStorage.getItem(LAST_SYNC_KEY) || '0', 10);
+        const lastAttempt = parseInt(localStorage.getItem(LAST_ATTEMPT_KEY) || '0', 10);
         const now = Date.now();
         if (now - last < 24 * 3600 * 1000) return;
+        // 失败、中断或熔断不会更新 LAST_SYNC_KEY；没有这层冷却，每次打开页面都会从第 1 页重爬全部关注
+        if (now - lastAttempt < 6 * 3600 * 1000) return;
+        localStorage.setItem(LAST_ATTEMPT_KEY, String(now));
         await sync();
       } catch (e) {}
     }
@@ -15713,6 +15788,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const actName = img.getAttribute('data-gfriends-actress');
       const offAva = img.getAttribute('data-official-avatar') || '';
       if (!actName) return;
+      delete img.dataset.imgFbTries; // 重新设定地址，降级链从头开始
 
       if (isEnabled && typeof GfriendsAvatarService !== 'undefined') {
         const gfUrl = GfriendsAvatarService.getAvatarUrl(actName, offAva);
@@ -16689,7 +16765,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     modal.querySelectorAll('.btn-wd-restore').forEach(function (btn) {
       btn.addEventListener('click', async function () {
         const name = btn.getAttribute('data-name');
-        if (!confirm('确定将云端备份「' + name + '」导入并覆盖本地数据库吗？')) return;
+        // 云端恢复走合并导入（importJson 未传覆盖参数），提示文案必须与之一致
+        if (!confirm('确定将云端备份「' + name + '」合并导入本地数据库吗？\n备份中的作品与本地记录合并，不会删除本地已有的记录。')) return;
         btn.textContent = '导入中...';
         try {
           const jsonStr = client.getFileContent ? await client.getFileContent(name) : await client.downloadBackup(name);
@@ -17355,7 +17432,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             '</div>' +
           '</div>' +
 
-          // 9. 关于与说明 (v7.4.0)
+          // 9. 关于与说明
           '<div class="jhs-panel" id="panel-about">' +
             // 顶部品牌画卷 Hero 横幅
             '<div class="about-hero-card">' +
@@ -17427,8 +17504,16 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">想看/看过标记状态和预览图嗅探获取</div>' +
                 '</div>' +
                 '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
+                  '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://greasyfork.org/scripts/598773" target="_blank" style="color:inherit;text-decoration:none;">jav视频预览 ↗</a></div>' +
+                  '<div style="font-size:11px;color:#aaa;line-height:1.4;">高清预告片的 javspyl 在线解析线路</div>' +
+                '</div>' +
+                '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
                   '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://github.com/gfriends/gfriends" target="_blank" style="color:inherit;text-decoration:none;">gfriends 媒体服务器演员头像仓库 ↗</a></div>' +
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">用以替换 JAVDB 官方普通头像为 Gfriends 超清写真档案</div>' +
+                '</div>' +
+                '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
+                  '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://javspyl.eu.org/" target="_blank" style="color:inherit;text-decoration:none;">javspyl ↗</a></div>' +
+                  '<div style="font-size:11px;color:#aaa;line-height:1.4;">公开的番号预告解析站，直连线路都不可用时在预告片播放器中嵌入播放</div>' +
                 '</div>' +
               '</div>' +
               '<div style="font-size:11.5px;color:#999;margin-bottom:8px;">感谢技术平权与前沿大模型的架构协同协助：</div>' +
@@ -17785,13 +17870,22 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const wdUrl = mask.querySelector('#wd-url');
     const wdUser = mask.querySelector('#wd-user');
     const wdPass = mask.querySelector('#wd-pass');
-    [wdUrl, wdUser, wdPass].forEach(function (inp) {
-      inp.addEventListener('change', function () {
-        localStorage.setItem('javdb_webdav_url', (wdUrl.value || '').trim());
-        localStorage.setItem('javdb_webdav_user', (wdUser.value || '').trim());
-        secretSet('javdb_webdav_pass', (wdPass.value || '').trim());
-      });
+    if (!wdUser.value) markCredPurged(wdUser);
+    if (!wdPass.value) markCredPurged(wdPass);
+    const wdUserStored = function () { return localStorage.getItem('javdb_webdav_user') || ''; };
+    const wdPassStored = function () { return secretGet('javdb_webdav_pass'); };
+    [wdUser, wdPass].forEach(function (inp) {
+      inp.addEventListener('input', function () { delete inp.dataset.purged; });
     });
+    // 按字段独立保存：改地址不会顺带写入用户名或密码；被脚本清空的框不参与保存
+    function saveWdFields() {
+      localStorage.setItem('javdb_webdav_url', (wdUrl.value || '').trim());
+      if (wdUser.dataset.purged !== '1') localStorage.setItem('javdb_webdav_user', (wdUser.value || '').trim());
+      if (wdPass.dataset.purged !== '1') secretSet('javdb_webdav_pass', (wdPass.value || '').trim());
+    }
+    wdUrl.addEventListener('change', function () { localStorage.setItem('javdb_webdav_url', (wdUrl.value || '').trim()); });
+    wdUser.addEventListener('change', function () { if (wdUser.dataset.purged !== '1') localStorage.setItem('javdb_webdav_user', (wdUser.value || '').trim()); });
+    wdPass.addEventListener('change', function () { if (wdPass.dataset.purged !== '1') secretSet('javdb_webdav_pass', (wdPass.value || '').trim()); });
 
     const statusMsg = mask.querySelector('#wd-status-msg');
     function setWdStatus(msg, isErr) {
@@ -17805,12 +17899,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     if (btnWdTest) {
       btnWdTest.addEventListener('click', async function () {
         if (isCloudSyncBusy) return;
+        saveWdFields();
         const u = (wdUrl.value || '').trim();
-        const user = (wdUser.value || '').trim();
-        const p = (wdPass.value || '').trim();
-        localStorage.setItem('javdb_webdav_url', u);
-        localStorage.setItem('javdb_webdav_user', user);
-        secretSet('javdb_webdav_pass', p);
+        const user = credInputValue(wdUser, wdUserStored);
+        const p = credInputValue(wdPass, wdPassStored);
         if (!u) { setWdStatus('❌ 请先填写 WebDAV 服务地址（如 https://dav.jianguoyun.com/dav/）', true); return; }
         if (!user) { setWdStatus('❌ 请先填写 WebDAV 用户名 / 账号', true); return; }
         if (!p) { setWdStatus('❌ 请先填写 WebDAV 密码 / 应用授权码', true); return; }
@@ -17835,12 +17927,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     if (btnWdBackup) {
       btnWdBackup.addEventListener('click', async function () {
         if (isCloudSyncBusy) return;
+        saveWdFields();
         const u = (wdUrl.value || '').trim();
-        const user = (wdUser.value || '').trim();
-        const p = (wdPass.value || '').trim();
-        localStorage.setItem('javdb_webdav_url', u);
-        localStorage.setItem('javdb_webdav_user', user);
-        secretSet('javdb_webdav_pass', p);
+        const user = credInputValue(wdUser, wdUserStored);
+        const p = credInputValue(wdPass, wdPassStored);
         if (!u || !user || !p) { setWdStatus('❌ 请先填写完整的 WebDAV 服务地址、用户名及密码', true); return; }
         isCloudSyncBusy = true;
         btnWdBackup.disabled = true;
@@ -17867,8 +17957,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       btnWdList.addEventListener('click', async function () {
         if (isCloudSyncBusy) return;
         const u = (wdUrl.value || '').trim();
-        const user = (wdUser.value || '').trim();
-        const p = (wdPass.value || '').trim();
+        const user = credInputValue(wdUser, wdUserStored);
+        const p = credInputValue(wdPass, wdPassStored);
         if (!u || !user || !p) { setWdStatus('❌ 请先填写完整的 WebDAV 服务地址、用户名及密码', true); return; }
         isCloudSyncBusy = true;
         btnWdList.disabled = true;
@@ -17897,17 +17987,21 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     if (gitUrlInp) gitUrlInp.value = localStorage.getItem('javdb_git_api_url') || 'https://api.github.com';
     if (gitRepoInp) gitRepoInp.value = localStorage.getItem('javdb_git_repo') || '';
     if (gitBranchInp) gitBranchInp.value = localStorage.getItem('javdb_git_branch') || 'main';
-    if (gitTokenInp) gitTokenInp.value = '';
+    markCredPurged(gitTokenInp); // 面板打开时再从沙箱回填
 
-    [gitUrlInp, gitRepoInp, gitBranchInp, gitTokenInp].forEach(function (inp) {
-      if (!inp) return;
-      inp.addEventListener('change', function () {
-        localStorage.setItem('javdb_git_api_url', (gitUrlInp.value || '').trim());
-        localStorage.setItem('javdb_git_repo', (gitRepoInp.value || '').trim());
-        localStorage.setItem('javdb_git_branch', (gitBranchInp.value || '').trim());
-        secretSet('javdb_git_token', (gitTokenInp.value || '').trim());
-      });
-    });
+    const gitTokenStored = function () { return secretGet('javdb_git_token'); };
+    if (gitTokenInp) gitTokenInp.addEventListener('input', function () { delete gitTokenInp.dataset.purged; });
+    // 按字段独立保存：改地址、仓库或分支不会顺带写入令牌；被脚本清空的令牌框不参与保存
+    function saveGitFields() {
+      if (gitUrlInp) localStorage.setItem('javdb_git_api_url', (gitUrlInp.value || '').trim());
+      if (gitRepoInp) localStorage.setItem('javdb_git_repo', (gitRepoInp.value || '').trim());
+      if (gitBranchInp) localStorage.setItem('javdb_git_branch', (gitBranchInp.value || '').trim() || 'main');
+      if (gitTokenInp && gitTokenInp.dataset.purged !== '1') secretSet('javdb_git_token', (gitTokenInp.value || '').trim());
+    }
+    if (gitUrlInp) gitUrlInp.addEventListener('change', function () { localStorage.setItem('javdb_git_api_url', (gitUrlInp.value || '').trim()); });
+    if (gitRepoInp) gitRepoInp.addEventListener('change', function () { localStorage.setItem('javdb_git_repo', (gitRepoInp.value || '').trim()); });
+    if (gitBranchInp) gitBranchInp.addEventListener('change', function () { localStorage.setItem('javdb_git_branch', (gitBranchInp.value || '').trim()); });
+    if (gitTokenInp) gitTokenInp.addEventListener('change', function () { if (gitTokenInp.dataset.purged !== '1') secretSet('javdb_git_token', (gitTokenInp.value || '').trim()); });
 
     function setGitStatus(msg, isErr) {
       if (gitStatusMsg) gitStatusMsg.innerHTML = '<span style="color:' + (isErr ? '#ef4444' : '#22c55e') + '">' + escapeHtml(msg) + '</span>';
@@ -17920,11 +18014,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const aUrl = (gitUrlInp.value || '').trim();
         const repo = (gitRepoInp.value || '').trim();
         const branch = (gitBranchInp.value || '').trim() || 'main';
-        const token = (gitTokenInp.value || '').trim();
-        localStorage.setItem('javdb_git_api_url', aUrl);
-        localStorage.setItem('javdb_git_repo', repo);
-        localStorage.setItem('javdb_git_branch', branch);
-        secretSet('javdb_git_token', token);
+        saveGitFields();
+        const token = credInputValue(gitTokenInp, gitTokenStored);
         if (!repo) { setGitStatus('❌ 请填写 Git 仓库（格式：owner/repo）', true); return; }
         if (!token) { setGitStatus('❌ 请填写 Git 访问令牌 (Personal Access Token)', true); return; }
         setGitStatus('正在连接 Git 仓库并验证权限...', false);
@@ -17947,11 +18038,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const aUrl = (gitUrlInp.value || '').trim();
         const repo = (gitRepoInp.value || '').trim();
         const branch = (gitBranchInp.value || '').trim() || 'main';
-        const token = (gitTokenInp.value || '').trim();
-        localStorage.setItem('javdb_git_api_url', aUrl);
-        localStorage.setItem('javdb_git_repo', repo);
-        localStorage.setItem('javdb_git_branch', branch);
-        secretSet('javdb_git_token', token);
+        saveGitFields();
+        const token = credInputValue(gitTokenInp, gitTokenStored);
         if (!repo || !token) { setGitStatus('❌ 请先填写完整的 Git 仓库与 Token 凭据', true); return; }
         isCloudSyncBusy = true;
         btnGitBackup.disabled = true;
@@ -17980,7 +18068,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const aUrl = (gitUrlInp.value || '').trim();
         const repo = (gitRepoInp.value || '').trim();
         const branch = (gitBranchInp.value || '').trim() || 'main';
-        const token = (gitTokenInp.value || '').trim();
+        const token = credInputValue(gitTokenInp, gitTokenStored);
         if (!repo || !token) { setGitStatus('❌ 请先填写完整的 Git 仓库与 Token 凭据', true); return; }
         isCloudSyncBusy = true;
         btnGitList.disabled = true;
@@ -18691,9 +18779,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           const doc = new DOMParser().parseFromString(html, 'text/html');
           const officialDet = (typeof FAV !== 'undefined' && typeof FAV.parseDetail === 'function') ? FAV.parseDetail(doc) : null;
           if (officialDet && officialDet.code) {
-            const healed = (typeof tryAutoHealCustomMeta === 'function') ? tryAutoHealCustomMeta(m, officialDet) : false;
+            // runBatchCloudCheck 在 FAV 闭包之外，只能经导出的 FAV.tryAutoHealCustomMeta 调用
+            const healed = FAV.tryAutoHealCustomMeta(m, officialDet);
             if (healed) {
               healedCount++;
+              // 被官方吸收的纠错差量已删除，本地官方字段必须同步为这次抓到的官方数据，否则展示时会缺项
+              ['actors', 'categories', 'director', 'maker', 'series'].forEach(function (k) {
+                if (officialDet[k] !== undefined) m[k] = officialDet[k];
+              });
+              m.detailSyncedAt = Date.now();
               await FAV.dbPutMovie(m);
               try {
                 document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: m.code } }));
@@ -18899,11 +18993,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const wu = mask.querySelector('#wd-url');
       if (wu) wu.value = localStorage.getItem('javdb_webdav_url') || '';
       const wus = mask.querySelector('#wd-user');
-      if (wus) wus.value = isMaskOpen ? (localStorage.getItem('javdb_webdav_user') || '') : '';
       const wp = mask.querySelector('#wd-pass');
-      if (wp) wp.value = isMaskOpen ? secretGet('javdb_webdav_pass') : '';
       const gt = mask.querySelector('#git-token');
-      if (gt) gt.value = isMaskOpen ? secretGet('javdb_git_token') : '';
+      if (isMaskOpen) {
+        fillCredInput(wus, localStorage.getItem('javdb_webdav_user') || '');
+        fillCredInput(wp, secretGet('javdb_webdav_pass'));
+        fillCredInput(gt, secretGet('javdb_git_token'));
+      } else {
+        markCredPurged(wus); markCredPurged(wp); markCredPurged(gt);
+      }
 
       renderFullPluginList(mask);
       renderFullSiteList(mask);
@@ -18915,7 +19013,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   /* =======================================================================
-   * 关于与说明模块 (v7.4.0)
+   * 关于与说明模块
    * 包含 3D 卡牌倾斜互动 Logo、GitHub Star 实时计数、版本检测与致谢
    * ===================================================================== */
   function attachLogo3DTilt(card) {
@@ -19163,12 +19261,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     mask.style.display = 'flex';
     mask.classList.add('open');
     // 面板激活开启态，动态载入用户凭据
-    const wus = mask.querySelector('#wd-user');
-    if (wus) wus.value = localStorage.getItem('javdb_webdav_user') || '';
-    const wp = mask.querySelector('#wd-pass');
-    if (wp) wp.value = secretGet('javdb_webdav_pass');
-    const gt = mask.querySelector('#git-token');
-    if (gt) gt.value = secretGet('javdb_git_token');
+    fillCredInput(mask.querySelector('#wd-user'), localStorage.getItem('javdb_webdav_user') || '');
+    fillCredInput(mask.querySelector('#wd-pass'), secretGet('javdb_webdav_pass'));
+    fillCredInput(mask.querySelector('#git-token'), secretGet('javdb_git_token'));
     if (typeof LiquidGlass !== 'undefined') {
       requestAnimationFrame(function () {
         const dialog = mask.querySelector('.jhs-settings-dialog');
@@ -19183,12 +19278,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       mask.classList.remove('open');
       mask.style.display = 'none';
       // 关闭设置面板时立即抹除 DOM 输入框内的明文密码凭据，防止常驻 DOM 触发 Chrome 嗅探
-      const wp = mask.querySelector('#wd-pass');
-      if (wp) wp.value = '';
-      const gt = mask.querySelector('#git-token');
-      if (gt) gt.value = '';
-      const wus = mask.querySelector('#wd-user');
-      if (wus) wus.value = '';
+      markCredPurged(mask.querySelector('#wd-pass'));
+      markCredPurged(mask.querySelector('#git-token'));
+      markCredPurged(mask.querySelector('#wd-user'));
     }
   }
   /* =======================================================================
@@ -19196,13 +19288,27 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
    * 彻底根治 Chrome/Chromium 密码管理器误将保存的 JAVDB 账号/邮箱自动填入搜索框，
    * 以及搜索后触发 Chrome 密码保存提示框（误将搜索词/设置备份凭据作为登录账密）的问题。
    * ===================================================================== */
+  // 出于防嗅探，脚本会在关闭设置、beforeunload、搜索提交时清空凭据输入框。被脚本清空的框标记 data-purged：
+  // 读取时改为回读已保存的值，保存时跳过，避免把空框当成用户输入覆盖已存凭据。用户在框内输入后标记解除。
+  function markCredPurged(el) {
+    if (!el) return;
+    el.value = '';
+    el.dataset.purged = '1';
+  }
+  function credInputValue(el, storedFn) {
+    if (!el) return '';
+    if (el.dataset.purged === '1') return String(storedFn() || '').trim();
+    return (el.value || '').trim();
+  }
+  function fillCredInput(el, value) {
+    if (!el) return;
+    el.value = value || '';
+    delete el.dataset.purged;
+  }
   function purgeCredentialsFromDOM() {
     try {
       const ids = ['wd-pass', 'git-token', 'wd-user', 't250-login-pass', 't250-login-user'];
-      ids.forEach(function (id) {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-      });
+      ids.forEach(function (id) { markCredPurged(document.getElementById(id)); });
     } catch (e) {}
   }
 
@@ -19277,7 +19383,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
       }
 
-      // 4. 监听用户真实输入，记录交互态；获得焦点时再次检查并清理误填
+      // 4. 凭据下拉可能在获得焦点时才唤醒，因此还要在 focus 时复核。
+      // userEdited 与搜索结果回显是清空操作的边界，不能把真实输入当成误填。
+      // 监听用户真实输入，记录交互态；获得焦点时再次检查并清理误填
       if (!inp.dataset.autofillGuarded) {
         inp.dataset.autofillGuarded = '1';
         inp.addEventListener('input', function () {
@@ -19633,7 +19741,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   /* =======================================================================
-   * 封面大图视频预览控制器（双源容灾：MissAV / NjavTV 主源 + 123AV 备用源）
+   * 封面大图短视频预览控制器（123AV 与 MissAV 两源同时请求，先成功者使用）
    * ===================================================================== */
   const dfVideoCache = new Map(); // cleanCode -> { type: 'direct'|'blob', url } | false
   let dfVideoToken = 0;
@@ -19642,10 +19750,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     return dfPreviewOn() && localStorage.getItem(SET_KEYS.dfVideoPreview) === '1';
   }
 
+  // 取值范围与默认值必须与设置面板的「视频预览延迟」滑块一致（0.1~3 秒，默认 0.6 秒）
   function dfVideoDelayMs() {
     const v = parseFloat(localStorage.getItem(SET_KEYS.dfVideoDelay));
-    if (isNaN(v)) return 150;
-    return Math.max(0.05, Math.min(0.5, v)) * 1000;
+    if (isNaN(v)) return 600;
+    return Math.max(0.1, Math.min(3, v)) * 1000;
   }
 
   function trimVideoCache() {
@@ -20401,7 +20510,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   /* =======================================================================
-   * FAV —— 收藏夹数据模块（v6.00）
+   * FAV —— 收藏夹数据模块
    * 原生 IndexedDB
    *  + 同源 fetch 抓取 + 筛选 + 导入导出
    * ===================================================================== */
@@ -20742,10 +20851,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     async function dbPurgeOrphanMovies(cleanUnlinkedStatus) {
       try {
         const all = await dbAllMovies();
-        const loggedIn = isJavdbUserLoggedIn();
+        // 登录态未知（导航栏未渲染等）时只清理无清单且无标记的纯孤儿，不按「未登录」删除带标记的记录
+        const loginState = getJavdbLoginState();
+        const loggedOut = loginState === 'out';
+        const notedCodes = await workNoteCodeSet();
         const orphans = (all || []).filter(function (m) {
           if (!m || !m.code) return false;
-          if (m.customMeta || (m.notes && typeof m.notes === 'string' && m.notes.trim())) return false; // 保护拥有自定义元数据更正记录或本地备注的作品，不可作为孤儿被清除
+          if (m.customMeta || legacyWorkNote(m) || notedCodes.has(m.code)) return false; // 保护拥有自定义元数据更正记录或本地备注的作品，不可作为孤儿被清除
           const hasList = Array.isArray(m.listIds) && m.listIds.length > 0;
           const hasStatus = !!m.reviewStatus;
           // 1. 无清单且无标记的纯孤儿（如 TOP250 残留）
@@ -20753,7 +20865,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           // 2. 未登录状态下产生的残留脏数据：
           // - 若当前处于未登录状态，所有无清单归属作品均属无法在当前会话维护的孤儿，自动清理；
           // - 若当前处于登录状态，当 cleanUnlinkedStatus 为 true 时，一并清除无清单归属的想看/看过标记残留作品
-          if (!hasList && (!loggedIn || cleanUnlinkedStatus)) return true;
+          if (!hasList && (loggedOut || (cleanUnlinkedStatus && loginState === 'in'))) return true;
           return false;
         });
         if (!orphans.length) return 0;
@@ -20954,6 +21066,24 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           req.onerror = function (e) { reject(e.target.error); };
         });
       });
+    }
+    // 作品级备注存放在独立的 notes 表（key = 'code:' + 番号）；旧版备份导入的记录可能仍带 m.notes 字符串，两者都算备注。
+    // 删除作品记录前用它判断是否有备注；读取失败时按「有备注」处理，宁可不删。
+    function legacyWorkNote(m) { return !!(m && typeof m.notes === 'string' && m.notes.trim()); }
+    async function workNoteCodeSet() {
+      const set = new Set();
+      (await dbAllNotes()).forEach(function (n) {
+        if (n && typeof n.key === 'string' && n.key.indexOf('code:') === 0 && n.content && String(n.content).trim()) set.add(n.key.slice(5));
+      });
+      return set;
+    }
+    async function hasWorkNote(m) {
+      if (legacyWorkNote(m)) return true;
+      if (!m || !m.code) return false;
+      try {
+        const n = await dbGetNote('code:' + m.code);
+        return !!(n && n.content && String(n.content).trim());
+      } catch (e) { return true; }
     }
 
     /* ---------- 预览画廊：内存收藏真相源（避免异步查询竞态导致状态串台） ----------
@@ -21355,7 +21485,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         reviewStatus: null,  // JAVDB 标记：'wishlist' | 'watched' | null（想看/看過，随详情抓取/拦截器同步）
         userScore: null,     // 用户评分：1-5（用户个人评价星级，与 JAVDB 官方评分 m.rating 完全独立）
         awards: [],          // JAVDB 金标：[{name:'JavDB 影片TOP250', rank:2}, ...]（无金标为空数组）
-        awardsChecked: false, // 详情页是否已抓取过金标（v7.128 起补全任务据此对存量作品一次性回填）
+        awardsChecked: false, // 详情页是否已抓取过金标（补全任务据此对存量作品一次性回填）
         views: 0  // 常浏览计数：在收藏夹内点击封面进入详情计 1（真实浏览行为）
       };
     }
@@ -21434,7 +21564,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           let activeBase = list.base || ('/users/list_detail?id=' + encodeURIComponent(list.id));
           let preFetchedP1 = null;
           // 公开清单优先探测 /lists/{id}（40部/页，服务端稳定排序无边界重复）；
+          // /users/list_detail 的跨页并列排序可能出现重复项，把边界后的另一部作品挤出抓到的集合。
           // 私人清单（只对自己可见）访问 /lists/{id} 会 302 跳回首页，校验 _finalUrl 后无感回退 /users/list_detail
+          // 重定向后的首页也含影片卡片且返回 200，因此不能以成功响应或卡片存在判定清单抓全。
           if (!list.isPrivate && activeBase.indexOf('/users/list_detail') !== -1) {
             await waitIfPaused();
             if (queue.abort) throw new Error('ABORT');
@@ -21516,6 +21648,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const localMap = {};
         localMovies.forEach(function (m) { localMap[m.code] = m; });
         const toPut = [], toDelete = [];
+        const notedCodes = await workNoteCodeSet();
         let keptMarked = 0, keptConcurrent = 0;
         function inSyncScope(mIds) {
           if (selectedAll) return true;
@@ -21546,7 +21679,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
                 // 仍属于其它未选清单：更新保留
                 m.listIds = rest;
                 toPut.push(m);
-              } else if (m.reviewStatus || m.customMeta || (m.notes && typeof m.notes === 'string' && m.notes.trim())) {
+              } else if (m.reviewStatus || m.customMeta || legacyWorkNote(m) || notedCodes.has(m.code)) {
                 // 核心修复：线上已被用户从清单移除，但本地带有「想看/看過」标记、自定义纠错元数据(customMeta)或用户备注(notes)：
                 // 清单归属需正确剔除（m.listIds 缩减/清空），但作品记录绝对不可物理删除；
                 // 写回数据库保持标记与用户数据完整，使得收藏夹面板在「全部」和「想看/看过」视图中继续正常显示。
@@ -21585,7 +21718,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           }
         });
         await dbPutMovies(toPut);
-        for (let i = 0; i < toDelete.length; i++) await dbDeleteMovie(toDelete[i]);
+        if (toDelete.length) await dbBulkDelete('movies', toDelete, 50);
         // 我的清单写库：选中的用本次抓取数；未选中的保留本地旧值（避免计数被清 0）
         const localLists = await dbAllLists();
         const localListMap = {};
@@ -21775,7 +21908,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             const det = parseDetail(doc);
             const pageSt = detectPageReviewStatus(doc);
             const pageScore = detectPageUserScore(doc);
-            await applyDetail(v.code, det, pageSt, pageScore);
+            // 与被动采集相同的判断：抓回的页面带有原生标记操作区时，页面上的标记状态才可信
+            const docLoggedIn = !!doc.querySelector('.navbar a[href*="/logout"], .navbar a[href*="/sign_out"], .navbar a[href*="/users/profile"], .navbar a[href*="/users/lists"]');
+            const reviewTrusted = !!pageSt || (docLoggedIn && !!doc.querySelector('.review-buttons, .panel-block .buttons, #save-list-button, .user-actions, .review-title, a[href*="/reviews"]'));
+            await applyDetail(v.code, det, pageSt, pageScore, reviewTrusted);
             queue.done++; report('run', v.code);
             return;
           }
@@ -21865,12 +22001,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
     }
 
-    /* ---------- 同步想看/看過（专属页面快速通道，v7.129） ----------
+    /* ---------- 同步想看/看過（专属页面快速通道） ----------
      * JAVDB 提供两个专属页面：/users/want_watch_videos 与 /users/watched_videos，
-     * 卡片结构与清单页同款（复用 parseListPage），分页参数 cp=N。
+     * 卡片结构与清单页同款（复用 parseListPage），分页参数 page=N（cp=1 是「可播放」筛选，不是页码）。
      * 两页通常几秒抓完，代替“逐个访问详情页”获取标记状态。 */
     function findReviewNextPage(doc, curUrl, base) {
-      // 优先常规 pagination-next；兜底解析同路径 cp=N 链接（兼容 ?star=N 等既有查询参数）
+      // 优先常规 pagination-next；兜底解析分页容器里的 page=N 链接（兼容 ?star=N 等既有查询参数）
       const nx = doc.querySelector('a.pagination-next, .pagination-next');
       if (nx && !nx.classList.contains('is-disabled')) {
         const h = nx.getAttribute('href') || '';
@@ -21880,22 +22016,27 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           return h.charAt(0) === '/' ? h : ('/' + h);
         }
       }
-      const curM = curUrl.match(/cp=(\d+)/);
+      const curM = curUrl.match(/[?&]page=(\d+)/);
       const cur = curM ? parseInt(curM[1], 10) : 1;
       let max = 0;
-      doc.querySelectorAll('a[href*="cp="]').forEach(function (a) {
-        const m = (a.getAttribute('href') || '').match(/cp=(\d+)/);
+      doc.querySelectorAll('.pagination a[href*="page="]').forEach(function (a) {
+        const m = (a.getAttribute('href') || '').match(/[?&]page=(\d+)/);
         if (m) max = Math.max(max, parseInt(m[1], 10));
       });
-      return max > cur ? (base + (base.indexOf('?') === -1 ? '?' : '&') + 'cp=' + (cur + 1)) : null;
+      return max > cur ? (base + (base.indexOf('?') === -1 ? '?' : '&') + 'page=' + (cur + 1)) : null;
     }
+    // 返回 { items, truncated }：truncated 为 true 表示触及翻页上限仍有下一页，结果不完整。
+    // 不完整的结果只能用于增量写入，不能据此推断「线上已取消」。
+    // 重复下一页 URL 或达到上限都属于提前停止，也必须按截断处理，不能误判为完整覆盖。
+    const REVIEW_PAGE_LIMIT = 500;
     async function fetchReviewVideos(kindOrPath) { // 'want' | 'watched' | '/users/watched_videos?star=N'
       const base = kindOrPath.charAt(0) === '/'
         ? kindOrPath
         : (kindOrPath === 'want' ? '/users/want_watch_videos' : '/users/watched_videos');
-      const all = []; const seen = {};
+      const all = []; const seen = Object.create(null); const visited = Object.create(null);
       let url = base, guard = 0;
-      while (url && guard++ < 50) {
+      while (url && !visited[url] && guard++ < REVIEW_PAGE_LIMIT) {
+        visited[url] = 1;
         if (guard > 1) await sleep(queue.delay());
         await waitIfPaused();
         if (queue.abort) throw new Error('ABORT');
@@ -21921,7 +22062,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         r.items.forEach(function (it) { if (it.code && !seen[it.code]) { seen[it.code] = 1; all.push(it); } });
         url = findReviewNextPage(doc, url, base);
       }
-      return all;
+      return { items: all, truncated: !!(url && !visited[url]) };
     }
     async function syncReviewStatus() {
       if (queue.running) return;
@@ -21935,11 +22076,16 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const syncStartAt = Date.now();
       try {
         report('run', '获取想看清单…');
-        const wants = await fetchReviewVideos('want');
+        const wantRes = await fetchReviewVideos('want');
+        const wants = wantRes.items;
         queue.done = 1; report('run', '获取看過清单…');
-        const watcheds = await fetchReviewVideos('watched');
+        const watchedRes = await fetchReviewVideos('watched');
+        const watcheds = watchedRes.items;
+        // 任一清单不完整时，缺失项可能只是没翻到，禁止据此清除状态或删库
+        const listsComplete = !wantRes.truncated && !watchedRes.truncated;
         queue.done = 2;
-        // 批量补全看过影片的个人评分星级（/users/watched_videos?star=5..1）
+        // 普通看过列表展示的评分不能可靠推断个人星级；个人评分经五个星级分桶聚合。
+        // 任一桶缺页或失败时，桶内查无此片不等于用户清除了评分，所以必须保留本地分。
         const scoreMap = Object.create(null);
         let starFetchComplete = true;
         if (watcheds.length > 0) {
@@ -21950,7 +22096,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             report('run', '同步个人评分 (' + star + '星)…');
             try {
               const bucket = await fetchReviewVideos('/users/watched_videos?star=' + star);
-              bucket.forEach(function (it) {
+              if (bucket.truncated) starFetchComplete = false;
+              bucket.items.forEach(function (it) {
                 if (it.code && !scoreMap[it.code]) scoreMap[it.code] = star;
               });
             } catch (starErr) {
@@ -21997,10 +22144,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
         wants.forEach(function (it) { upsert(it, 'wishlist'); });
         watcheds.forEach(function (it) { upsert(it, 'watched'); });
-        // 线上已取消标记：两份清单都不在 → 清除状态；若同时无清单归属 → 移除记录（与拦截器语义一致）
-        localMovies.forEach(function (m) {
+        // 线上已取消标记：两份清单都不在 → 清除状态；若同时无清单归属、纠错与备注 → 移除记录（与拦截器语义一致）
+        const notedCodes = listsComplete ? await workNoteCodeSet() : null;
+        if (listsComplete) localMovies.forEach(function (m) {
           if (m.reviewStatus && !wantSet[m.code] && !watchedSet[m.code]) {
-            if ((m.listIds || []).length) {
+            if ((m.listIds || []).length || m.customMeta || legacyWorkNote(m) || notedCodes.has(m.code)) {
               m.reviewStatus = null;
               delete m.userScore;
               m.reviewSyncedAt = Date.now();
@@ -22011,7 +22159,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           }
         });
         await dbPutMovies(toPut);
-        for (let i = 0; i < toDelete.length; i++) await dbDeleteMovie(toDelete[i]);
+        if (toDelete.length) await dbBulkDelete('movies', toDelete, 50);
         try {
           document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true }));
           window.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true }));
@@ -22019,7 +22167,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         } catch (_) {}
         const scoredCount = Object.keys(scoreMap).length;
         report('done', '标记同步完成：想看 ' + wants.length + ' 部、看過 ' + watcheds.length +
-          ' 部（含评分 ' + scoredCount + ' 部，取消 ' + (toDelete.length) + ' 条仅标记记录）');
+          ' 部（含评分 ' + scoredCount + ' 部，取消 ' + (toDelete.length) + ' 条仅标记记录）' +
+          (listsComplete ? '' : '。标记数量超过单次同步上限，本次只写入新标记，未清理线上已取消的记录'));
       } catch (err) {
         if (String(err.message) === 'ABORT') report('done', '已取消');
         else { log('标记同步失败: ' + err.message); report('error', '标记同步失败：' + friendlyError(err) + '（本地数据未改动）'); }
@@ -22031,7 +22180,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     // 详情写库；
     // pageStatus = 本次抓取页面的想看/看過标记（null=未标记，如实覆盖库内状态）
     // pageUserScore = 本次抓取页面的用户个人评分（1-5，null=未评分）
-    async function applyDetail(code, det, pageStatus, pageUserScore) {
+    // reviewTrusted 为假时（例如登录已失效、抓回的是游客页面）不改动本地的标记与评分
+    async function applyDetail(code, det, pageStatus, pageUserScore, reviewTrusted) {
       const v = await dbGetMovie(code);
       if (!v) return;
       if (det && det.code) {
@@ -22044,15 +22194,17 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (det.title) v.title = det.title;
         if (det.date) v.date = det.date;
         if (det.coverLarge) v.coverLarge = det.coverLarge;
-        v.reviewStatus = pageStatus || null;
-        if (pageStatus === 'watched') {
-          if (typeof pageUserScore === 'number' && pageUserScore > 0) {
-            v.userScore = pageUserScore;
+        if (reviewTrusted) {
+          v.reviewStatus = pageStatus || null;
+          if (pageStatus === 'watched') {
+            if (typeof pageUserScore === 'number' && pageUserScore > 0) {
+              v.userScore = pageUserScore;
+            }
+          } else {
+            delete v.userScore;
           }
-        } else {
-          delete v.userScore;
+          v.reviewSyncedAt = Date.now();
         }
-        v.reviewSyncedAt = Date.now();
         v.detailComplete = true; v.detailError = null; v.detailSyncedAt = Date.now();
       } else {
         v.detailError = 'parse_error';
@@ -22199,7 +22351,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
     }
     /* =======================================================================
-     * 元数据自定义纠错与自愈引擎 (v7.308)
+     * 元数据自定义纠错与自愈引擎
      * ===================================================================== */
     function tryAutoHealCustomMeta(v, det) {
       if (!v || !v.customMeta || !det) return false;
@@ -22486,7 +22638,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const hasList = (v.listIds || []).length > 0;
         const hasStatus = !!v.reviewStatus;
         const hasCustomMeta = !!v.customMeta;
-        const hasNotes = !!(v.notes && typeof v.notes === 'string' && v.notes.trim());
+        const hasNotes = await hasWorkNote(v);
         if (!hasList && !hasStatus && !hasCustomMeta && !hasNotes) {
           // 重新读取最新数据，防止并发操作导致快照滞后误删
           const latest = await dbGetMovie(det.code);
@@ -22651,7 +22803,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
       // 移出所有清单且无想看/看過标记、自定义纠错与备注 → 自动删除本地记录（避免收藏夹残留无归属作品）
       const hasCustomMeta = !!v.customMeta;
-      const hasNotes = !!(v.notes && typeof v.notes === 'string' && v.notes.trim());
+      const hasNotes = await hasWorkNote(v);
       if (isRemove && !v.listIds.length && !v.reviewStatus && !hasCustomMeta && !hasNotes) {
         const latest = await dbGetMovie(code);
         if (latest && !(latest.listIds || []).length && !latest.reviewStatus && !latest.customMeta && !(latest.notes && typeof latest.notes === 'string' && latest.notes.trim())) {
@@ -22732,7 +22884,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         v.reviewSyncedAt = Date.now();
       }
       const hasCustomMeta = !!v.customMeta;
-      const hasNotes = !!(v.notes && typeof v.notes === 'string' && v.notes.trim());
+      const hasNotes = await hasWorkNote(v);
       if (isRemove && !v.listIds.length && !v.reviewStatus && !hasCustomMeta && !hasNotes) {
         const latest = await dbGetMovie(code);
         if (latest && !(latest.listIds || []).length && !latest.reviewStatus && !latest.customMeta && !(latest.notes && typeof latest.notes === 'string' && latest.notes.trim())) {
@@ -22854,7 +23006,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const hasList = updatedListIds.length > 0;
         const hasStatus = !!(v.reviewStatus || pageStatus);
         const hasCustomMeta = !!v.customMeta;
-        const hasNotes = !!(v.notes && typeof v.notes === 'string' && v.notes.trim());
+        const hasNotes = await hasWorkNote(v);
 
         // 3. 严格遵循黄金准则：既不在任何清单中，又没有任何想看/看过标记、自定义纠错与备注 → 彻底物理删除！
         if (!hasList && !hasStatus && !hasCustomMeta && !hasNotes) {
@@ -22981,8 +23133,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (det.coverLarge) v.coverLarge = det.coverLarge;
         v.detailComplete = true; v.detailError = null; v.detailSyncedAt = Date.now();
       }
-      // 取消标记且不在任何清单 → 自动删除本地记录（不留无归属数据）
-      if (!status && !(v.listIds || []).length) {
+      // 取消标记且不在任何清单、也没有纠错与作品备注 → 自动删除本地记录（不留无归属数据）
+      if (!status && !(v.listIds || []).length && !v.customMeta && !(await hasWorkNote(v))) {
         await dbDeleteMovie(code);
       } else {
         await dbPutMovie(v);
@@ -23207,8 +23359,6 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           const val = localStorage.getItem(storageKey);
           if (val !== null) config.settings[storageKey] = val;
         });
-        const backupAuthVal = localStorage.getItem('javdb_backup_include_auth');
-        if (backupAuthVal !== null) config.settings['javdb_backup_include_auth'] = backupAuthVal;
       } catch (e) {}
       try {
         const ps = localStorage.getItem('javdb_play_sites');
@@ -23237,11 +23387,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
         if (config.settings && typeof config.settings === 'object') {
           const allowedSettings = new Set(Object.values(SET_KEYS));
-          ['javdbEmbyConcurrency', 'javdbEmbyGalleryView', 'javdbEmbyGallerySize', 'javdb_preferred_play_site', 'efavSyncSelList', 'javdb_backup_include_auth'].forEach(function (k) {
+          ['javdbEmbyConcurrency', 'javdbEmbyGalleryView', 'javdbEmbyGallerySize', 'javdb_preferred_play_site', 'efavSyncSelList'].forEach(function (k) {
             allowedSettings.add(k);
           });
           Object.keys(config.settings).forEach(function (sKey) {
             if (sKey === '__proto__' || sKey === 'constructor' || sKey === 'prototype') return;
+            if (sKey === 'javdb_backup_include_auth') return; // 「备份是否包含凭据」只由本机用户决定，不随备份导入
             if ((allowedSettings.has(sKey) || (sKey.startsWith('javdbEmby') && /^[a-zA-Z0-9_-]+$/.test(sKey))) && config.settings[sKey] !== undefined) {
               try { localStorage.setItem(sKey, String(config.settings[sKey])); } catch (_) {}
             }
@@ -23262,16 +23413,43 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (typeof config.signature === 'string' && config.signature) {
           localStorage.setItem('jb_jdsignature', config.signature);
         }
-        if (config.webdav && typeof config.webdav === 'object') {
-          if (typeof config.webdav.url === 'string') localStorage.setItem('javdb_webdav_url', config.webdav.url);
-          if (typeof config.webdav.user === 'string') localStorage.setItem('javdb_webdav_user', config.webdav.user);
-          if (typeof config.webdav.pass === 'string' && config.webdav.pass) secretSet('javdb_webdav_pass', config.webdav.pass);
+        // 云同步地址与本机凭据配对使用。备份改了地址却不带凭据时，沿用本机凭据会把它发往备份指定的服务器，
+        // 因此地址变化且本机已存凭据时，先请用户确认；不确认就保留本机原有的地址配置。
+        const wdCfg = (config.webdav && typeof config.webdav === 'object') ? config.webdav : null;
+        const gitCfg = (config.git && typeof config.git === 'object') ? config.git : null;
+        const endpointChanges = [];
+        let applyWd = !!wdCfg, applyGit = !!gitCfg;
+        if (wdCfg && typeof wdCfg.url === 'string') {
+          const cur = localStorage.getItem('javdb_webdav_url') || '';
+          if (wdCfg.url !== cur && secretGet('javdb_webdav_pass') && !(typeof wdCfg.pass === 'string' && wdCfg.pass)) {
+            endpointChanges.push({ kind: 'webdav', text: 'WebDAV 地址：' + (cur || '（空）') + ' → ' + (wdCfg.url || '（空）') });
+          }
         }
-        if (config.git && typeof config.git === 'object') {
-          if (typeof config.git.url === 'string') localStorage.setItem('javdb_git_api_url', config.git.url);
-          if (typeof config.git.repo === 'string') localStorage.setItem('javdb_git_repo', config.git.repo);
-          if (typeof config.git.branch === 'string') localStorage.setItem('javdb_git_branch', config.git.branch);
-          if (typeof config.git.token === 'string' && config.git.token) secretSet('javdb_git_token', config.git.token);
+        if (gitCfg && (typeof gitCfg.url === 'string' || typeof gitCfg.repo === 'string')) {
+          const curUrl = localStorage.getItem('javdb_git_api_url') || '';
+          const curRepo = localStorage.getItem('javdb_git_repo') || '';
+          const nextUrl = typeof gitCfg.url === 'string' ? gitCfg.url : curUrl;
+          const nextRepo = typeof gitCfg.repo === 'string' ? gitCfg.repo : curRepo;
+          if ((nextUrl !== curUrl || nextRepo !== curRepo) && secretGet('javdb_git_token') && !(typeof gitCfg.token === 'string' && gitCfg.token)) {
+            endpointChanges.push({ kind: 'git', text: 'Git 接口与仓库：' + (curUrl || '（空）') + ' ' + (curRepo || '（空）') + ' → ' + (nextUrl || '（空）') + ' ' + (nextRepo || '（空）') });
+          }
+        }
+        if (endpointChanges.length) {
+          const ok = confirm('导入的备份会修改以下云同步地址，之后同步时会用本机已保存的凭据访问新地址：\n\n' +
+            endpointChanges.map(function (c) { return '· ' + c.text; }).join('\n') +
+            '\n\n请确认这些地址是你自己的服务。\n「确定」= 采用备份中的地址\n「取消」= 保留本机原有地址');
+          if (!ok) endpointChanges.forEach(function (c) { if (c.kind === 'webdav') applyWd = false; else applyGit = false; });
+        }
+        if (applyWd) {
+          if (typeof wdCfg.url === 'string') localStorage.setItem('javdb_webdav_url', wdCfg.url);
+          if (typeof wdCfg.user === 'string') localStorage.setItem('javdb_webdav_user', wdCfg.user);
+          if (typeof wdCfg.pass === 'string' && wdCfg.pass) secretSet('javdb_webdav_pass', wdCfg.pass);
+        }
+        if (applyGit) {
+          if (typeof gitCfg.url === 'string') localStorage.setItem('javdb_git_api_url', gitCfg.url);
+          if (typeof gitCfg.repo === 'string') localStorage.setItem('javdb_git_repo', gitCfg.repo);
+          if (typeof gitCfg.branch === 'string') localStorage.setItem('javdb_git_branch', gitCfg.branch);
+          if (typeof gitCfg.token === 'string' && gitCfg.token) secretSet('javdb_git_token', gitCfg.token);
         }
         try {
           applySettings();
@@ -23349,7 +23527,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (obj.__config) {
         try { restoreAllConfig(obj.__config); } catch (e) { log('恢复个性化配置失败: ' + e.message); }
       }
-      // 覆盖 = 真·完整还原：清空全部数据表后写入文件内容（v7.111 起吸收原「恢复」按钮语义；
+      // 覆盖 = 真·完整还原：清空全部数据表后写入文件内容（同时承担原「恢复」按钮语义；
       // 旧版覆盖导入不清画廊/元数据，与确认弹窗「清空全部收藏夹数据」的承诺不符）
       if (overwrite) { await dbClearLists(); await dbClearMovies(); await dbClearGallery(); await dbClearMeta(); await dbClearActorGenders(); await dbClearNotes(); }
 
@@ -23443,7 +23621,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (!overwrite && notes.length) {
         try {
           const oldNotes = await dbAllNotes();
-          const oldMap = {};
+          const oldMap = Object.create(null);
           oldNotes.forEach(function (n) { if (n && n.key) oldMap[n.key] = n; });
           notes = notes.map(function (nn) {
             const ex = oldMap[nn.key];
@@ -23578,7 +23756,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   })();
 
   /* =======================================================================
-   * FAVUI —— 收藏夹界面模块（v5.00）
+   * FAVUI —— 收藏夹界面模块
    * 工具栏 + 条件胶囊 + 封面墙(分批渲染) + 筛选浮窗 + 收藏的清单浏览器
    * ===================================================================== */
   const FAVUI = (function () {
@@ -23639,7 +23817,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     let sentinelObserver = null;
 
     function h(html) { const t = document.createElement('div'); t.innerHTML = html; return t.firstElementChild; }
-    // v7.132 起全部图标迁移至 Material Symbols（icon 为兼容别名，内部同 sym）
+    // 全部图标使用 Material Symbols（icon 为兼容别名，内部同 sym）
     function sym(n) { return '<span class="material-symbols-outlined" style="font-size:1.15em;">' + n + '</span>'; }
     function icon(n) { return sym(n); }
 
@@ -23830,6 +24008,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       // IndexedDB（大库下「收藏夹↔详情页」反复切换有明显等待）；数据新鲜度由 mount 内的后台
       // reload 兜底，任何 emby-fav-changed / 同步完成事件也会触发 reload 刷新。
       // cache 仅随脚本重载自然重建（延长到 session 生命周期，旧实现每次卸载即清空）。
+      // IndexedDB 始终是持久层；cache、noteMap、favGenderMap 只是供同步渲染使用的临时副本。
+      // 新数据先持久化再更新副本，并通过 emby-fav-changed 与 reload 收敛，不把副本当独立真相源。
     }
     async function reload() {
       log('[DIAG] reload: 开始 FAV.getAll');
@@ -24349,7 +24529,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       // 并追加 .efav-card-meta 信息行（grid/masonry 直接显示，dynamic-focus 隐藏、由气泡展示）
       // 演员过滤男优（isMaleByHref 依赖 favGenderMap，reload 时加载）；时长合并到 .meta 行与日期同行同色
       const actorsTxt = (v.actors || []).filter(function (a) { return a && !isMaleByHref(a); }).map(function (a) { return a && a.name ? a.name : ''; }).filter(Boolean).join(', ');
-      // 方案 D 微型头像圆徽 + 方案 4 头像层叠堆叠圈共演感知与折叠
+      // 微型头像圆徽 + 头像层叠堆叠圈：共演感知与折叠
       const femaleActors = (v.actors || []).filter(function (a) { return a && !isMaleByHref(a) && a.name; });
       const gradColors = [
         'linear-gradient(135deg, #ec4899, #8b5cf6)',
@@ -24413,7 +24593,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         for (var ai = 0; ai < 3; ai++) {
           actorSpans.push(renderActorBadge(femaleActors[ai], false));
         }
-        // 方案 4：头像层叠堆叠圈徽标（展示接下来 2~3 位的重叠微头像 + 剩余人数）
+        // 头像层叠堆叠圈徽标（展示接下来 2~3 位的重叠微头像 + 剩余人数）
         var stackCirclesHtml = '';
         var stackSlice = femaleActors.slice(3, 6);
         for (var sIdx = 0; sIdx < stackSlice.length; sIdx++) {
@@ -24443,7 +24623,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         var remainCount = femaleActors.length - 3;
         var remainNames = femaleActors.slice(3).map(function (a) { return a.name; }).join(', ');
         var stackTitle = escapeAttr('共演女优 (还有' + remainCount + '位): ' + remainNames);
-        var stackBadgeHtml = '<span class="efav-actor-stack-badge" title="' + stackTitle + '" onclick="event.preventDefault();event.stopPropagation();var p=this.closest(\'.efav-card-actors\');if(p){p.classList.add(\'is-expanded\');try{if(typeof WaterfallEngine!==\'undefined\'&&typeof WaterfallEngine.refresh===\'function\')WaterfallEngine.refresh();}catch(e){}}">' +
+        var stackBadgeHtml = '<span class="efav-actor-stack-badge" title="' + stackTitle + '">' +
           '<span class="efav-stack-avatars">' + stackCirclesHtml + '</span>' +
           '<span class="efav-stack-count">+' + remainCount + '</span>' +
         '</span>';
@@ -24455,7 +24635,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
 
         // 收起按钮（展开后在末尾显示）
-        var collapseBadgeHtml = '<span class="efav-actor-collapse-badge" title="收起共演演员" onclick="event.preventDefault();event.stopPropagation();var p=this.closest(\'.efav-card-actors\');if(p){p.classList.remove(\'is-expanded\');try{if(typeof WaterfallEngine!==\'undefined\'&&typeof WaterfallEngine.refresh===\'function\')WaterfallEngine.refresh();}catch(e){}}">' +
+        var collapseBadgeHtml = '<span class="efav-actor-collapse-badge" title="收起共演演员">' +
           '<span>收起</span><span class="material-symbols-outlined">expand_less</span>' +
         '</span>';
         actorSpans.push(collapseBadgeHtml);
@@ -24498,7 +24678,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           (coverThumbUrl ? ' data-thumb="' + escapeAttr(coverThumbUrl) + '"' : '') +
           ' alt="">'
         : '';
-      // 金标奖章：明黄皇冠胶囊（方案 A：微型皇冠 + 粗体 TOP250 + 最佳名次 + 多标角标）
+      // 金标奖章：明黄皇冠胶囊（微型皇冠 + 粗体 TOP250 + 最佳名次 + 多标角标）
       const awardIcon = buildAwardBadgeHtml(v.awards);
       if ((v.awards || []).length) box.setAttribute('data-awards', JSON.stringify(v.awards));
 
@@ -26072,7 +26252,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       bar.querySelectorAll('.efav-seg-item').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
     }
 
-    /* ---------- 预览画廊：详情页灯箱收藏按钮（B 方案） ---------- */
+    /* ---------- 预览画廊：详情页灯箱收藏按钮 ---------- */
     function initGalleryCollect() {
       if (document.getElementById('efav-gallery-collect')) return; // 幂等
       if (!document.body) {
@@ -26110,9 +26290,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
       function curCoverRel() {
         // 只取详情页真实封面 src（stripHost 成相对路径），绝不自己用 code 拼目录——JAVDB 图片目录是无意义的分片值，与番号无关
-        const img = document.querySelector('.video-cover img, #emby-detail-hero .poster-wrap img');
-        if (img && img.getAttribute('src')) return FAV.stripHost(img.getAttribute('src') || '');
-        return '';
+        // 无水印封面开启时 src 是临时 blob:，原图地址备份在 data-javdb-app-cover-orig，必须优先读取
+        const img = document.querySelector('img.video-cover, .video-cover img, #emby-detail-hero .poster-wrap img, #emby-detail-hero .emby-detail-herocover img');
+        const src = img ? (img.getAttribute('data-javdb-app-cover-orig') || img.getAttribute('src') || '') : '';
+        return src ? FAV.stripHost(src) : '';
       }
       function fancySrc() {
         const fb = document.querySelector('.fancybox__container, .fancybox-container');
@@ -26133,7 +26314,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             if (inst.getSlide) { try { slide = inst.getSlide(); } catch (e) {} }
             if (!slide && inst.slides) slide = inst.slides[inst.page != null ? inst.page : (inst.index != null ? inst.index : 0)];
             if (slide) {
+              // 视频、内联、iframe 等非图片帧（如 href="#preview-video-box"）不是可收藏的图片，直接返回空
+              const sType = String(slide.type || '').toLowerCase();
+              if (sType && sType !== 'image') return '';
               const src = slide.src || (slide.$content && slide.$content.find && slide.$content.find('img').attr('src')) || (slide.content && slide.content.src) || '';
+              if (src && (src.charAt(0) === '#' || /\.(?:mp4|m3u8|webm)(?:[?#]|$)/i.test(src))) return '';
               if (src) { window.__efavFbMethod = 'instance'; return src; }
             }
           }
@@ -26831,7 +27016,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
    *    - DMM/FANZA 多候选 CID 并发试探 html5_player (最高 4K60/1080p60) + cc3001 直链与 HLS (.m3u8) + ItemList 严格防串片；
    *    - JAVDB 详情页原生预告片嗅探；
    *    - 一本道 / 加勒比 / パコパコママ / 天然むすめ / HEYZO / 东京热 官方无码 CDN 直链；
-   *    - javspyl 公开接口与本地 PreviewVideoEngine (123AV/MissAV) 兜底保底。
+   *    - 以上线路都不可用时，嵌入 javspyl 公开在线解析页面（javspyl.eu.org/{番号}）播放完整预告。
+   *    注意：卡片悬停的 123AV/MissAV 十几秒短预览属于 PreviewVideoEngine，与本功能的完整预告无关，不作为本功能的线路。
    * 2. 融合基于 GM_xmlhttpRequest 的自定义 GMHlsLoader + 按需懒加载 hls.js，
    *    桌面端 Chrome 无视 CORS 跨域与 Referer 防盗链直接硬解播放 DMM 多码率 m3u8。
    * 3. 支持 1 字节 Range 线路探活断流、TrailerDiag 失败原因诊断、播放进度记忆、宽屏/画中画与 MP4/HLS 分片下载。
@@ -26895,6 +27081,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return up;
     }
 
+    // 普通解析也经原始 XHR：线路结果由本模块 resolveCache / inFlightMap 管理，不能被底层短备忘
+    // 固定住刚完成的解析结果；探活的 Range 与下载的流式回调同样本来就不适合走合并层。
     function gmReq(opt) {
       const xhr = __gmRawXhr || (typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null);
       if (!xhr) return Promise.reject(new Error('GM_xmlhttpRequest unavailable'));
@@ -27172,24 +27360,6 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return out;
     }
 
-    async function queryJavSpylUrl(code, signal) {
-      try {
-        const r = await gmReq({
-          url: 'https://api.javspyl.eu.org/api/',
-          method: 'POST',
-          timeout: 1200,
-          signal: signal,
-          headers: { 'Origin': 'https://api.javspyl.eu.org', 'Content-Type': 'application/x-www-form-urlencoded' },
-          data: 'ID=' + encodeURIComponent(code)
-        });
-        const j = JSON.parse((r && r.responseText) || '{}');
-        if (j && j.info && j.info.url) {
-          return 'https://' + String(j.info.url).replace(/^https?:\/\//i, '');
-        }
-      } catch (e) {}
-      return '';
-    }
-
     function cleanSource(s) {
       return {
         url: s.url,
@@ -27275,23 +27445,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         } catch (e) {}
       }
 
-      // 4. 公开接口与本地双源引擎 (123AV/MissAV) 终极保底
-      const hasVerified = sources.some(function (s) { return !s.unverified; });
-      if (!hasVerified) {
-        const spylUrl = await queryJavSpylUrl(code, null);
-        if (spylUrl) push({ url: spylUrl, label: 'javspyl 备用源', quality: '', source: 'javspyl' });
-        if (!sources.some(function (s) { return !s.unverified; }) && typeof getPreviewVideoBlobUrl === 'function') {
-          try {
-            const fallbackBlob = await getPreviewVideoBlobUrl(rawCode);
-            if (fallbackBlob) {
-              push({ url: fallbackBlob, label: '流媒体预览源 (123AV/MissAV)', quality: 'dmb_s', source: 'stream' });
-            }
-          } catch (e) {}
-        }
-      }
-
       const finalOut = sources.map(cleanSource);
-      // 仅在包含已验证非 blob 线路时写 10 分钟缓存（blob 会随 dfVideoCache FIFO 回收）
+      // 仅在包含已验证线路时写 10 分钟缓存
       const cacheable = finalOut.filter(function (s) { return s.url.indexOf('blob:') !== 0; });
       if (cacheable.length && cacheable.some(function (s) { return !s.unverified; })) {
         resolveCache.set(cacheKey, { sources: cacheable, expires: Date.now() + CACHE_TTL });
@@ -27514,7 +27669,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     function renderDiagHtml(kind, srcList) {
       const s = TrailerDiag.summary();
       let title = '未找到可用预告片源';
-      let desc = '已尝试：JAVDB 原生预告 / DMM 高清画质与 HLS / 无码厂商直链 / 备用流媒体源。';
+      let desc = '已尝试：JAVDB 原生预告 / DMM 高清画质与 HLS / 无码厂商直链。可在上方选择「javspyl 在线解析」线路继续观看。';
       let tip = '';
       if (kind === 'timeout') {
         title = '解析响应超时';
@@ -27673,6 +27828,17 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (activeSession) activeSession.close();
     }
 
+    // javspyl.eu.org 是公开的番号预告解析站，按其页面地址 /{番号} 直接嵌入播放（不调用其内部接口）。
+    // 番号分隔符保留原样（102126-001 与 102226_001 是不同作品），去掉 -4K 版本标记。
+    const JAVSPYL_HOST = 'https://javspyl.eu.org/';
+    function javspylPageUrl(rawCode) {
+      const raw = String(rawCode || '').trim();
+      // FC2-PPV-1234567 这类多段番号整体保留，否则通用规则会截成 PPV-123456
+      const m = /^FC2/i.test(raw) ? null : raw.match(/[A-Za-z0-9]{2,12}[-_]\d{1,6}(?:_\d{4}-\d{2}-\d{2})?/);
+      const c = (m ? m[0] : raw).replace(/-4K(?=_|$)/i, '');
+      return c ? JAVSPYL_HOST + encodeURIComponent(c) : '';
+    }
+
     function open(rawCode) {
       const code = String(rawCode || (typeof currentPageCode === 'function' ? currentPageCode() : '') || '').trim();
       if (!code) {
@@ -27710,6 +27876,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           '<div class="emby-hd-trailer-routes" id="jhsTrRoutes"><span style="font-size:12px;color:#64748b;">正在并发探测 DMM 4K / 官方 / 厂商直链线路…</span></div>' +
           '<div class="emby-hd-trailer-stage" id="jhsTrStage">' +
             '<video class="emby-hd-trailer-video" id="jhsTrVideo" controls playsinline loop preload="auto" referrerpolicy="no-referrer"></video>' +
+            '<iframe class="emby-hd-trailer-embed" id="jhsTrEmbed" title="javspyl 在线解析" style="display:none;" referrerpolicy="no-referrer"' +
+              ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen' +
+              ' sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"></iframe>' +
             '<div class="emby-hd-trailer-state" id="jhsTrState">' +
               '<div class="edv-spinner" style="margin-bottom:10px;"></div>' +
               '<div style="font-size:13px;">正在直连解析高清片源…</div>' +
@@ -27733,6 +27902,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const pipBtn = overlay.querySelector('#jhsTrPip');
       const wideBtn = overlay.querySelector('#jhsTrWide');
       const autoBox = overlay.querySelector('#jhsTrAuto');
+      const embedEl = overlay.querySelector('#jhsTrEmbed');
+      // 嵌入线路：只在所有直连线路都不可用时才自动选中；不能下载、不能画中画
+      const embedRoute = { url: javspylPageUrl(code), label: 'javspyl 在线解析', source: 'javspyl', embed: true };
+      const withEmbedRoute = function (list) {
+        if (!embedRoute.url) return list;
+        return list.filter(function (s) { return !s.embed; }).concat([Object.assign({}, embedRoute)]);
+      };
 
       video.poster = getDetailPosterUrl();
       video.volume = (isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) ? savedVol : 0.6;
@@ -27798,6 +27974,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           video.pause();
           video.removeAttribute('src');
           video.load();
+          embedEl.src = 'about:blank';
         } catch (e) {}
         overlay.remove();
         document.removeEventListener('keydown', onKeyDown, true);
@@ -27806,6 +27983,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       };
 
       const scoreOf = function (s) {
+        if (s.embed) return -2;
         if (s.unverified) return s.isHls ? -0.5 : -1;
         const r = QUALITY_RANK.get(s.quality);
         return typeof r === 'number' ? r : 15;
@@ -27840,7 +28018,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'emby-hd-route-chip' + (i === curIdx ? ' is-active' : '') + (s._dead ? ' is-dead' : '');
-          const tagMap = { dmm: 'DMM', official: '官方', direct: '直链', javspyl: '备用', stream: '流媒体' };
+          const tagMap = { dmm: 'DMM', official: '官方', direct: '直链', javspyl: '在线' };
           const dotCls = s._probe === true ? ' ok' : (s._probe === false ? ' bad' : (s._probe === null ? ' wait' : ''));
           btn.innerHTML =
             '<span class="emby-hd-route-dot' + dotCls + '"></span>' +
@@ -27851,7 +28029,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           });
           routesEl.appendChild(btn);
         });
-        const verCnt = sources.filter(function (s) { return !s.unverified; }).length;
+        const verCnt = sources.filter(function (s) { return !s.unverified && !s.embed; }).length;
         badgeEl.textContent = sources.length + ' 线路' + (verCnt ? (' · ' + verCnt + ' 已验证') : '') + (resolutionDone ? '' : ' · 解析中');
       };
 
@@ -27887,8 +28065,33 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
       };
 
+      const showVideoMode = function () {
+        if (embedEl.style.display !== 'none') {
+          embedEl.style.display = 'none';
+          embedEl.src = 'about:blank';
+        }
+        video.style.display = '';
+        dlBtn.disabled = false;
+        if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') pipBtn.style.display = '';
+      };
+
+      const attachEmbed = function (route) {
+        ++attachSeq;
+        destroyHls();
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
+        sourceLoaded = false;
+        video.style.display = 'none';
+        pipBtn.style.display = 'none';
+        dlBtn.disabled = true;
+        stateEl.style.display = 'none';
+        embedEl.style.display = '';
+        if (embedEl.getAttribute('src') !== route.url) embedEl.src = route.url;
+        hintEl.innerHTML = '由 javspyl.eu.org 在线解析播放 · <a href="' + escapeAttr(route.url) + '" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">新标签打开</a>';
+      };
+
       const attachStreamUrl = function (route, shouldPlay) {
         const mySeq = ++attachSeq;
+        showVideoMode();
         destroyHls();
         stateEl.style.display = 'flex';
         stateEl.innerHTML = '<div class="edv-spinner" style="margin-bottom:10px;"></div><div style="font-size:12.5px;">正在连接 ' + escapeHtml(route.label) + '…</div>';
@@ -27956,7 +28159,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           try { if (typeof GM_setValue === 'function') GM_setValue('jhs_hd_tr_quality', s.label || ''); } catch (e) {}
         }
         renderRoutes();
-        if (opts.forceReload || video.dataset.jhsRouteUrl !== s.url) {
+        if (s.embed) {
+          video.dataset.jhsRouteUrl = s.url;
+          attachEmbed(s);
+        } else if (opts.forceReload || video.dataset.jhsRouteUrl !== s.url) {
           video.dataset.jhsRouteUrl = s.url;
           attachStreamUrl(s, !!opts.play);
         } else if (opts.play) {
@@ -27969,11 +28175,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         try { savedLabel = (typeof GM_getValue === 'function' ? GM_getValue('jhs_hd_tr_quality', '') : '') || ''; } catch (e) {}
         if (savedLabel) {
           for (let i = 0; i < sources.length; i++) {
-            if (!sources[i]._dead && sources[i].label === savedLabel) return i;
+            if (!sources[i]._dead && !sources[i].embed && sources[i].label === savedLabel) return i;
           }
         }
         for (let i = 0; i < sources.length; i++) {
-          if (!sources[i]._dead && !sources[i].unverified) return i;
+          if (!sources[i]._dead && !sources[i].unverified && !sources[i].embed) return i;
         }
         for (let i = 0; i < sources.length; i++) {
           if (!sources[i]._dead) return i;
@@ -27984,7 +28190,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const runBackgroundProbes = function () {
         if (closed) return;
         const myToken = ++probeToken;
-        const pending = sources.slice(0, 8).filter(function (s) { return s._probe === undefined; });
+        const pending = sources.slice(0, 8).filter(function (s) { return s._probe === undefined && !s.embed; });
         if (!pending.length) return;
         pending.forEach(function (s) { s._probe = null; });
         renderRoutes();
@@ -28012,7 +28218,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const prevUrl = sources[curIdx] && sources[curIdx].url;
         // 保留已有运行期探测状态
         const prevMap = new Map(sources.map(function (s) { return [s.url, s]; }));
-        sources = sortSources(incoming.map(function (s) {
+        sources = sortSources(withEmbedRoute(incoming).map(function (s) {
           const old = prevMap.get(s.url);
           return old ? Object.assign({}, s, { _dead: old._dead, _probe: old._probe, _altTried: old._altTried }) : Object.assign({}, s);
         }));
@@ -28021,10 +28227,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           if (ni >= 0) curIdx = ni;
         }
         const cur = sources[curIdx];
-        const hasVerifiedAlive = sources.some(function (s) { return !s.unverified && !s._dead; });
-        const canSilentUpgrade = (!started && cur && cur.unverified && hasVerifiedAlive);
-        if (sources.length && (!sourceLoaded || !cur || cur._dead || canSilentUpgrade)) {
-          selectRoute(pickPreferredIdx(), { play: started || autoBox.checked, resetFail: true });
+        const hasVerifiedAlive = sources.some(function (s) { return !s.unverified && !s.embed && !s._dead; });
+        const canSilentUpgrade = (!started && cur && (cur.unverified || cur.embed) && hasVerifiedAlive);
+        const onEmbed = !!(cur && cur.embed && video.dataset.jhsRouteUrl === cur.url);
+        if (sources.length && ((!sourceLoaded && !onEmbed) || !cur || cur._dead || canSilentUpgrade)) {
+          const pick = pickPreferredIdx();
+          // 直连线路还在解析时不提前切到嵌入页，等解析结束仍无直连线路再用
+          if (!(sources[pick] && sources[pick].embed && !resolutionDone)) {
+            selectRoute(pick, { play: started || autoBox.checked, resetFail: true });
+          }
         }
         renderRoutes();
         runBackgroundProbes();
@@ -28081,8 +28292,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           return;
         }
         const cur = sources[curIdx];
-        if (!cur || !cur.url) {
-          if (typeof showToast === 'function') showToast('当前暂无可下载的有效线路');
+        if (!cur || !cur.url || cur.embed) {
+          if (typeof showToast === 'function') showToast(cur && cur.embed ? 'javspyl 在线解析线路不支持下载' : '当前暂无可下载的有效线路');
           return;
         }
         dlAbort = typeof AbortController !== 'undefined' ? new AbortController() : { signal: null, abort: function () {} };
@@ -28119,6 +28330,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
         const tag = (e.target && e.target.tagName) || '';
         if (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(tag)) return;
+        if (sources[curIdx] && sources[curIdx].embed) return; // 嵌入页由其自身播放器处理按键
         if (e.key === ' ' || e.key === 'Spacebar') {
           e.preventDefault();
           if (video.paused) tryPlay(); else video.pause();
@@ -28163,6 +28375,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }).catch(function () {
         if (closed) return;
         resolutionDone = true;
+        onReceiveSources([]);
         if (!sources.length) {
           stateEl.style.display = 'flex';
           stateEl.innerHTML = renderDiagHtml('no-source', []);
@@ -28182,7 +28395,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   })();
 
   /* =======================================================================
-   * v7.308 状态快捷标记与预览图系统 (Quick Status & Preview Modal)
+   * 状态快捷标记与预览图系统 (Quick Status & Preview Modal)
    * 移植自 Javdb_Enhanced_Script，支持想看/已看评分快捷标记、预览嗅探与画廊浮层
    * ===================================================================== */
   const QuickIcons = {
@@ -29850,7 +30063,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     luckyPanel.id = 'emby-lucky-panel';
     bindLuckyPanelScroll(luckyPanel);
 
-    // 收藏夹面板（v5.00：由 FAVUI 挂载真实功能界面）
+    // 收藏夹面板（由 FAVUI 挂载真实功能界面）
     favPanel = document.getElementById('emby-favorites-panel') || document.createElement('div');
     favPanel.id = 'emby-favorites-panel';
 
@@ -29889,7 +30102,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   /* =======================================================================
-   * 主页「每周推荐」改造与状态持久化 (v7.6.0 方案 D)
+   * 主页「每周推荐」改造与状态持久化
    * - 将原生 h1[data-controller="recommend"] + #recommend-container 与主新片信息流解耦
    * - 支持三种模式：rail(单行精选横栏) / pill(默认收起胶囊) / hide(彻底隐藏)
    * - 折叠态持久化至 SET_KEYS.homeRecCollapsed，跨周刊 cookie-key 更新仍记住用户选择
@@ -30197,8 +30410,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   /* =======================================================================
-   * 详情页数据提取与构建（v4.30）
-   * 保留 v4.28「海报 + 信息」两栏 Hero 布局；按原版 JAVDB 结构重排字段：
+   * 详情页数据提取与构建
+   * 保留「海报 + 信息」两栏 Hero 布局；按原版 JAVDB 结构重排字段：
    *   番號(可复制) / 日期 / 時長 / 片商 / 系列 / 評分(IMDB风格) / 類別
    * 评分与「想看 / 看過 / 存入清單」按钮统一放一行；演员列表保持现状。
    * ===================================================================== */
@@ -30218,7 +30431,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     return v ? { text: v, href: '#' } : null;
   }
   // 严格只提取「想看 / 看過 / 存入清單」三个按钮（过滤掉下載/訂正/短評規則約定/查看賬戶狀態等）。
-  // 关键修复 v4.35：兼容「已标记 / 取消」态的变体文本（如 想看→取消想看、看過→已看過），
+  // 兼容「已标记 / 取消」态的变体文本（如 想看→取消想看、看過→已看過），
   // 并增加 data-action/class 兜底——javdb 点击后常重渲染按钮容器，纯文本锚定会抽不到，
   // 导致圆按钮消失、代理点击打到游离节点。
   function extractReviewButtons(root) {
@@ -30366,11 +30579,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   // 圆形操作按钮的图标：off=未标记（描边），on=已标记（实心/不同样式）
   // 看過的 off/on 必须是两种不同字形，否则点击后看不出变化
   // 想看/看過 图标互换（想看=勾，看過=心），激活色同步互换（绿=想看，粉=看過）
-  // 图标映射（用户最终方案）：
+  // 图标映射：
   //   想看 = 书签（描边 → 实心，蓝色）
   //   看過 = 打勾（描边勾 → 实心勾，绿色）
   var CIRCLE_ICONS = {
-    // v7.311 Material Symbols 图标统一映射：
+    // Material Symbols 图标统一映射：
     // 想看: play_lesson | 看过: order_approve | 存入清单: 未收藏 format_list_bulleted_add → 已收藏 红心 favorite
     wishlist: { off: 'play_lesson', on: 'play_lesson' }, // 想看
     watched:  { off: 'order_approve', on: 'order_approve' }, // 看過
@@ -30389,7 +30602,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       '<span class="material-symbols-outlined">' + icon + '</span>' +
       '</button>';
   }
-  // ====== 详情页交互层（v4.35 重写：健壮化）======
+  // ====== 详情页交互层 ======
   // 设计要点（修复「标记后图标消失 / 代理点击失效 / 开关被卡死」三类 BUG）：
   //  1) 点击圆按钮时【实时】重新查找当前原生按钮（按类型），不依赖构建时捕获的 nativeEl 引用
   //     —— javdb 点击后常重渲染按钮容器，旧引用会变游离节点，代理点击打空。
@@ -30546,18 +30759,24 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     }
     if (info && info.nativeEl) {
       if (wasActive && info.removeEl) {
-        // 已标记：点击原生「刪除」取消标记（自动确认 data-confirm，重入安全防永久玷污）
-        if (!window.__origConfirm) window.__origConfirm = window.confirm;
+        // 已标记：点击原生「刪除」取消标记。用户点击已激活的圆钮即表示要取消，不再弹原生确认框。
+        // 油猴沙箱里覆写 window.confirm 影响不到页面的 Rails UJS，所以改为临时移除 data-confirm：
+        // Rails UJS 在 click 派发过程中同步读取该属性，点击返回后立即恢复。
+        const removeEl = info.removeEl;
+        const hadConfirm = removeEl.hasAttribute('data-confirm');
+        const confirmText = removeEl.getAttribute('data-confirm');
+        let clicked = false;
         try {
-          window.confirm = function () { return true; };
-          info.removeEl.click();
+          if (hadConfirm) removeEl.removeAttribute('data-confirm');
+          removeEl.click();
+          clicked = true;
           log('取消标记(删除)代理触发: ' + info.text);
         } catch (err) {
           log('取消标记触发失败: ' + err);
         } finally {
-          window.confirm = window.__origConfirm;
+          if (hadConfirm) removeEl.setAttribute('data-confirm', confirmText);
         }
-        showToast('已取消' + label);
+        showToast(clicked ? ('已取消' + label) : ('取消' + label + '失败，请刷新后重试'));
       } else {
         try { info.nativeEl.click(); log('操作按钮代理触发: ' + info.text); }
         catch (err) { log('操作按钮触发失败: ' + err); }
@@ -30895,7 +31114,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
     }
 
-    // 提取所有不重复的分组标签（方案 A：顶部 Tabs 胶囊切换）
+    // 提取所有不重复的分组标签（顶部 Tabs 胶囊切换）
     const groupSet = new Set();
     if (nativePlay) groupSet.add('官方');
     sites.forEach(function (s) {
@@ -31074,7 +31293,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     };
     document.addEventListener('click', docCloseHandler);
 
-    // 方案 A：顶部分组标签（Tabs 胶囊按钮）切换联动
+    // 顶部分组标签（Tabs 胶囊按钮）切换联动
     const tabsContainer = playMenu.querySelector('#emby-play-group-tabs');
     if (tabsContainer) {
       tabsContainer.querySelectorAll('.emby-group-tab').forEach(function (tab) {
@@ -31237,8 +31456,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
 
-  /* ====== JAVDB 荣誉榜单 金标数据渲染组件 (v7.260 精细化重构) ====== */
-  // 方案 1: 金标荣誉卡（右侧独立卡片，Steam 3D 物理倾斜 + 掠影流光，上榜记录使用TOP250导航同款实心图标）
+  /* ====== JAVDB 荣誉榜单 金标数据渲染组件 ====== */
+  // 金标荣誉卡（右侧独立卡片，Steam 3D 物理倾斜 + 掠影流光，上榜记录使用TOP250导航同款实心图标）
   function buildTrophyCardHtml(awards, code) {
     if (!awards || !awards.length) return '';
     var primaryAward = awards.find(function (w) {
@@ -31290,7 +31509,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     '</div>';
   }
 
-  // 方案 2: 简约金标条（精简尺寸，单行容纳3个金标，统一皇冠标识）
+  // 简约金标条（精简尺寸，单行容纳3个金标，统一皇冠标识）
   function buildTrophyBarHtml(awards) {
     if (!awards || !awards.length) return '';
     var badgesHtml = '';
@@ -31308,7 +31527,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     return '<div class="emby-trophy-bar" id="emby-trophy-bar">' + badgesHtml + '</div>';
   }
 
-  // 方案 4: HUD徽章（与收藏夹金标药丸完全同步：明黄黑字 + 实心皇冠 + TOP250 + 排名 + 多标+N角标）
+  // HUD 金标徽章（与收藏夹金标药丸完全同步：明黄黑字 + 实心皇冠 + TOP250 + 排名 + 多标+N角标）
   function buildTrophyHudHtml(awards) {
     if (!awards || !awards.length) return '';
     var primaryAward = awards.find(function (w) {
@@ -31626,7 +31845,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     // 异步加载标题翻译
     syncDetailTranslation();
 
-    // 异步预热女优数据并标注已收藏女优红心角标（平时保持纯净，悬停展示方案1一体化卡片）
+    // 异步预热女优数据并标注已收藏女优红心角标（平时保持纯净，悬停展示一体化资料卡片）
     if (actors && actors.length) {
       FavoriteActressManager.markBadges(dr);
       FavoriteActressManager.autoSync();
@@ -31803,7 +32022,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   /* =======================================================================
-   * v7.308 元数据自定义与纠错自愈引擎 (Metadata Editor & Self-Healing UI)
+   * 元数据自定义与纠错自愈引擎 (Metadata Editor & Self-Healing UI)
    * ===================================================================== */
   async function searchJavdbActors(kw) {
     if (!kw || !kw.trim()) return [];
@@ -32304,7 +32523,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
               finalAva = GfriendsAvatarService.getAvatarUrl(act.name, officialAva);
             }
             html += '<div class="actor-search-item" data-name="' + escapeAttr(act.name) + '" data-slug="' + escapeAttr(act.slug || '') + '" data-avatar="' + escapeAttr(act.avatar || '') + '" data-href="' + escapeAttr(act.href || '') + '">' +
-              (finalAva ? '<img src="' + escapeAttr(finalAva) + '" style="width:26px;height:26px;border-radius:50%;object-fit:cover;" onerror="this.style.display=\'none\';" />' : '<span style="width:26px;height:26px;border-radius:50%;background:#334155;display:inline-block;"></span>') +
+              (finalAva ? '<img src="' + escapeAttr(finalAva) + '" style="width:26px;height:26px;border-radius:50%;object-fit:cover;" data-img-fb-hide="1" />' : '<span style="width:26px;height:26px;border-radius:50%;background:#334155;display:inline-block;"></span>') +
               '<span style="font-size:12px;color:#f1f5f9;font-weight:500;">' + escapeHtml(act.name) + '</span>' +
             '</div>';
           });
@@ -32557,6 +32776,13 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     try { detachFullCoverBar(); } catch (e) {}
     try { dfPopupHide(); } catch (e) {}
     try { if (typeof LiquidGlass !== 'undefined') LiquidGlass.clear(); } catch (e) {}
+    // hideAdContainerEl 用内联 display:none 隐藏了原生推广条，关闭皮肤时一并还原
+    try {
+      document.querySelectorAll('.emby-hide-ad').forEach(function (el) {
+        el.classList.remove('emby-hide-ad');
+        el.style.removeProperty('display');
+      });
+    } catch (e) {}
     if (window.__embyScrollHandler) {
       window.removeEventListener('scroll', window.__embyScrollHandler);
       window.__embyScrollHandler = null;
@@ -32931,8 +33157,9 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
       // 2. 精准定位 JAVDB 官方年龄弹窗容器或其内部的确认按钮（不依赖 :has()，全浏览器引擎兼容）
       let modal = document.querySelector('.over18-modal');
       if (!modal) {
-        const btn = document.querySelector('a.button[href*="/over18"], .modal a[href*="/over18"], a[href*="/over18"]');
-        if (btn) modal = btn.closest('.modal') || btn;
+        // 只移除包含 over18 确认按钮的模态层，不碰模态层以外的普通链接
+        const btn = document.querySelector('.modal a.button[href*="/over18"], .modal a[href*="/over18"]');
+        if (btn) modal = btn.closest('.modal');
       }
       if (modal) {
         modal.remove();
@@ -33113,8 +33340,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
           }
 
           // LTX 破解专区优先规避 302 劫持
-          const isLtxRedirect = /(?:[?&]vft=6\b|ltx|c7=390)/i.test(document.referrer || '') ||
-                                /(?:[?&]vft=6\b|ltx|c7=390)/i.test(safeDecodeSearch());
+          const isLtxRedirect = isLtxRouteText(document.referrer || '') || isLtxRouteText(safeDecodeSearch());
           if (isLtxRedirect && location.pathname.startsWith('/plans')) {
             location.replace('/tags?c7=390');
             return;
@@ -33210,6 +33436,8 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     } catch (e) {}
     injectToggle();
     startAgeGate();
+    // 自动填充可能在 DOMContentLoaded 后才发生，而直接改写 value 也不一定产生 childList。
+    // 三次补扫是覆盖这些时序缺口，不是用延时修复某个具体节点问题。
     try { sanitizeSearchInputs(); } catch (e) {}
     setTimeout(function () { try { sanitizeSearchInputs(); } catch (e) {} }, 150);
     setTimeout(function () { try { sanitizeSearchInputs(); } catch (e) {} }, 600);
