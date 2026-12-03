@@ -1,0 +1,57 @@
+# 媒体来源：当前状态机与失败模型
+
+本文只还原短视频预览、高清预告片与预览画廊的现有跨模块状态及失败表现。决策边界见 [ADR-0028](../adr/0028-short-preview-fetch-as-blob.md)、[ADR-0037](../adr/0037-trailer-hls-via-gm-loader.md)、[ADR-0044](../adr/0044-hlsjs-runtime-from-jsdelivr.md) 与 [ADR-0045](../adr/0045-javspyl-embed-public-page.md)。
+
+## 短视频预览：并发竞速而非顺序回退
+
+- `fetchPreviewBlob` 同时启动 123AV 与 fourhoi；首个合格 Blob 即胜出，另一个请求不会因落败而取消。收益是慢源不阻塞快源，成本是每次未命中缓存最多下载两份完整片段，落败响应也已消耗流量。
+- 123AV 由页面 `fetch` 取回后重包为 `video/mp4`；fourhoi 经 `GM_xmlhttpRequest` 以 `arraybuffer` 取回，并由调用方附带 `Referer: https://missav.ai/`。两路都把小于 1000 字节的响应视为失败，字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL。
+- 卡片有两道独立带宽闸门：`dfPreviewDelayMs` 到时且光标仍在封面才打开悬停大图，`dfVideoDelayMs` 再等待后才取流；当前缺省分别为 0.8 秒与 0.6 秒。任一阶段移开都不会启动新的双源下载，但不取消已经启动的请求。
+- 悬停视频默认关闭，需悬停大图与 `dfVideoPreviewOn` 同时开启；详情页视频按钮不受这个默认开关约束，但只在用户悬停或点击后取流，不在详情页加载时预取。
+- `dfVideoCache` 只在本页内存保存小写番号到 Blob 条目或 `false` 的映射。成功与失败共用 FIFO 上限，`trimVideoCache` 淘汰最早插入项，并且只有它回收被淘汰的 Blob URL；命中缓存不改变顺序，调用方不自行 `revokeObjectURL`。
+- 两路都失败才写入 `false`，避免后续悬停反复请求两个来源；代价是超时、网络错误和明确无源在缓存里没有区别，直到该条目被淘汰或页面刷新。入口也没有番号级在途 Promise，完成前的再次调用可再开一组竞速。
+- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效。它们阻止迟到结果切入新界面，不代表底层 `fetch` 或 GM 请求已中止。网络方面，fourhoi 的同键二进制请求可在调度层做在途合并，但不进五分钟 memo；123AV 页面请求不经过该层。
+
+规则与验证：[DFV-SINGLE-ENTRY](../../CODING_STANDARDS.md#短视频预览)、[DFV-DEFAULT-OFF](../../CODING_STANDARDS.md#短视频预览)、[DFV-TOKEN-CHECK](../../CODING_STANDARDS.md#短视频预览)、[DFV-REVOKE-TRIM-ONLY](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRIM-AFTER-WRITE](../../CODING_STANDARDS.md#短视频预览)；浏览器 checks「[短视频预览](../agents/browser-checks.md#短视频预览)」。
+
+## 高清预告片：渐进解析、探测与选线
+
+- 解析路线依次发布 JAVDB 原生预告、厂商 CDN 直链、按番号构造的猜测 DMM 线路，再从 DMM `html5_player` 的 bitrates 增添已解析线路；`resolve` 的 `inFlightMap` 合并同番号解析任务，并向多个监听者渐进通知。javspyl 只由播放器附在列表末尾，不属于直连解析结果。
+- `unverified` 标识猜测地址；DMM 从 bitrates 取得的地址清除此标记。界面所谓“已验证”实际是 `!unverified && !embed`，JAVDB 原生与厂商直链也计入，因此它不等于后台探活或实际播放已经成功。
+- 后台探测把结果另存为 `_probe`：`true`、`false` 只改变线路圆点，`false` 还会把非当前的 `unverified` 线路标为 `_dead`；结果为 `null` 时恢复未决，不能据此判死。探测成功不会把猜测地址升级为已验证地址。
+
+三组标记不能互换：`unverified` 来自解析方式，`_probe` 记录一次后台探测，`_dead` 是本弹窗用于线路样式与自动选线排除的失效标记。可用的已验证地址仍可能播放失败，探测失败的非猜测线路也不会仅因 `_probe === false` 被排除。
+
+- 播放失败先尝试一次 `alt` 备用域名，再标记当前 `_dead` 并增加本会话级 `failCount`，自动寻找下一条未失效线路；累计次数超过当前线路数加一后停止自动切换。手动选择会清除所选线路的 `_dead`、重置 `failCount` 并保存线路标签，之后打开时优先找同名直连线路。
+- 新线路渐进到达时保留当前 URL 与运行期状态；尚未开始播放且当前是猜测或 embed 时，出现存活的已验证直连可触发升级。开始播放后不因更高分线路迟到而自动换线。用户始终可显式选择 embed。
+- embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
+- `resolveCache` 当前以“整组中任意一条 `!unverified`”作为十分钟缓存门槛，并保留同组猜测线路；命中后本次不会重新解析 DMM。这与分来源记录完成状态的 `[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)` 要求存在差异，不能把原生成功解释为 DMM 成功。
+- HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。DMM 下载和 HLS loader 由调用方按域名设置 Referer，后台探测的现有差异列入已知问题。
+
+规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
+
+## 预览画廊：发现一次，打开期间持续同步
+
+`fbObserver` 只观察 `body` 的直接子节点，用来发现灯箱出现；一旦灯箱存在，`poll` 每 350ms 无条件运行，直到灯箱消失、离开详情页、皮肤关闭或 `pagehide`。每趟 `fancySrc` 都先读 Fancybox 实例 API，再经激活滑块、可见面积等 DOM 回退取得当前图片；非图片帧返回空串并隐藏收藏按钮。
+
+实例“存在”不代表当前图片与按钮收藏状态已同步：翻图时实例可一直可用，而 `fbObserver` 又看不到灯箱内部切换。因此不能在实例不可用时才轮询，也不能把实例 API 当一次性初始化。每趟重读当前图，才能由 `FAV.isCollected` 重算按钮状态并阻止当前帧沿用上一帧的 `saved`。
+
+这组细化行为属于设计说明，不再另立独立 ADR：实例挂载方式和激活选择器会随 Fancybox 实现变化，替换 `fancySrc` 或 `poll` 的适配实现不改变预览画廊的 `vid|相对路径` 身份，也不需要收藏库迁移。
+
+规则与验证：[GALLERY-POLL-GATED](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-NONIMAGE-EMPTY](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-SYNC-SET](../../CODING_STANDARDS.md#预览画廊收藏)；浏览器 checks「[预览画廊收藏](../agents/browser-checks.md#预览画廊收藏)」。
+
+## 失败矩阵：允许的界面结果
+
+| 情形 | 短视频预览 | 高清预告片 |
+|---|---|---|
+| 超时 | 一路超时仍等待另一路；两路最终都失败时，悬停大图保留静态封面，详情页弹窗显示“暂无可用预览视频” | 解析超时可只留下已到达线路；探测超时是未决而非判死。播放或下载各自进入现有换线或下载失败提示，不共享一个统一超时状态 |
+| 部分来源失败 | 已胜出来源正常播放，不显示落败源错误；落败请求仍可耗流量 | 备用域名或其他线路可接续，线路圆点分别表达探测结果；DMM 失败不妨碍原生或厂商线路播放 |
+| 全部失败 | 写入会话 `false`，悬停保持静态封面，详情页显示无可用片段 | 可自动落到 javspyl；没有下一条可换或超过换线上限且解析已结束时显示播放失败诊断，embed 本身不证明直连可用 |
+| 迟到回包 | token 失效后不得切入新卡片或新弹窗，但旧求值仍可写本番号缓存 | `closed`、`attachSeq`、`probeToken` 使旧回调不能修改已关闭或已换线播放器；解析任务本身仍可完成 |
+| 用户关闭或换页 | 隐藏弹窗、停止旧视频，已完成缓存保留；不承诺撤销已启动下载 | `closeModal` 移除弹窗、销毁 HLS、清空视频与 iframe、取消下载并恢复封面队列；换页复用同一关闭边界 |
+| 缓存歧义 | `false` 不区分明确无源与暂时失败；成功 URL 也只保证尚未被淘汰 | 整条缓存命中期间不重跑来源解析；任一路已验证即可使混合结果入缓存，不能由缓存中的标签推断各来源本轮均成功 |
+
+## 已知问题指针
+
+- 短视频预览：[#123](https://github.com/9E307/JavdbEmbySkin/issues/123)、[#124](https://github.com/9E307/JavdbEmbySkin/issues/124)。
+- 高清预告片：[#142](https://github.com/9E307/JavdbEmbySkin/issues/142)、[#143](https://github.com/9E307/JavdbEmbySkin/issues/143)、[#144](https://github.com/9E307/JavdbEmbySkin/issues/144)、[#145](https://github.com/9E307/JavdbEmbySkin/issues/145)、[#146](https://github.com/9E307/JavdbEmbySkin/issues/146)、[#174](https://github.com/9E307/JavdbEmbySkin/issues/174)。
