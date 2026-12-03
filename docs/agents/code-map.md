@@ -292,7 +292,7 @@
 - 关键标识符：`applyStyleTheme`、`LiquidGlass`、`TARGETS`、`LiquidGlass.ensureApplied`、`LiquidGlass.clear`、`buildMap`、`updateScale`、`LiquidGlass.setAmp`、`onScrollInvalidate`、`#efav-style-morph`、`sampleDominantRgbFromCanvas`
 - 存储：`SET_KEYS.style`（取值 `emby` / `glass` / `liquid`；旧版存于字面键 `undefined`，由 `init` 在新键为空时迁移）、`SET_KEYS.liquidAmp`（0~100 的百分比字符串）
 - 联动：`applySettings`（每次都调用 `applyStyleTheme`）；`injectToggle` 的右键循环切换与 `syncSettingsControls`；`removeEmbyDOM` 调用 `LiquidGlass.clear` 并移除 `emby-style-glass`、`emby-style-liquid`；动态创建折射组件的模块各自调用 `LiquidGlass.ensureApplied`（`arrangeHero`、播放菜单、首页标签栏、抽屉、TOP250 与 LTX 横轨等）；新增界面要在 CSS 区补 `html.emby-skin.emby-style-*` 两套样式。
-- 设计：`docs/design/native-ui.md`（模糊分档）。
+- 设计：[liquid-glass.md](../design/liquid-glass.md)（几何、参数、样式写入点、嵌套归属和资源生命周期）。
 - 决策：[ADR-0003](../adr/0003-liquid-glass-svg-displacement.md)。
 
 #### 布局引擎与原生网格恢复
@@ -303,6 +303,7 @@
 - 存储：`SET_KEYS.layout`（`grid` / `masonry` / `dynamic-focus`）、`SET_KEYS.expandCoact`、`SET_KEYS.coverSize`（经 `--mz-col-w` 决定瀑布流列宽基准）
 - 联动：`removeEmbyDOM` 的引擎卸载与布局类移除；`FAVUI.buildCard` 生成的共演折叠徽章；会改变卡片显隐的 LTX 筛选（`jhs-ltx-only`）；`InfiniteScrollManager` 追加卡片后的 `refresh`；收藏夹、清单浏览、画廊（`FAVUI.renderGallery`、`.efav-gc-all`）在清空容器前调用 `WaterfallEngine.unregisterTree`；动态聚焦的 `attachDynamicFocusToAll`。
 - 决策：[ADR-0013](../adr/0013-js-masonry-absolute-positioning.md)。
+- 设计：[card-layout.md](../design/card-layout.md)（断点公式、真实测量与 refresh 判定）。
 
 #### 卡牌倾斜
 
@@ -310,6 +311,7 @@
 - 入口：`STEAM 风格卡牌 3D 倾斜 + 高光`（JS）、`海报卡片网格 —— 真实 Emby cardBox 行为`、`STEAM 风格卡牌高光层（替代 Emby 文字/播放浮层）`（CSS）。
 - 关键标识符：`attachCard3D`、`TILT_MAX`、`attachCard3DToAll`、`attachCompactPoster3D`、`HOVER_SCALE`、`enhanceCardItem`、`.emby-card-shine`、`.ecb-shine`、`isCoverTarget`、`dfHoverStart`、`attachCoverStatusAndPreview`。
 - 联动：`buildRow` 与荣誉卡（传 `noPreview`）、`FAVUI` 的 `buildCard`、`Top250ViewManager` 与 `LuckyViewManager` 的卡片渲染、动态聚焦（`attachDynamicFocusToAll`）、`SKIN_CHROME_SEL`、`removeEmbyDOM`（只清理推荐区补类链接的 `dataset.tilt`）。
+- 设计：[card-layout.md](../design/card-layout.md)（卡片与小封面的坐标系、命中区和监听归属）。
 
 #### 动态聚焦与悬停大图
 
@@ -318,7 +320,7 @@
 - 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`dfBindMouse`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`。
 - 存储：`SET_KEYS.dfPreview`（插件管理注册为 `dfPreview`）、`SET_KEYS.dfPreviewDelay`、`SET_KEYS.dfPreviewSize`、`SET_KEYS.layout`、`SET_KEYS.coverSize`（驱动 `--df-col-w`）。
 - 联动：`applyLayout` 与 `ensureLayoutClasses`、`attachCard3D`（悬停入口）、悬停短视频预览（`startDfVideoPreview`、`stopDfVideoPreview`、`SET_KEYS.dfVideoPreview`）、`JavdbAppCoverService.upgradePopupImg`、`switchTab`、`SKIN_CHROME_SEL`、`removeEmbyDOM`。
-- 设计：`docs/design/native-ui.md`。
+- 设计：[native-ui.md](../design/native-ui.md)（悬停大图与巡检）；[card-layout.md](../design/card-layout.md)（聚焦坐标与 transform 分工）。
 
 #### 封面模式
 
@@ -327,7 +329,7 @@
 - 关键标识符：`applySettings`、`arrangeHero`、`fusionOnScroll`、`measureFusionMetrics`、`getFusionThreshold`、`setupFusionScroll`、`detachFusionScroll`、`fusionCachedTitleTop`、`ensureCompactBar`、`compactBarOnScroll`、`setupFullCoverBar`、`detachFullCoverBar`、`attachCompactPoster3D`、`getDetailCoverWForMode`、`buildDetailRoot`。
 - 存储：`SET_KEYS.coverMode`、`SET_KEYS.detailCoverWCrop`、`SET_KEYS.detailCoverWFusion`、`SET_KEYS.detailCoverWHybrid`、`SET_KEYS.detailCoverWFull`、`SET_KEYS.detailCoverW`（旧全局值，写入时同步）。
 - 联动：`removeEmbyDOM`（调用两个 detach 并移除 `cover-*` 类）、`removeDetailDom`、`SKIN_CHROME_SEL`（`#emby-compact-bar`）、无水印封面的 `syncDetailHeroMirrors`、卡牌倾斜（紧凑条小封面）、快捷设置 `#qs-cover-mode` 与完整设置 `#full-cover-mode`。
-- 设计：`docs/design/native-ui.md`（右侧取景）。
+- 设计：[native-ui.md](../design/native-ui.md)（右侧取景）；[card-layout.md](../design/card-layout.md)（融合缓存、紧凑条和详情页所有权）。
 
 
 #### 筛选浮窗

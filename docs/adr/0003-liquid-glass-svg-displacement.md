@@ -9,5 +9,6 @@
 
 ## 后果
 
-- 目前只有 Chromium 能渲染 `backdrop-filter` 中的 SVG 引用，其他内核下没有折射。
+- 当前只验证 Chromium 中 `backdrop-filter` 引用 SVG 的效果；其他内核的渲染与降级尚未验证。
 - Chromium 在 `backdrop-filter` 声明不变时复用合成结果。固定在视口顶部的顶栏和紧凑条背后的内容一直在变，要靠 `onScrollInvalidate` 在滚动时微调 `saturate()` 让声明字符串变化，否则透镜里的画面停在旧帧。
+- 调节几何、强度或生命周期时，按 [液态玻璃专项说明](../design/liquid-glass.md) 查看实际写入点与当前边界；不把本篇的架构选择展开成调优手册。

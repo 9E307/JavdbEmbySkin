@@ -346,6 +346,8 @@
 
 ### 视觉风格与液态玻璃
 
+调折射、光影、模糊或这类组件的销毁逻辑前，先读 [液态玻璃专项说明](docs/design/liquid-glass.md)。
+
 - **STYLE-THREE-STACKS**：新增皮肤界面节点要同时提供三套风格的样式：经典写不带风格类的默认规则，毛玻璃写在 `html.emby-skin.emby-style-glass` 下，液态玻璃写在 `html.emby-skin.emby-style-liquid` 下。否则某套风格下会透出原生底色或文字不可读。
 - **LIQUIDGLASS-REGISTER-TARGET**：需要折射的新组件要加入 `LiquidGlass` 的 `TARGETS`，或在创建后调用 `LiquidGlass.ensureApplied`。否则它在液态玻璃下只有样式表里的基础模糊，没有折射。
 - **LIQUIDGLASS-NO-NESTED**：位于液态玻璃目标内部的元素不得再挂折射滤镜：不加入 `TARGETS`，已匹配的要像 `.emby-topnav` 那样在 `makeEntry` 和 `ensureApplied` 里排除，并在样式表里把 `backdrop-filter` 置为 `none`。否则内层的 `backdrop-filter` 只能采样外层目标内部，透镜里显示的是父元素自身。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
@@ -358,8 +360,9 @@
 
 ### 布局引擎与原生网格恢复
 
+- 调列数、真实尺寸测量或注册节点的销毁前，先读 [card-layout.md](docs/design/card-layout.md) 的瀑布流与刷新边界。
 - **LAYOUT-REFRESH-EXPLICIT**：卡片在没有子节点增删的情况下改变高度或显隐（展开共演折叠徽章、切换筛选类、调整列宽），或隐藏的瀑布流容器重新显示后，必须调用 `WaterfallEngine.refresh()`。引擎只在子节点增删、图片加载、窗口缩放和字体就绪时自动重排，漏调时绝对定位的卡片会重叠、留空或停在旧宽度。（[ADR-0013](docs/adr/0013-js-masonry-absolute-positioning.md)）
-- **LAYOUT-UNREGISTER-BEFORE-DESTROY**：清空容器 `innerHTML` 或替换 `.movie-list` 节点之前，必须先调用 `WaterfallEngine.unregisterTree(scope)`。否则旧容器连同观察器留在强引用注册表里持续累积。（[ADR-0013](docs/adr/0013-js-masonry-absolute-positioning.md)）
+- **LAYOUT-UNREGISTER-BEFORE-DESTROY**：被移除或整体替换的注册节点及其注册子树在销毁前必须先调用 `WaterfallEngine.unregisterTree(scope)`；仅复用同一注册容器而替换其中的卡片，不得据此推断旧容器已泄漏。否则真正销毁的旧节点连同观察器会留在强引用注册表里持续累积。（[ADR-0013](docs/adr/0013-js-masonry-absolute-positioning.md)）
 - **LAYOUT-TEARDOWN-NATIVE-GRID**：`removeEmbyDOM` 必须执行 `WaterfallEngine.unregisterAll` 与 `WaterfallEngine.clearInline`，并移除 `.movie-list` 上的 `emby-masonry`、`emby-dynamic-focus` 类。否则原生网格保留脚本写入的定位和高度，或被按类名判断的调用方重新排版。
 - **LAYOUT-CLEARINLINE-NO-CLASS-FILTER**：`clearInline` 清理 `.movie-list` 及其 `.item` 时不得按 `.emby-masonry` 类筛选。`applyLayout` 先改类后清理，按类筛选会漏掉刚切走瀑布流的列表，残留的容器总高把动态聚焦网格的行撑高，卡片被拉长。
 - **LAYOUT-ENSURE-BEFORE-FILTER**：`restructureGrid` 必须先调用 `ensureLayoutClasses`，再过滤面板内部列表和推荐容器。否则面板内是页面上唯一的 `.movie-list` 时会提前返回，瀑布流残留清不到。
@@ -373,10 +376,12 @@
 - **TILT-RAF-WRITE**：`mousemove` 回调只做计算，样式写入放进 `requestAnimationFrame`，并先 `cancelAnimationFrame` 上一帧。否则高回报率鼠标下每帧多次写样式，悬停时掉帧。
 - **TILT-LEAVE-RESET**：`mouseleave` 必须取消挂起的帧并清空内联 `transform`。否则卡片停在倾斜放大态，或挂起的帧在离开后又把倾斜写回去。
 - **TILT-BOX-LAYOUT-ITEM**：倾斜 `transform` 只写在 `.box`（或调用方传入的卡片元素）上，瀑布流位移和动态聚焦缩放留在 `.item`。否则倾斜覆盖 `WaterfallEngine` 的 `translate3d` 或 `is-focus` / `is-near` 缩放，卡片错位。
+- **TILT-STABLE-LOCAL-COORDS**：同一悬停会话中，光标的位置与高光必须基于稳定的未变换局部几何，不能由上一帧倾斜后的 BCR 重新归一化；保持当前中心原点，上方对应正 rotateX、右侧对应正 rotateY。否则同一光标点会随上一帧变换得到不同角度和高光位置。当前缺口见 [#87](https://github.com/9E307/JavdbEmbySkin/issues/87)。
 - **TILT-NOPREVIEW**：不需要悬停大图的卡片（详情页荣誉卡 `.emby-trophy-card`、`buildRow` 生成的相关影片行）调用 `attachCard3D` 时传 `{ noPreview: true }`。否则悬停会弹出封面大图，挡住详情页内容。
 - **TILT-BOX-IN-ITEM**：调用 `attachCard3D` 前，`.box` 必须已经挂在它的 `.item` 下。否则 `cell` 退化为 `.box` 本身，悬停大图和快捷标记按钮拿到的不是卡片单元。
 - **TILT-SHINE-CHROME**：高光层保持 `.emby-card-shine` 类名，且该类名留在 `SKIN_CHROME_SEL` 中。否则向原生 `.box` 注入高光层会被全局 MutationObserver 当成页面变化，触发多余的重构。
 - **TILT-COMPACT-HITBOX**：紧凑条小封面保持 `transform-origin: left top`，命中区宽高按 `offsetWidth`、`offsetHeight` 乘以 `HOVER_SCALE` 计算，光标坐标钳位到 [0, 1]。否则放大后缓存的左上角失效，倾斜和高光偏离光标，光标在放大后的右下区域时坐标超过 1，倾斜越界翻转。
+- **TILT-COMPACT-CLEANUP**：小封面的命中缓存和 resize 监听必须按当前 poster 成对建立和解除，不能只依赖 `dataset.cpTilt` 去重；详情页销毁、模式切换与关闭皮肤也要释放旧 poster 的监听器。否则新实例增加而旧节点及闭包被匿名监听器长期持有。当前缺口见 [#82](https://github.com/9E307/JavdbEmbySkin/issues/82)。
 
 ### 动态聚焦与悬停大图
 
@@ -398,6 +403,7 @@
 - **COVER-MODE-VIA-APPLYSETTINGS**：封面模式只经 `applySettings` 切换，新增的模式专属监听、`<html>` 类名或内联变量要在对应的 `detachFusionScroll` / `detachFullCoverBar` 与 `removeEmbyDOM` 里清理。否则旧模式的滚动监听继续改写 `<html>` 类名，模式之间样式串扰，关闭皮肤后监听仍在空转。
 - **COVER-BUILD-REEVAL**：`buildDetailRoot` 结尾必须按当前模式调用 `arrangeHero`，并在融合模式补一次 `fusionOnScroll`、全封面模式补一次 `ensureCompactBar` 与 `compactBarOnScroll`。否则 `applySettings` 运行时 hero 还不存在，首次进入混合模式时按钮留在中栏，首屏的折叠或紧凑条状态也不会被评估。
 - **FUSION-NO-MEASURE-COLLAPSED**：根节点带 `cover-fusion-collapsed` 时不得测量或写入 `fusionCachedTitleTop` / `fusionCachedShift`，`measureFusionMetrics` 在折叠态返回 `null`，封面 `load` 与窗口 `resize` 回调也先判断折叠态。否则缓存的标题位置可能小于 80，展开边界变成 0 或负数，滚回顶部也恢复不了大图。
+- **FUSION-CACHE-PER-DETAIL**：新详情页的 hero 接管页面时，先清除旧页几何缓存及 collapsed/shift 状态，再从新的展开态建立缓存，不能只复用融合滚动监听。否则两页上方内容高度不同时，新页沿用上页的折叠点。当前缺口见 [#81](https://github.com/9E307/JavdbEmbySkin/issues/81)。
 - **FUSION-TOP-GUARD**：`fusionOnScroll` 里 `y <= 30` 时无条件移除 `cover-fusion-collapsed` 与 `--fusion-shift` 的守卫必须先于阈值判断，且不依赖缓存。否则缓存一旦失真，页面顶部留下大片空白，大图再也回不来。
 - **FUSION-TITLETOP-FLOOR**：`measureFusionMetrics` 算出的 `titleTop` 必须保留 `Math.max(450, …)` 下限。否则异常测量值会让展开边界 `titleTop − 80` 落到顶部守卫范围以下，重现大图丢失。
 - **FUSION-HYSTERESIS**：融合折叠边界 `titleTop − 10` 与展开边界 `titleTop − 80` 之间必须保留间隔。否则布局切换本身就会在临界位置反复触发折叠与展开，画面闪烁。
@@ -406,6 +412,7 @@
 - **FUSION-NO-ASYNC-HEIGHT**：融合模式下不得异步改变 hero 上方或标题上方区域的高度；新增节点要预留固定高度，或在非折叠态插入后重新测量。否则缓存不会自动失效，折叠点偏离标题。
 - **COMPACT-BAR-CHROME**：`#emby-compact-bar` 必须留在 `SKIN_CHROME_SEL` 中，并由 `removeDetailDom` / `removeEmbyDOM` 移除。否则紧凑条重建会触发全局 MutationObserver 的详情页重构，关闭皮肤后还会残留固定条。
 - **COMPACT-BAR-REBUILD-GATE**：`ensureCompactBar` 无参调用且页面上没有 `#emby-detail-hero` 时直接返回，并且只在番号与 `bar.dataset.code` 不同时重建内容。否则列表页会生成空紧凑条；`compactBarOnScroll` 每帧都调用它，不比较番号就会每帧重写紧凑条并重新绑定小封面。
+- **COMPACT-BAR-DETAIL-OWNERSHIP**：紧凑条的可见性必须归属于当前详情页；离开详情页或无当前 hero 时，要移除或隐藏已有条，后续滚动也不能让它重新出现。body 挂载不随 hero 删除而自动清理，当前缺口见 [#182](https://github.com/9E307/JavdbEmbySkin/issues/182)。
 
 ### 筛选浮窗
 
