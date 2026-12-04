@@ -15,26 +15,28 @@
 | 官方元数据 | 跟随丰富度基底 | 不与另一基底逐字段合并 |
 | `listIds` | 本地与导入取并集 | 任一空数组不删除另一方归属 |
 | `customMeta` | 仅一方存在则取该方；双方存在按自身 `updatedAt` 取新，相等取本地 | 一方缺失不删除另一方；没有逐差量字段合并 |
-| `reviewStatus` | 导入非空优先，否则本地，再否则 `null` | 导入空值不能撤销本地标记；非空也不比较新旧（[#23](https://github.com/9E307/JavdbEmbySkin/issues/23)），与评分分别计算还可能组合出不一致状态（[#11](https://github.com/9E307/JavdbEmbySkin/issues/11)） |
-| `reviewSyncedAt` | 导入有标记时取导入时间，否则取本地时间，再否则 `null` | 不比较时间新旧，也不必然跟随上一步最终标记的来源 |
-| `userScore` | 本地正数优先，否则导入正数 | 只检查数值且大于 0；两端都不满足就从基底删除，0、`null`、缺字段不传播，也未在此完整校验 1～5 整数 |
+| `reviewStatus` | 与 `reviewSyncedAt` 成对按时间戳比较，较新一方优先；无时间戳差异时取非空 | 导入空值不能撤销本地标记；两方时间相等且均有值时保留本地，两方都为空时置 `null` |
+| `reviewSyncedAt` | 跟随上一步获胜标记方的时间戳 | 成对比较，不再与 `reviewStatus` 来源脱节 |
+| `userScore` | 仅当最终 `reviewStatus === 'watched'` 时保留；先经 `validUserScore` 校验 1～5 整数，本地有效分优先 | 两端都无效、非 1～5 整数或最终标记不是 `'watched'` 时删除字段，防止游离或越界评分扩散 |
 | `views` | 两边取最大值，缺省按 0 | 最大值会写回任一基底，包括 0 |
-| 旧版 `notes` 字符串 | 导入非空优先，否则本地 | 空串不清空本地；没有比较新旧，旧快照可覆盖本地较新值（[#23](https://github.com/9E307/JavdbEmbySkin/issues/23)） |
-| `customCover` | 导入非空优先，否则本地 | 空串不清空本地；没有比较新旧，同样受 [#23](https://github.com/9E307/JavdbEmbySkin/issues/23) 约束 |
+| 旧版 `notes` 字符串 | 本地非空（`trim()` 非空）优先，否则取导入非空值 | 空串不清空本地；避免旧快照覆盖本机保留的旧版备注 |
+| `customCover` | 本地非空优先，否则取导入非空值 | 空串不清空本地；避免旧快照覆盖本机设置的自定义封面 |
 | 其他字段及时间戳 | 跟随基底 | 受保护字段被显式回填，其余字段不做非空联合 |
 
-一次导入中同一番号只定稿第一条；本地有、备份没有的作品记录不进入删除流程。备份里的清单、画廊、演员性别和 `meta` 也是按主键写入，合并模式不会因文件缺少某项而删除本地项。
+一次导入中同一番号只定稿第一条；本地有、备份没有的作品记录不进入删除流程。备份里的清单、画廊、演员性别和 `meta` 也是按主键写入，合并模式不会因文件缺少某项而删除本地项，其中 `meta.fav_actresses` 与本地收藏女优集合取并集合并并触发 `FavoriteActressManager.reloadFromDb()`。
 
-独立 `notes` 表不与旧版字符串共用算法：同 key 时本地 `updatedAt` 严格较大才保留本地，相等取导入，本地没有的备注直接补入。若合并模式读取本地备注失败，当前空 `catch` 会继续写入备份备注列表，因而不能把它描述成失败保护（[#22](https://github.com/9E307/JavdbEmbySkin/issues/22)）。
+图像字段规范化：`importJSON` 在计算 `fieldRichness` 前先对导入和本地的 `movies`（`normalizeMovieImgPaths`）及 `gallery`（`normalizeGalleryImgPaths`）剥离图床域名、`/rhe951l4q` 前缀与 `/small_covers/` 映射，导出省略 `lastImgHost` 并在导入后通过 `dbDeleteMeta('lastImgHost')` 清除旧图床记录，使跨设备恢复后重新校准图床。
+
+独立 `notes` 表不与旧版字符串共用算法：备份文件内部与合并写入均以 key 经 `updatedAt` 去重比较，合并模式下仅当本地 `updatedAt` 严格较大时保留本地，相等或仅备份存在时写回。合并模式在修改配置（`restoreAllConfig`）或写入任何仓库前先预读 `dbAllMovies()` 与 `dbAllNotes()`，任一读取失败立即中止整次导入，避免在读取异常时继续覆写备注或收藏。
 
 ## 三种恢复边界
 
 - 本地文件合并导入：`doImport` 第一轮确认选择合并，`importJSON(obj, false)` 不清空仓库、不删除本地记录。
 - 云端备份恢复：WebDAV 与 Git 的“恢复导入”都不传覆盖参数，只能进入上述合并模式；“恢复”在这里始终是合并导入。
-- 本地文件覆盖导入：第二次确认后才以 `overwrite=true` 清空 `lists`、`movies`、`gallery`、`meta`、`actorGenders`、`notes`，再只写备份内容；当前确认文案没有明确列出演员和作品备注会被清空（[#21](https://github.com/9E307/JavdbEmbySkin/issues/21)）。
+- 本地文件覆盖导入：第二个确认框经 `getStoreSummaryText('/')` 明确列出全部六个仓库（清单/影片/预览画廊/演员与作品备注/演员性别表/元数据与缓存），确认后以 `overwrite=true` 清空全部仓库再只写备份内容。
 
 作品记录和各仓库均分批写入，不提供一个跨全部仓库的原子事务；某批失败时，先前批次已经提交。按番号或其他主键重复执行同一合并导入可以补齐未写记录，且不删除本地已有数据，不等于整个导入具有事务回滚能力。
 
 被动采集产生的基底内容也有既有边界：`diffDetail` 当前不把演员、类别单纯增删列为变化，而 `runPassiveCollect` 在无变化时提前返回，可能让官方元数据保持旧值并影响后续备份基底（[#14](https://github.com/9E307/JavdbEmbySkin/issues/14)）。这是输入数据风险，不应被解释成 `fieldRichness` 应保证的语义。
 
-规范见 [ADR-0025](../adr/0025-merge-richness-base-protected-fields.md) 与 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `MERGE-NO-DELETE`、`MERGE-PROTECTED-FIELDS`、`MERGE-LISTIDS-UNION`、`MERGE-META-NOTES-TS`、`MERGE-VIEWS-MAX`、`IMPORT-OVERWRITE-ALL-STORES`；浏览器验证见 [browser-checks](../agents/browser-checks.md) 的“云端备份与合并导入”。
+规范见 [ADR-0025](../adr/0025-merge-richness-base-protected-fields.md) 与 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `MERGE-NO-DELETE`、`MERGE-PROTECTED-FIELDS`、`MERGE-LISTIDS-UNION`、`MERGE-META-NOTES-TS`、`MERGE-VIEWS-MAX`、`IMPORT-OVERWRITE-ALL-STORES`、`SCORE-IMPORT-LOCAL-WINS`；浏览器验证见 [browser-checks](../agents/browser-checks.md) 的“云端备份与合并导入”。

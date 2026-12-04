@@ -36,6 +36,7 @@
 5. **[DB-05]** 在首页「TOP250」标签浏览几页 TOP250，其中有未收藏的作品。预期：`movies` 的行数不变，`cache_items` 的行数增加；之后打开收藏夹，没有弹出自动清理的提示。
 6. **[DB-06]** 同「凭据与备份安全」第 1 步。
 7. **[DB-07]** 打开两个 javdb.com 标签页，先在设置中心「数据管理」点「导出数据」保存备份，再在其中一个标签页的控制台执行 `const r = indexedDB.deleteDatabase('javdb_emby_fav'); r.onblocked = () => console.log('blocked'); r.onsuccess = () => console.log('deleted')`。预期：只打印 `deleted`，不打印 `blocked`；硬刷新后库被重建为六个空仓库，导入刚才的备份后数据恢复。
+8. **[DB-08]** 在页面控制台执行 `typeof window.__efavResetDb`，再打开设置中心「数据管理」查看「清空本地所有数据库」描述并点「清空数据库」（确认框内点取消）。预期：`typeof window.__efavResetDb` 为 `'undefined'`；描述和确认框均列出清单、影片、预览画廊、演员与作品备注、演员性别表、元数据与缓存六项，点取消不清空任何数据。
 
 ### 网络调度层
 
@@ -89,6 +90,7 @@
 6. **[COLLECT-06]** 在另一台设备上或停用脚本时，取消一部作品的想看标记（该作品不属于任何清单，但有作品备注），再在已登录、启用脚本的浏览器打开它的详情页。预期：作品记录保留，标记清空，备注仍在。对一部无清单、无纠错、无备注的作品重复同样操作。预期：作品记录从收藏库删除，并提示「已根据网页修正 {番号}：标记状态→取消想看，已从收藏夹移除」。
 7. **[COLLECT-07]** 已登录，在详情页用原生按钮取消一部不属于任何清单、有元数据纠错的作品的标记。预期：作品记录与纠错保留，只清除标记。
 8. **[COLLECT-08]** 在设置中心「元数据纠错管理」点「⚡ 一键检查列表番号 JAVDB 官方更新并自愈」。预期：进度逐条推进，单条失败不中断；官方元数据已吸收的纠错被清除，这些作品的演员、类别等显示内容与 JAVDB 当前数据一致，没有缺项。
+9. **[COLLECT-09]** 先在已收藏作品的控制台注入非空官方字段（如 `maker`/`series`）后打开部分字段缺失的详情快照触发 `fillDetailFromPage`，确认既有非空 `maker`/`series`/`director`/`actors`/`categories` 不被空值覆盖；再打开一部未入收藏库的作品详情页操作元数据纠错浮层，或在对已入库作品保存纠错前先从 IndexedDB 删除该记录再点击保存。预期：未入库或记录已删时不会通过纠错新建记录，保存返回失败并不写回幽灵记录。
 
 ### 登录态与孤儿清洗
 
@@ -101,6 +103,7 @@
 7. **[LOGIN-07]** 接上一步，在设置中心「数据管理」的「深度清理无归属残留作品」一行点「清理残留」，询问框选「取消」。预期：剩下的四条作品记录都在。再点一次，选「确定」。预期：只标想看、标看过并评分的两条被清理，带纠错和带备注的两条保留。
 8. **[LOGIN-08]** 重新准备第 6 步的作品后退出登录，不打开收藏夹，直接在设置中心点「清理残留」。预期：不弹询问框，只剩带纠错和带备注的两条。重新登录后在收藏夹执行「同步想看/看過」。预期：被清理的标记和个人评分从账号恢复。
 9. **[LOGIN-09]** 已登录，在详情页以外的页面打开设置中心，用开发者工具删掉页面上所有 `.navbar` 节点，再点「清理残留」。预期：不弹询问框，只清理孤儿作品，不属于清单但有标记的作品记录全部保留。
+10. **[LOGIN-10]** 准备一部无清单、有标记且带 `views` 或 `customCover` 的作品后退出登录，打开首页「收藏夹」标签触发自动清洗（不点「清理残留」）。预期：只清理纯孤儿，该无清单标记记录及其 `views`/`customCover` 完整保留；随后到设置中心点击「清理残留」，才在明确的未登录态将其清理（带 `customMeta` 或备注的仍保留）。
 
 ### 云端备份与合并导入
 
@@ -110,6 +113,7 @@
 4. **[MERGE-04]** 导出备份后新收藏一部作品、在灯箱里收藏一张剧照、写一条作品备注，然后点「导入数据」选这份备份，第一个确认框选「取消」，第二个选「确定」（覆盖导入）。预期：三项新增内容都消失，完成弹窗里的清单、作品记录、备注计数与文件一致；打开那张剧照所在的详情页，收藏按钮为未收藏状态。
 5. **[MERGE-05]** 配置 WebDAV 或 Git 后点「立即备份到 WebDAV」或「立即备份到 Git」，在备份文件列表里对这个文件点「恢复导入」。预期：确认框写明是合并导入、不会删除本地已有的记录；导入后，备份之后才收藏的作品仍在。
 6. **[MERGE-06]** 对含上万条作品记录的备份做合并导入。预期：导入期间不出现「页面无响应」提示；按通用说明第 5 条查看，`movies` 的条数等于本地番号与文件番号的并集数。
+7. **[MERGE-07]** 准备一份包含越界 `userScore`（如 `99`）、非 `'watched'` 状态下的 `userScore`、本地与备份不同时间戳 `reviewStatus`/`reviewSyncedAt`、以及本地已有非空 `customCover`/旧版 `notes` 的备份执行合并导入。预期：越界与非 `'watched'` 评分被清除，较新的 `reviewStatus`+`reviewSyncedAt` 成对获胜，本地非空 `customCover` 与旧版 `notes` 不被旧备份覆盖；覆盖导入确认窗同时列出全部六个仓库（清单/影片/预览画廊/演员与作品备注/演员性别表/元数据与缓存）；若合并导入前注入 `dbAllNotes()` 失败，导入立即中止且不写回配置或数据。
 
 ### 凭据与备份安全
 
@@ -123,6 +127,7 @@
 8. **[CRED-08]** 打开设置中心，在控制台执行 `const p = document.getElementById('wd-pass'); p.value = ''; p.dataset.purged = '1'`，再点「测试 WebDAV 连接」。预期：用已存密码连接成功；关闭并重开设置中心，密码框仍回填原密码。
 9. **[CRED-09]** 同「拦截墙改道与播放站」第 7 步。
 10. **[CRED-10]** 给一部作品写备注 `<img src=x onerror=alert(1)>`，在详情页和收藏夹查看。预期：备注按原文显示，不弹窗。
+11. **[CRED-11]** 导入含多余白名单外键及 `concur` 并发设置项的备份后打开设置中心与详情页。预期：`CONCURRENCY` 与详情页外部播放按钮同步生效，未列在 `getBackupSettingKeys()` 的键不写入 `localStorage`；若在提供 GM 存储的环境里模拟 `GM_setValue` 抛错后通过 `#top250-login-modal` 提交登录，`secretSet` 弹出失败提示、登录弹窗保持打开并展示行内错误，且同源 `localStorage` 不残留令牌明文；切换到 `StatisticsCenter` 统计面板正常渲染无报错。
 
 ## 三、JAVDB 账号、同步与榜单
 
@@ -139,10 +144,11 @@
 7. **[SYNC-07]** 在 JAVDB 取消一部只有标记、不属于任何清单的作品的想看，再同步。预期：本地作品记录被删除。对一部有作品备注的作品重复。预期：作品记录保留，`reviewStatus` 为 `null`。
 8. **[SYNC-08]** 在开发者工具里屏蔽 `watched_videos?star=3` 的请求后点「同步想看/看過」。预期：同步完成，控制台出现「同步 3星评分分桶失败（保留既有本地评分）」，已有的本地个人评分都没有被删除。
 9. **[SYNC-09]** 点「同步已收藏演员」。预期：翻页请求间隔约 1.2 秒；完成后 `localStorage` 里 `javdb_fav_actresses_online_count` 等于 JAVDB 上的收藏女优数，`javdb_fav_actresses_sync_time` 更新为当前时间。
-10. **[SYNC-10]** 把 `javdb_fav_actresses_online_count` 改为实际收藏女优数的 10 倍，再点「同步已收藏演员」。预期：`javdb_fav_actresses` 里的女优不减少，`javdb_fav_actresses_sync_time` 不变。
+10. **[SYNC-10]** 把 `javdb_fav_actresses_online_count` 改为实际收藏女优数的 10 倍，再点「同步已收藏演员」。预期：IndexedDB `javdb_emby_fav` `meta` 表 `fav_actresses` 里的女优不减少，`javdb_fav_actresses_sync_time` 不变。
 11. **[SYNC-11]** 把 `javdb_fav_actresses_sync_time` 设为 0、`javdb_fav_actresses_sync_attempt` 设为当前时间戳后刷新页面。预期：没有 `/users/collection_actors` 请求。再把 `javdb_fav_actresses_sync_attempt` 也设为 0 后刷新。预期：发起一次同步，尝试时间更新；随即再刷新，不再发起。
 12. **[SYNC-12]** 退出 JAVDB 登录，依次点「同步清单」「同步想看/看過」「同步已收藏演员」。预期：每次都提示未登录，不发同步请求，本地数据不变。
-13. **[SYNC-13]** 在脚本管理器里临时让 `findReviewNextPage` 返回已经访问过的 URL，验证后恢复。预期：下一次请求前停止翻页，`fetchReviewVideos` 返回 `truncated: true`，调用方只做增量合并，不把重复 URL 的停止当成抓全。（已知问题：#178）
+13. **[SYNC-13]** 在脚本管理器里临时让 `findReviewNextPage` 返回已经访问过的 URL，验证后恢复。预期：下一次请求前停止翻页，`fetchReviewVideos` 返回 `truncated: true`，调用方只做增量合并，不把重复 URL 的停止当成抓全。
+14. **[SYNC-14]** 验证同步并发与边界：清空少数线上关注（此前 `javdb_fav_actresses_online_count < 10`）并确认有旧版 `localStorage.javdb_fav_actresses` 时刷新并点「同步已收藏演员」，旧键迁入 IndexedDB `meta.fav_actresses` 后从 `localStorage` 删除，少量关注的真实清空能正常收敛为空集；清单触及页数上限时列表归属受 `protectedListIds` 保护且状态栏明确提示；顺序重排的同集合清单不刷新 `listSyncedAt`；`syncReviewStatus` 不清除 `reviewSyncedAt` 晚于 `syncStartAt` 的标记；`handleReviewWrite` 写入前重读最新记录合入并发修改的清单与纠错字段。
 
 ### 排行榜与 TOP250
 
@@ -156,6 +162,8 @@
 8. **[TOP-08]** 列表出现后、后台同步进行中，点「热播榜单」或切到「主页」标签，按通用说明第 4 条看请求。预期：`/v4/movies/` 请求停止，整个过程中没有 `/v/` 请求。
 9. **[TOP-09]** 找一部已收藏且有个人评分和备注的作品，等它在 TOP250 中同步完成后打开收藏夹。预期：个人评分、备注不变，并带上 TOP250 金标；未收藏的榜单作品不出现在收藏夹。
 10. **[TOP-10]** 关闭皮肤后打开 `/rankings/top`。预期：原生页面内容不被修改。
+11. **[TOP-11]** 退出网页登录并保留本地有效令牌，拦截移动端 TOP250 请求返回普通 Cloudflare/WAF HTTP 403 HTML 页。预期：`APP_AUTH_KEY` 不被清除且 `gmHttpRawRequest` 的 `anonymous: true` 请求不携带站内 Cookie；只有 HTTP 401 或含显式 JWT 错误 JSON 的 HTTP 403 才清除令牌。另在 TOP250 后台同步已收藏作品详情完成后，检查 `javdb_top250_cache` 仍保留完整 `https://` 地址，而 `movies` 中写回的 `actors[].avatar` 为相对路径。
+12. **[TOP-12]** 在 Emby 皮肤榜单面板验证 `#49` 与热播榜登录路径：（a）在 TOP250 或热播榜加载失败/鉴权提示页点击底部切换按钮（`#t250-prompt-playback-btn`、`#t250-switch-pb-btn` 或 `#t250-switch-top-btn`），预期正常切换模式且控制台无 `ReferenceError: switchMode is not defined`；（b）在热播榜模式下，网页 VIP 已登录时可直接从 `/rankings/playback?p=...` 载入，非 VIP 网页会话且已配置有效移动端令牌时向移动端接口携带 `Bearer` 令牌加载，无 VIP 且无令牌收到「请登录帐号」时显示「热播榜单需要登录凭据」提示并提供「重试」「配置移动端 Token」「切换 TOP250 榜单」按钮（不再出现「切换免登录热播榜」），通过 `#t250-auth-badge` 或 `#t250-prompt-login-btn` 保存令牌后自动重载热播榜；（c）在经典暗色（`classic`）、液态毛玻璃（`glass`）、透明材质（`liquid`）三套风格下确认失败提示与按钮文字清晰可读、无遮挡错位。
 
 ### 拦截墙改道与播放站
 
@@ -171,6 +179,7 @@
 8. **[SITE-08]** 在「外部网站」页停用一个预设站点后刷新。预期：仍为停用；预设站点行没有「删除」按钮，自定义站点行有。在详情页菜单里点选一个站点（提示「默认播放源已切换为：…」）后刷新。预期：主按钮显示该站点。
 9. **[SITE-09]** 在控制台执行 `localStorage.setItem('javdb_play_sites', JSON.stringify([{ id: 'missav', name: 'MissAV', template: 'https://missav.ws/search/{code}', group: '主流', enabled: true }]))` 后刷新详情页。预期：播放菜单里所有预设站点重新出现，「外部网站」页里 MissAV 的模板已变为 `missav.live`。
 10. **[SITE-10]** 在「插件管理」关闭「外部播放站点」。预期：有官方播放源的番号只显示一个官方播放按钮，没有下拉箭头；没有官方播放源的番号仍显示外部站点的分体按钮和菜单。
+11. **[SITE-11]** 在详情页检查外部播放主按钮 `#emby-play-btn` 与信息站链接的 `rel` 属性；另外在控制台往 `javdb_play_sites` 写入包含 `null`、非字符串模板的混合数组，或导入带全无效站点数组的备份文件。预期：所有站外 `target="_blank"` 链接（含外部 `#emby-play-btn` 与 `buildInfoSitesHtml` 生成链接）均带 `rel="noopener noreferrer"`；畸形配置项被 `sanitizeSiteConfigs` 剔除而不破坏详情页和设置中心渲染，全无效备份数组不会清空本机站点列表，同时 `[SITE-07]` 的 `javascript:` 模板行为保持不变。
 
 ### Rails 会话、登出与 CSRF/Referer
 
@@ -181,6 +190,7 @@
 5. **[RAILS-05]** 打开抽屉，检查登出项。预期：带 `data-method="delete"`、`data-confirm`、`rel="nofollow"` 和 `emby-logout-action` 类。点击并确认。预期：Network 面板出现 `POST /logout`；刷新页面、关闭再开启皮肤后都是未登录；脚本管理器存储页里 `SECRET_GM_PREFIX` 加 `APP_AUTH_KEY` 的值为空。
 6. **[RAILS-06]** 重新登录后在控制台执行 `document.querySelectorAll('nav.navbar a[data-method="delete"]').forEach(a => a.remove())`，再点抽屉登出。预期：只弹一次确认，Network 面板出现带 `_method=delete` 和 `authenticity_token` 的 `POST /logout`，退出生效。
 7. **[RAILS-07]** 重新登录后，在详情页对已标记想看的作品点击激活的想看圆钮。预期：不弹确认框，标记被取消；如果页面没有整页刷新，原生「刪除」链接上的 `data-confirm` 属性仍在。
+8. **[RAILS-08]** 打开「手气不错」「TOP250」「收藏夹」（含共演折叠徽章与详情演员 chip）并滚动触发 `InfiniteScrollManager` 无限加载，再执行 `[...document.images].filter(i => i.src && i.getAttribute('referrerpolicy') !== 'no-referrer' && !i.closest('#rucaptcha') && !i.classList.contains('rucaptcha-image'))`。预期：所有动态创建与渲染的封面和演员头像 `<img>` 均在加载前即带 `referrerpolicy="no-referrer"`，返回列表为空（或仅限页面原生非内容图），对应请求头不含 `Referer`。
 
 ### LTX 专区
 
@@ -200,6 +210,7 @@
 12. **[LTX-12]** 开启「JAVDB 无水印封面」后访问 `/tags?c7=390` 第 1 页，再回首页刷新。预期：滑轨封面正常加载，不是破图。
 13. **[LTX-13]** 「番号信息站点」开启时，在详情页点击番号旁的 LTXlib 图标。预期：打开 `https://ltxlib.dpdns.org/?q=` 加当前番号。
 14. **[LTX-14]** 在首页按通用说明第 3 条关闭皮肤。预期：LTX 滑轨消失。
+15. **[LTX-15]** 模拟 `/tags?c7=390` 第 2 页起返回 HTTP 429/403 或网络失败：首次建库不完整时，确认索引仍保持 `ts = 0`（下次可继续补全）并写入冷却时间戳（`jhs_ltx_rate_limit_at` / `jhs_ltx_last_fail_at`），冷却窗口内刷新不重发请求；已有超过百部的完整索引时，强制刷新（`.jhs-ltx-refresh-btn`）返回少于原数 50% 的残缺结果时，预期保留既有索引不被截断覆盖。
 
 ## 四、皮肤生命周期与原生页面
 
@@ -403,6 +414,7 @@
 9. **[IMG-09]** 「JAVDB 无水印封面」开启时打开详情页，趁页面上的封面还没全部替换完，点预览栏的高清预告片按钮打开播放器，然后关闭播放器。预期：播放器打开后，Network 里不再发起新的 `tp.spfcas.com` 请求；关闭播放器后，未完成的封面替换继续。
 10. **[IMG-10]** 「JAVDB 无水印封面」关闭时，在收藏夹的 Elements 里把一张卡片封面 `img` 的 `src` 改成不存在的 jdbstatic 地址。预期：图片换成 `data-large` 指向的大图。把 `data-large` 也改成不存在的地址，再改一次 `src`。预期：图片最终隐藏，Network 里没有对同一地址的循环请求，`data-img-fb-tries` 不超过 5。
 11. **[IMG-11]** 关闭皮肤，在原生列表页的 Elements 里把某张封面的 `src` 改成不存在的地址。预期：图片保持浏览器原生的裂图表现，不被隐藏，也没有 `data-img-fb-tries` 属性。
+12. **[IMG-12]** 验证图床规范化与自定义演员头像：在库中写入含 `/rhe951l4q`、`small_covers/`、`blob:` 或 `https://` 旧域名的测试记录（含 `customMeta.actors.added[].avatar`）与备份文件后导入并打开收藏夹，再于无水印封面开启的列表页执行快捷标记建库；同时使 `data-official-avatar` 指向 `c0.jdbstatic.com/.../rhe951l4q/...` 触发 `handleImgFallback`。预期：导出不含 `lastImgHost`、导入后清除旧 `lastImgHost` 并统一剥离规范化路径；`ensureImgHost` 修复脏记录且全库已规范化时不弹窗提示；无水印封面下的快捷标记不入 `blob:`；添加自定义演员保存相对路径并在详情页 chip 正确拼上当前图床域名；`handleImgFallback` 回退自动抹除 `/rhe951l4q` 且将 `/small_covers/` 改为 `/thumbs/`。
 
 ### 剧照嗅探
 
@@ -447,6 +459,7 @@
 8. **[TRAILER-08]** 打开一本道作品（番号形如 `010121_001`）的弹窗。预期：线路中有「一本道直链 720p」和「一本道直链 480p」，javspyl 链接里的 `_` 保持原样。
 9. **[TRAILER-09]** 在访问不到 DMM 的网络下，打开一部预览栏没有原生预告的有码作品的弹窗。预期：猜测线路逐条失效后自动切到 javspyl。
 10. **[TRAILER-10]** 播放中点相关影片换页。预期：弹窗消失，声音停止。关闭皮肤后在控制台执行 `document.getElementById('emby-hd-trailer-modal')`。预期：返回 `null`。
+11. **[TRAILER-11]** 在脚本管理器后台页检查网络请求头，并分别在开发者工具检查 DMM 线路、无码直连（如一本道）与短视频预览 DOM。预期：`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 只在目标命中 `dmm.com` / `dmm.co.jp` 时附带 `Referer: https://www.dmm.co.jp/`，非 DMM 线路与探测均不携带伪造 `Referer`；`#jhsTrVideo` 与 `.dfp-video` 不带无效的 `referrerpolicy` 属性，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
 
 ### 磁力验车
 
@@ -471,3 +484,4 @@
 7. **[GALLERY-07]** 关闭灯箱。预期：按钮隐藏，`saved` 样式复位。在首页和列表页浏览。预期：始终不出现这个按钮。
 8. **[GALLERY-08]** 收藏几张剧照后打开首页「预览画廊」标签，在画廊灯箱里取消其中一张；刷新详情页，再点开这张剧照。预期：按钮显示「收藏此图」。
 9. **[GALLERY-09]** 关闭皮肤后刷新详情页，不打开灯箱，滚到页面最底部。预期：页面上没有「收藏此图」按钮。打开原生灯箱。预期：按钮不显示。（已知问题：#141）
+10. **[GALLERY-10]** 模拟 `dbAllGallery()` 延迟加载或失败，在详情页灯箱和收藏面板画廊灯箱点击收藏按钮。预期：`galleryState` 为 `'loading'` 时显示加载态且不写入库、为 `'error'` 时显示 `.is-error` 重试态，点击重试后就绪并按当前实际停驻的大图 ID 刷新按钮状态，连点不并发乱写；对库中已存在的同键剧照记录执行收藏写入前复核 `dbGetGallery(id)`，不覆盖原有条目时间与附加元数据（classic、glass、liquid 三套风格下 `.is-loading` 与 `.is-error` 按钮均清晰可读）。

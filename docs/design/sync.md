@@ -10,7 +10,7 @@
 - `runSync` 省略或传入空 `selectedIds` 时覆盖索引中的全部清单；传入选中 id 时只仲裁与选中清单有交集的作品记录，未选清单归属原样保留。清单索引仍整体读取，未选清单的计数和时间沿用本地值。
 - `syncReviewStatus` 分开取得想看、看过普通列表和五个评分分桶。普通列表的完整性控制标记清理，五个分桶的完整性控制缺席评分清理，两者不是一个“同步成功”标志。
 - `runPassiveCollect` 只观察当前详情页的一部已入库作品，不发额外请求，也不枚举账号；只有明确登录且操作区可信时才更新标记，明确没有激活标记与 `.review-title` 时才清除，绝不把单页观察外推为账号全量。
-- `FavoriteActressManager.sync` 只有在遍历完成、未触发数量骤降熔断且结果非空时才替换收藏女优集合；部分结果只合并，部分观察与完成状态的呈现边界见 [#44](https://github.com/9E307/JavdbEmbySkin/issues/44)。非空条件是现状（[#60](https://github.com/9E307/JavdbEmbySkin/issues/60)），不应被其他入口当作通用完整性模板。
+- `FavoriteActressManager.sync` 数据持久化于 IndexedDB `meta.fav_actresses`（通过串行 `writeChain` 写入并校验读库完整性）；只有在抓取全部分页完整、未触发意外跳转与数量骤降熔断（按纯数值基准 `LAST_ONLINE_COUNT_KEY` 比较）时才收敛本地收藏女优集合（若页面解析为空且此前 `LAST_ONLINE_COUNT_KEY < 10`，亦信任完整空集以支持真实清空全部关注）；部分结果或写入失败只增量合并不更新计数基准，部分观察与完成状态的呈现边界见 [#44](https://github.com/9E307/JavdbEmbySkin/issues/44)。
 
 ## 顺序与代码入口
 
@@ -31,7 +31,7 @@ sequenceDiagram
   E->>W: dbPutMovies，随后 dbBulkDelete；清单同步再 dbReplaceLists
 ```
 
-清单抓取没有独立的 `fetchFullList` 入口：`fetchAllListIndex` 读取索引，`runSync` 内部循环经 `listPageUrl`、`fetchListDocWithRetry` 和 `parseListPage` 抓内容页。`fetchReviewVideos` 统一处理标记页与评分分桶的翻页、重试、URL 去重和截断信号；`syncReviewStatus` 只在普通标记列表完整时预读 `workNoteCodeSet`。
+清单抓取没有独立的 `fetchFullList` 入口：`fetchAllListIndex` 读取索引，`runSync` 内部循环经 `listPageUrl`、`fetchListDocWithRetry` 和 `parseListPage` 抓内容页。`fetchReviewVideos` 统一处理标记页与评分分桶的翻页、重试、`normalizeVisitedUrl` 去重和截断信号（含翻页回路 `truncatedByLoop`）；`syncReviewStatus` 只在普通标记列表完整时预读 `workNoteCodeSet`。
 
 清单索引成功后、抓取各清单内容页之前，当前实现会逐条删除旧的 `favorited` 清单缓存。它属于索引替换阶段的提前写入，不是可回滚事务的一部分；下表中的“不写”“中止”只约束本轮作品 diff 和本轮清单内容结果，包括后来失败或取消也不能撤销这项缓存清理。
 
@@ -41,20 +41,20 @@ sequenceDiagram
 |---|---|---|---|---|
 | 覆盖范围成功完整 | 允许 | 允许，仅限该范围 | 仅无剩余清单、标记、元数据纠错和备注时允许 | 先构造 diff，再分批写入 |
 | 抓取失败 | 已成功范围可合并 | 失败清单列入保护；普通标记页失败则禁止 | 受保护或普通标记页失败时禁止 | 索引失败整次中止；评分分桶失败只降级评分收敛 |
-| 缺页或截断 | 只允许已观察部分 | 仅已登记保护的清单或 `truncated` 标记页禁止 | 同左 | 当前清单页数上限仅记录日志，不能等同于已登记保护（[#42](https://github.com/9E307/JavdbEmbySkin/issues/42)）。标记页遇重复下一页 URL 时，`truncated` 还可能错误为 `false`，不能把这种停止视为完整（[#178](https://github.com/9E307/JavdbEmbySkin/issues/178)） |
+| 缺页或截断 | 只允许已观察部分 | 已登记保护的清单（含 `pageLimitLists`）与 `truncated` 标记页禁止 | 同左 | `runSync` 将触及页数上限的清单加入 `protectedListIds` 并记录 `truncatedListIds`；`fetchReviewVideos` 遇规范化重复下一页 URL 时置 `truncated: true` 与 `truncatedByLoop` |
 | 读到登录页 | 否（不提交本轮结果） | 否 | 否 | `LOGIN_REQUIRED` 在提交本轮结果前中止；索引阶段的 `favorited` 缓存清理不回滚；入口的不明确登录态也不能启动 |
-| 同步期间新写入 | 观察到的新值可合并 | `runSync` 对三个时间戳晚于起点的记录跳过删除仲裁；评分清除另查 `reviewSyncedAt` | 不满足统一防护假设，标记清理仍须按现有分支核对（[#43](https://github.com/9E307/JavdbEmbySkin/issues/43)） | 时间守卫不是事务锁，也不撤回其他字段写入 |
+| 同步期间新写入 | 观察到的新值可合并 | `runSync` 对时间戳晚于起点的记录保留受保护清单与跳过删除仲裁；`syncReviewStatus` 清除分支先核对 `reviewSyncedAt <= syncStartAt`；`handleReviewWrite` 写前重读 `latest` 并发合入 | 同上（另四条单条写路径的写前复核见 [#184](https://github.com/9E307/JavdbEmbySkin/issues/184)） | 时间守卫不是事务锁，也不撤回其他字段写入 |
 | 读取备注失败 | 不提交本轮 `movies` diff | 否 | 否 | `workNoteCodeSet` 异常进入整次中止；单条 `hasWorkNote` 按有备注保护 |
 | 用户取消 | 抓取阶段不写本轮结果 | 抓取阶段禁止 | 抓取阶段禁止 | `ABORT` 在提交本轮结果前中止；索引缓存清理不回滚；进入 diff 或分批写回后取消更不等于回滚 |
 | 旧回包、多标签页 | 已有分支可合并，但无统一新旧仲裁 | 只能依赖各删除分支的既有复核 | 同上 | `queue.running` 仅是本标签页串行；没有跨标签互斥或全局回包代次 |
 
 ## 状态量的不同语义
 
-- `protectedListIds` 是单次 `runSync` 的内存集合，由失败清单和已识别的截断清单组成，只参与“本地有、本次未抓到”的分支；它不是持久状态，也不表示任何已有 `listIds` 都会被无条件保留（[#41](https://github.com/9E307/JavdbEmbySkin/issues/41)）。
-- `listSyncedAt` 表示作品入库或清单归属写入的时间；全量重抓但归属不变时不刷新，不能当作“上次完整同步时间”。
+- `protectedListIds` 是单次 `runSync` 的内存集合，由抓取失败清单与触及页数上限的 `pageLimitLists` 清单共同组成，合入阶段既保护这些清单归属也不删除相关记录。
+- `listSyncedAt` 表示作品入库或清单归属写入的时间；全量重抓但归属顺序不变且内容集合未变时不刷新（有序比较替换为集合相等判定），不能当作“上次完整同步时间”。
 - `reviewSyncedAt` 表示标记相关路径最近写入的时间，部分路径即使状态未变也会刷新；它用于特定并发与评分清除判断，不是全账号快照代次。
 - `updatedAt` 只在 `dbPutMovie` / `dbPutMovies` 发现字段缺失时补写，保留首次入库值，不是最后修改时间，也不能替代各用户资产自己的时间戳。
 
-规则与验证入口见 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `SYNC-WRITE-AFTER-FETCH`、`LIST-FINALURL-CHECK`、`LIST-SYNC-PROTECTED`、`SYNC-DELETE-SKIP-NEWER`、`REVIEW-SYNC-TRUNCATED`、`NOTE-READ-FAIL-KEEP`、`PASSIVE-LOGIN-GATE`；定位见 [code-map](../agents/code-map.md)，验证见 [browser-checks](../agents/browser-checks.md)。相关决策为 [ADR-0020](../adr/0020-tri-state-login-detection.md)、[ADR-0041](../adr/0041-orphan-purge-exemptions.md) 与 [ADR-0046](../adr/0046-sync-completeness-scope.md)。
+规则与验证入口见 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `SYNC-WRITE-AFTER-FETCH`、`LIST-FINALURL-CHECK`、`LIST-SYNC-PROTECTED`、`SYNC-DELETE-SKIP-NEWER`、`REVIEW-SYNC-TRUNCATED`、`NOTE-READ-FAIL-KEEP`、`PASSIVE-LOGIN-GATE`、`FOLLOW-IDB-META-SERIAL`；定位见 [code-map](../agents/code-map.md)，验证见 [browser-checks](../agents/browser-checks.md)。相关决策为 [ADR-0020](../adr/0020-tri-state-login-detection.md)、[ADR-0041](../adr/0041-orphan-purge-exemptions.md) 与 [ADR-0046](../adr/0046-sync-completeness-scope.md)。
 
-问题指针：[#41](https://github.com/9E307/JavdbEmbySkin/issues/41)、[#42](https://github.com/9E307/JavdbEmbySkin/issues/42)、[#43](https://github.com/9E307/JavdbEmbySkin/issues/43)、[#44](https://github.com/9E307/JavdbEmbySkin/issues/44)、[#60](https://github.com/9E307/JavdbEmbySkin/issues/60)、[#178](https://github.com/9E307/JavdbEmbySkin/issues/178)。
+问题指针：[#44](https://github.com/9E307/JavdbEmbySkin/issues/44)、[#184](https://github.com/9E307/JavdbEmbySkin/issues/184)。

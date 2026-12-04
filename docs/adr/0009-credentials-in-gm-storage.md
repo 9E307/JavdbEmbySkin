@@ -8,5 +8,5 @@ Git 访问令牌、WebDAV 密码和 JAVDB 移动端令牌（`APP_AUTH_KEY`）只
 
 ## 后果
 
-- 没有 GM 存储接口的环境（`hasGmSecretStore` 为假）退回 `localStorage`，隔离在那里不生效。
+- 只有在运行环境完全不提供 GM 存储接口（`hasGmSecretStore()` 为假）时才退回 `localStorage`。当 `hasGmSecretStore()` 为真但 `GM_setValue` 抛异常时，`secretSet` 绝不静默降级至 `localStorage`，而是返回 `false`、仅打印键名日志并弹出失败提示；`showLoginModal` 等调用方据此保留登录弹窗并给出行内错误提示，防止明文凭据意外落入同源存储或让用户误以为保存成功。
 - 云端备份地址和用户名仍放在 `localStorage`。它们不是机密，但地址决定凭据发往哪里，所以导入备份改变地址时要用户确认。

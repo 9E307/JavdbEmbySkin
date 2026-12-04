@@ -99,10 +99,10 @@
 
 - 职责：收藏库 IndexedDB 的连接、结构升级、批量读写与清库，榜单缓存库，以及各模块的内存镜像和会话缓存上限。
 - 入口：`FAV —— 收藏夹数据模块`、`FAVUI —— 收藏夹界面模块`、`TOP250 与热播榜单管理器 (Top250ViewManager)`
-- 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`getAll`、`collectedSet`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`、`__efavResetDb`
-- 存储：IndexedDB `javdb_emby_fav`（仓库 `lists`、`movies`、`meta`、`actorGenders`、`gallery`、`notes`；`meta` 里有 `lastFullSync`、`lastImgHost`、`jhs_prev_` 前缀的剧照缓存和 Gfriends 头像索引）；IndexedDB `javdb_top250_cache`（仓库 `cache_items`，键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；`localStorage` 的 `javdbEmbyConcurrency`
-- 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`；写用户数据后派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册的监听防抖调用 `reload`。
-- 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)。
+- 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`FAV_STORES_META`、`getStoreSummaryText`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`dbDeleteMeta`、`getAll`、`collectedSet`、`getGalleryState`、`ensureGalleryReady`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`
+- 存储：IndexedDB `javdb_emby_fav`（仓库 `lists`、`movies`、`meta`、`actorGenders`、`gallery`、`notes`；`meta` 里有 `lastFullSync`、`lastImgHost`、`fav_actresses`、`jhs_prev_` 前缀的剧照缓存和 Gfriends 头像索引）；IndexedDB `javdb_top250_cache`（仓库 `cache_items`，键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；`localStorage` 的 `javdbEmbyConcurrency`
+- 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`FAV_STORES_META`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`（设置面板 `#panel-data`、`#btn-data-clear` 与 `doImport` 通过 `getStoreSummaryText` 共用仓库清单）；写用户数据后派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册的监听防抖调用 `reload`。
+- 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)、[ADR-0038](../adr/0038-expose-fav-to-page-console.md)。
 
 #### 网络调度层
 
@@ -119,9 +119,9 @@
 
 - 职责：区分个人评分 `userScore` 与 JAVDB 评分 `rating`，规定各写入路径的取值、清除与合并规则，以及卡片评分浮层向 JAVDB 提交评分。
 - 入口：`FAV —— 收藏夹数据模块`（`detectPageUserScore`、`applyDetail`、`handleReviewWrite`、`importJSON`）、`详情页预览视频悬停播放控制器 (Detail Video Preview)`（卡片评分浮层 `showCoverRatingModal`、`updateCoverReviewStatus`、`attachCoverStatusAndPreview` 位于这一节之后、下一个分节注释之前）、`多语言 DOM 解析统一助手（兼容 繁中 / 简中 / English / 日本語，见 docs/adr 0018）`（`parseJavdbRatingText`）
-- 关键标识符：`userScore`、`rating`、`detectPageUserScore`、`parseReviewScore`、`handleReviewWrite`、`showCoverRatingModal`、`updateCoverReviewStatus`、`applyDetail`、`syncReviewStatus`、`parseJavdbRatingText`、`getMovieScore`、`scoreMemCache`
+- 关键标识符：`userScore`、`validUserScore`、`rating`、`detectPageUserScore`、`parseReviewScore`、`handleReviewWrite`、`showCoverRatingModal`、`updateCoverReviewStatus`、`applyDetail`、`syncReviewStatus`、`parseJavdbRatingText`、`getMovieScore`、`scoreMemCache`
 - 存储：`movies` 仓库的 `userScore`、`rating`、`reviewId` 字段；`javdb_top250_cache` 的 `movie_score_` 键
-- 联动：`syncReviewStatus` 的五个星级分桶（清单、想看/看过标记与收藏女优同步）；`importJSON` 的评分合并（云端备份与合并导入）；`dbPurgeOrphanMovies` 的豁免条件（登录态与孤儿清洗）；TOP250 回写 `movies` 时继承 `userScore`（排行榜与 TOP250）。
+- 联动：`syncReviewStatus` 的五个星级分桶（清单、想看/看过标记与收藏女优同步）；`importJSON` / `mergeMovieRecords` 的评分合并（云端备份与合并导入）；`dbPurgeOrphanMovies` 的豁免条件（登录态与孤儿清洗）；TOP250 回写 `movies` 时继承 `userScore`（排行榜与 TOP250）。
 - 设计：`docs/design/sync.md`（个人评分分桶及其完整性）。
 
 
@@ -148,9 +148,9 @@
 
 - 职责：导出完整备份快照，本地 JSON 文件导入（合并或覆盖），以及 WebDAV / Git 云端备份的上传与「恢复导入」时的数据合并规则。
 - 入口：`FAV —— 收藏夹数据模块`（其中的 `影片：一次性建索引 → 内存合并 → 批量写回`）、`Git 云端备份与恢复客户端 (支持 GitHub / Gitee 等标准 REST API)`、`WebDAV 云端备份与恢复客户端`
-- 关键标识符：`importJSON`、`fieldRichness`、`getBackupDataObject`、`exportJson`、`exportJSON`、`doImport`、`openCloudBackupListModal`、`collectActorGenderPairs`、`WebDavClient`、`GitBackupClient`、`restoreAllConfig`
+- 关键标识符：`importJSON`、`mergeMovieRecords`、`validUserScore`、`normalizeMovieImgPaths`、`normalizeGalleryImgPaths`、`fieldRichness`、`FAV_STORES_META`、`getStoreSummaryText`、`getBackupDataObject`、`exportJson`、`exportJSON`、`doImport`、`openCloudBackupListModal`、`collectActorGenderPairs`、`WebDavClient`、`GitBackupClient`、`restoreAllConfig`
 - 存储：读写 `javdb_emby_fav` 的全部六个仓库；备份文件顶层字段 `app`、`lists`、`movies`（旧名 `videos`）、`gallery`、`actorGenders`、`notes`、`meta`、`__config`
-- 联动：`__config` 的收集与恢复（`collectAllConfig`、`restoreAllConfig`，凭据与备份安全）；新增仓库时同改 `getBackupDataObject`、`importJSON` 的覆盖清空列表和合并逻辑；新增用户资产字段时加入受保护字段回填。
+- 联动：`__config` 的收集与恢复（`collectAllConfig`、`restoreAllConfig`，凭据与备份安全）；新增仓库时同改 `FAV_STORES_META`、`getBackupDataObject`、`importJSON` 的覆盖清空列表和合并逻辑；新增用户资产字段时加入受保护字段回填。
 - 决策：[ADR-0025](../adr/0025-merge-richness-base-protected-fields.md)。
 - 设计：`docs/design/merge-import.md`。
 - 外部服务：`api.github.com`、`gitee.com`。Git API 域名由用户配置，恢复时的下载域名由接口返回的 `download_url` 决定，GitHub 通常是 `raw.githubusercontent.com`；WebDAV 域名由用户配置。
@@ -159,9 +159,9 @@
 
 - 职责：把三项凭据隔离在 GM 存储，备份导出导入时过滤凭据和云端备份地址，管理设置面板凭据输入框的清空与回填，并提供 HTML 转义和链接白名单。
 - 入口：`敏感凭据油猴沙箱隔离层 (Secret Credential Sandbox - secretGet / secretSet)`、`全局基础工具函数（HTML转义与安全实体属性解析）`、`搜索与凭据自动填充防御`、`FAV —— 收藏夹数据模块`（`collectAllConfig`、`restoreAllConfig` 在其中的「导入导出」段）、`风格两级设置系统`（设置面板的凭据框与备份开关）。
-- 关键标识符：`secretGet`、`secretSet`、`secretRemove`、`SECRET_CREDENTIAL_KEYS`、`collectAllConfig`、`restoreAllConfig`、`getBackupDataObject`、`markCredPurged`、`credInputValue`、`fillCredInput`、`purgeCredentialsFromDOM`、`escapeHtml`、`safeHref`、`handleBackupAuthChange`。
-- 存储：GM 存储 `SECRET_GM_PREFIX` 加 `javdb_git_token`、`javdb_webdav_pass`、`APP_AUTH_KEY`；`localStorage` 的 `javdb_webdav_url`、`javdb_webdav_user`、`javdb_git_api_url`、`javdb_git_repo`、`javdb_git_branch`、`javdb_backup_include_auth`、`jb_jdsignature`；`SET_KEYS` 全部键随备份导出。
-- 联动：新增 `SET_KEYS` 键会自动进入导出和导入白名单；`Top250ViewManager` 的 `loginAccount` / `showLoginModal`（移动端令牌写入）；抽屉登出的 `secretRemove`；`StatisticsCenter` 的 `tokenPreview`；`importJSON` 的用户数据合并（云端备份与合并导入子系统）；`WebDavClient`、`GitBackupClient` 带 `Authorization` 头。
+- 关键标识符：`secretGet`、`secretSet`、`secretRemove`、`SECRET_CREDENTIAL_KEYS`、`BACKUP_EXTRA_SETTING_KEYS`、`getBackupSettingKeys`、`collectAllConfig`、`restoreAllConfig`、`getBackupDataObject`、`markCredPurged`、`credInputValue`、`fillCredInput`、`purgeCredentialsFromDOM`、`escapeHtml`、`safeHref`、`handleBackupAuthChange`。
+- 存储：GM 存储 `SECRET_GM_PREFIX` 加 `javdb_git_token`、`javdb_webdav_pass`、`APP_AUTH_KEY`；`localStorage` 的 `javdb_webdav_url`、`javdb_webdav_user`、`javdb_git_api_url`、`javdb_git_repo`、`javdb_git_branch`、`javdb_backup_include_auth`、`jb_jdsignature`；显式设置白名单 `getBackupSettingKeys()`（`SET_KEYS` 加上 `BACKUP_EXTRA_SETTING_KEYS`）随备份导出与导入。
+- 联动：新增设置项须纳入 `SET_KEYS` 或 `BACKUP_EXTRA_SETTING_KEYS` 才会进入 `getBackupSettingKeys()`；`Top250ViewManager` 的 `loginAccount` / `showLoginModal`（移动端令牌写入）；抽屉登出的 `secretRemove`；`StatisticsCenter` 的 `tokenPreview`；`importJSON` 的用户数据合并（云端备份与合并导入子系统）；`WebDavClient`、`GitBackupClient` 带 `Authorization` 头。
 - 决策：[ADR-0009](../adr/0009-credentials-in-gm-storage.md)、[ADR-0040](../adr/0040-credential-inputs-text-with-css-mask.md)。
 
 ### 三、JAVDB 账号、同步与榜单
@@ -170,9 +170,9 @@
 
 - 职责：抓取用户的清单、想看/看过列表和评分分桶页、收藏女优页，只在抓取完整时收敛本地数据；处理用户点击触发的标记和演员收藏写入；为评论与相关清单提供无限加载。
 - 入口：`FAV —— 收藏夹数据模块`（`runSync`、`syncReviewStatus` 等）、`FavoriteActressManager`、`ReviewListInfiniteManager`、`详情页预览视频悬停播放控制器 (Detail Video Preview)`（其中的「快捷标记与预览大图挂载与事件」段，`updateCoverReviewStatus` 在此）、`FAVUI —— 收藏夹界面模块`（`openCollectModal`、`openSyncListSelect`）。
-- 关键标识符：`runSync`、`syncReviewStatus`、`fetchReviewVideos`、`findReviewNextPage`、`throttledFetch`、`isSameListFinalUrl`、`protectedListIds`、`fetchAllListIndex`、`syncListMeta`、`updateCoverReviewStatus`、`FavoriteActressManager`、`remoteToggleFavorite`、`ReviewListInfiniteManager`。
-- 存储：IndexedDB `movies`（`listIds`、`reviewStatus`、`userScore`、`listSyncedAt`、`reviewSyncedAt`）、`lists`、`meta` 的 `lastFullSync`、`notes`（`workNoteCodeSet` 读取）；`localStorage` 的 `javdb_fav_actresses`、`LAST_SYNC_KEY`、`LAST_ATTEMPT_KEY`、`LAST_ONLINE_COUNT_KEY`、`efavSyncSelList`、`javdbEmbyConcurrency`。
-- 联动：被动采集与用户数据保护（`workNoteCodeSet`、`legacyWorkNote`）；登录态与孤儿清洗；本地存储（`dbBulkWrite`、`dbReplaceLists`）；演员资料（`ActressService.getAliases`）；SPA 路由（`checkRouteChange` 触发 `syncListMeta`、`harvestFromDoc`、`autoHarvestActorPage`）；`FAV.installListIntercept` 写入的 `listSyncedAt`。
+- 关键标识符：`runSync`、`syncReviewStatus`、`fetchReviewVideos`、`findReviewNextPage`、`throttledFetch`、`isSameListFinalUrl`、`protectedListIds`、`fetchAllListIndex`、`syncListMeta`、`updateCoverReviewStatus`、`FavoriteActressManager`（`ensureLoaded`、`reloadFromDb`、`resetMemory`、`markBadges`）、`remoteToggleFavorite`、`ReviewListInfiniteManager`。
+- 存储：IndexedDB `movies`（`listIds`、`reviewStatus`、`userScore`、`listSyncedAt`、`reviewSyncedAt`）、`lists`、`meta`（`lastFullSync`、`fav_actresses`）、`notes`（`workNoteCodeSet` 读取）；`localStorage` 的 `LAST_SYNC_KEY`、`LAST_ATTEMPT_KEY`、`LAST_ONLINE_COUNT_KEY`、`efavSyncSelList`、`javdbEmbyConcurrency`（旧版 `javdb_fav_actresses` 启动时迁入 `meta.fav_actresses`）。
+- 联动：被动采集与用户数据保护（`workNoteCodeSet`、`legacyWorkNote`）；登录态与孤儿清洗；本地存储（`dbBulkWrite`、`dbReplaceLists`、`clearAll` 调 `FavoriteActressManager.resetMemory`，`importJSON` 并集写回后调 `reloadFromDb`）；演员资料（`ActressService.getAliases`）；SPA 路由（`checkRouteChange` 触发 `syncListMeta`、`harvestFromDoc`、`autoHarvestActorPage`）；`FAV.installListIntercept` 写入的 `listSyncedAt`。
 - 决策：[ADR-0046](../adr/0046-sync-completeness-scope.md)。
 - 设计：`docs/design/sync.md`。
 - 外部服务：评论与相关清单无限加载使用 `ReviewListInfiniteManager` 访问 `jdforrepam.com` 的移动端接口。
@@ -181,7 +181,7 @@
 
 - 职责：接管 TOP250 与热播榜入口，按网页会话优先、移动端令牌兜底加载榜单，后台用移动端接口补全详情并只回写已收藏作品。
 - 入口：`TOP250 与热播榜单管理器 (Top250ViewManager)`、`路由变化监听（javdb 局部刷新）`（`normalizeRankingHash` 与排行榜点击拦截）、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅非会员且开启绕过限制时生效）`、`首页 / 手氣不錯 / 收藏夹 切换（顶层函数，供 buildChrome 与 FAVUI.filterByDetail 跨闭包调用）`（`switchTab` 写 hash、离开时 `abortSync`）。
-- 关键标识符：`Top250ViewManager`、`loadData`、`top250LoadSeq`、`top250ReloadPending`、`fetchFullTop`、`fetchTop`、`fetchOfficialTop`、`fetchTopViaMobileApi`、`fetchPlayback`、`syncTop250Details`、`abortSync`、`hookNativePage`、`isReferrerRankingPath`、`normalizeRankingHash`、`renderNativeRankingUI`。
+- 关键标识符：`Top250ViewManager`、`loadData`、`top250LoadSeq`、`top250ReloadPending`、`fetchFullTop`、`fetchTop`、`fetchOfficialTop`、`fetchTopViaMobileApi`、`fetchPlayback`、`fetchOfficialPlayback`、`fetchPlaybackViaMobileApi`、`classifyMobileJwtError`、`parseOfficialRankingDoc`、`switchMode`、`syncTop250Details`、`updateImgServer`、`loginAccount`、`showLoginModal`、`abortSync`、`hookNativePage`、`isReferrerRankingPath`、`normalizeRankingHash`、`renderNativeRankingUI`。
 - 存储：IndexedDB 库 `javdb_top250_cache` 的仓库 `cache_items`（键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；GM 存储 `APP_AUTH_KEY`；`localStorage` 的 `javdbEmbyConcurrency`、`jb_jdsignature`；收藏库 `movies`（只回写已收藏作品）。
 - 联动：VIP 302 规避（`/plans` 守卫、`reviewListInfinite` 插件、`isJavdbVipUser`）；`ReviewListInfiniteManager.getSignature`；`FAVUI.buildCard` 与 `FAVUI.openFilterModal('top250')`；`buildHomeTabs` 按 hash 恢复视图；凭据与备份安全（令牌存取）。
 - 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)、[ADR-0011](../adr/0011-top250-web-session-first.md)。
@@ -191,9 +191,9 @@
 
 - 职责：非会员被服务端 302 到 `/plans` 会员页时，按查询串和来源把页面改道到 LTX 标签页或脚本接管的榜单宿主页；详情页多源外部播放按钮、播放站与信息站配置、片源在线检测。
 - 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅非会员且开启绕过限制时生效）`、`外部播放站点服务 (预设站点 + 用户自定义网址)`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)`、`播放站点 LOGO 色彩实时提取与自适应渲染引擎 (动态 Canvas 采样 + GM 跨域穿透 + 本地持久化缓存)`、`路由变化监听（javdb 局部刷新）`
-- 关键标识符：`isJavdbVipUser`、`isLtxRouteText`、`isReferrerRankingPath`、`getReferrerPathname`、`checkRouteChange`、`DEFAULT_PLAY_SITES`、`getPlaySiteConfigs`、`buildSitePlayUrl`、`buildDetailPlayDropdownHtml`、`bindPlayDropdownEvents`、`checkSiteAvailability`、`extractNativePlayInfo`、`rebuildDetailPlayButton`
+- 关键标识符：`isJavdbVipUser`、`isLtxRouteText`、`isReferrerRankingPath`、`getReferrerPathname`、`checkRouteChange`、`sanitizeSiteConfigs`、`DEFAULT_PLAY_SITES`、`getPlaySiteConfigs`、`buildSitePlayUrl`、`buildInfoSitesHtml`、`buildDetailPlayDropdownHtml`、`bindPlayDropdownEvents`、`checkSiteAvailability`、`extractNativePlayInfo`、`rebuildDetailPlayButton`
 - 存储：`localStorage` 键 `javdb_play_sites`、`javdb_info_sites`、`javdb_preferred_play_site`、`javdb_is_vip`（脚本只读）；插件开关 `javdb_plugin_reviewListInfinite`、`javdb_plugin_otherSite`、`javdb_plugin_infoSites`；会话内存 `siteAvailabilityCache`。
-- 联动：`handleTop` / `handlePlayback` 的识别在 `Top250ViewManager.hookNativePage`、`checkRouteChange`、`applySkin`（TOP250 子系统）；LTX 按钮的点击拦截在 `LtxViewManager.initClickGuards`；备份的 `collectAllConfig` / `restoreAllConfig`（`playSites`、`infoSites` 和设置白名单）；设置中心「外部网站」页的 `renderFullSiteList`；站点 Logo 加载失败的降级在 `handleImgFallback`；`setPluginEnabled` 的 `otherSite` 分支调用 `rebuildDetailPlayButton`。
+- 联动：`handleTop` / `handlePlayback` 的识别在 `Top250ViewManager.hookNativePage`、`checkRouteChange`、`applySkin`（TOP250 子系统）；LTX 按钮的点击拦截在 `LtxViewManager.initClickGuards`；备份的 `collectAllConfig` / `restoreAllConfig`（`playSites`、`infoSites` 和设置白名单，经 `sanitizeSiteConfigs` 做结构校验）；设置中心「外部网站」页的 `renderFullSiteList`、`renderFullInfoSiteList`；站点 Logo 加载失败的降级在 `handleImgFallback`；`setPluginEnabled` 的 `otherSite` 分支调用 `rebuildDetailPlayButton`。
 - 决策：[ADR-0012](../adr/0012-plans-wall-early-redirect.md)、[ADR-0039](../adr/0039-editable-site-templates.md)。
 - 外部服务：`DEFAULT_PLAY_SITES` 的当前模板域名为 `123av.com`、`njavtv.com`、`www.njav.com`、`njavtv.blog`、`missav.live`、`jable.tv`、`netflav.com`、`supjav.com`、`www.bestjavporn.com`、`javmenu.com`、`www.av01.media`、`theav.xyz`、`jav.guru`、`www.javmost.ws`、`javtrailers.com`、`javfilms.com`、`avpreview.com`、`javsubtitled.com`、`7mmtv.sx`、`avmates.com`、`hohoj.tv`、`cn.xsz-av.com`、`javday.app`、`www.javrate.com`、`javhd.today`。`DEFAULT_INFO_SITES` 使用 `www.javbus.com`、`www.javlibrary.com`、`www.dmm.co.jp`、`javtxt.com`、`ltxlib.dpdns.org`。站点 Logo 降级到 `icons.duckduckgo.com`；用户自定义模板可以使用其他域名。
 
@@ -211,7 +211,7 @@
 - 职责：从 `/tags?c7=390` 维护本地 LTX 作品索引，据此给卡片加「✦ LTX」角标、提供页内与收藏夹 LTX 筛选和首页 LTX 滑轨，并在详情页标注 LTX 磁力行。
 - 入口：`LTX 影片专区索引管理器 (LtxIndexManager)`、`LTX 专区全景视图管理器 (LtxViewManager - 多合一综合全景架构)`、`LTX 影片全景交互与紫晶霓虹徽章`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)`
 - 关键标识符：`LtxIndexManager`、`LtxIndexManager.sync`、`LtxIndexManager.ensureFresh`、`fetchTagPage`、`parseItemsFromDoc`、`harvestCurrentDoc`、`LtxViewManager`、`applyToItem`、`toggleFilter`、`initClickGuards`、`renderHomeRail`、`enhanceDetailPage`
-- 存储：`INDEX_KEY`（`GM_setValue` 与 `localStorage` 各存一份，不在 `SET_KEYS`，不进备份）；`localStorage` 键 `jhs_ltx_rail_collapsed`；插件键 `javdb_plugin_ltxFeature`、`javdb_plugin_ltxRail`、`javdb_plugin_reviewListInfinite`；收藏夹的 `state.ltxOnly` 随 FAVUI 的 `STATE_KEY` 存在 `sessionStorage`。
+- 存储：`INDEX_KEY`（`GM_setValue` 与 `localStorage` 各存一份，不在 `SET_KEYS`，不进备份）；`localStorage` 键 `jhs_ltx_rail_collapsed`、`jhs_ltx_last_fail_at`、`jhs_ltx_rate_limit_at`；插件键 `javdb_plugin_ltxFeature`、`javdb_plugin_ltxRail`、`javdb_plugin_reviewListInfinite`；收藏夹的 `state.ltxOnly` 随 FAVUI 的 `STATE_KEY` 存在 `sessionStorage`。
 - 联动：`enhanceCardItem` 与收藏夹卡片渲染调用 `applyToItem`；`restructureGrid` 末尾调用 `renderHomeRail`、`updateNativeFilterButton`；`WaterfallEngine` 的 `visibleItems` 排除非命中卡片；`SKIN_CHROME_SEL` 与 `removeEmbyDOM` 里的 `jhs-ltx-rail`；`setPluginEnabled` 的 `ltxFeature` / `ltxRail` 分支；`applySkin` 与 `checkRouteChange` 调用 `ensureFresh`；`DEFAULT_INFO_SITES` / `getInfoSiteConfigs` 的 ltxlib 模板；`/plans` 守卫与 `isLtxRouteText`；收藏夹工具栏 `#efav-ltx-btn` 与筛选管线。
 - 决策：[ADR-0034](../adr/0034-ltx-local-index-from-tag-list.md)。
 
@@ -368,9 +368,9 @@
 
 - 职责：收藏库的图片字段只存相对路径，渲染时拼上页面探测到的图床域名；把网页封面替换为官方 App 加密图床的无水印原图；用一个全局捕获监听统一处理图片加载失败的降级。
 - 入口：`FAV —— 收藏夹数据模块`（模块内行注释 `图片图床域名抽象（防 JAVDB 换图床导致封面失效）`）、`JAVDB 官方客户端加密图床无水印封面服务 (JavdbAppCoverService)`、`全局图片容错捕获委托 (setupImgFallbackDelegation)`。
-- 关键标识符：`FAV.stripHost`、`FAV.resolveImg`、`FAV.ensureImgHost`、`FAV.detectImgHost`、`imgHostDetected`、`JavdbAppCoverService`、`toAppCoverUrl`、`isCompleteImage`、`applyBlobToImg`、`handleImgFallback`、`IMG_FB_MAX_TRIES`、`updateImgServer`。
-- 存储：IndexedDB `javdb_emby_fav` 的 `movies`（`coverThumb`、`coverLarge`、`actors[].avatar`）、`gallery`（`coverUrl`、`previewUrl`）、`meta` 的 `lastImgHost`；插件开关 `javdbAppCover`（`isPluginEnabled` / `setPluginEnabled`）。
-- 联动：写入收藏库图片字段的代码（`parseListPage`、`FAV.parseDetail`、`syncTop250Details`、`importJSON`、`updateCoverReviewStatus`）都要经 `FAV.stripHost`；从页面 DOM 读封面地址的代码（`detectImgHost`、`FAV.parseDetail`、`parseItemsFromDoc`、`curCoverRel`、`dfPopupShow`、`buildDetailRoot`）要先读 `data-javdb-app-cover-orig`；详情页 `#emby-detail-bg` 与 `#emby-compact-bar` 海报由 `syncDetailHeroMirrors` 同步；动态聚焦大图由 `upgradePopupImg` 单独升级；`HdTrailerService` 打开和关闭时分别调用 `pause()`、`resume()`；`removeEmbyDOM` 调用 `stop()`；模板里的降级标记 `data-large`、`data-official-avatar`、`data-gfriends-actress`、`data-img-fb-hide` 与紧随其后的后继徽章；重设头像地址的 `refreshAllAvatarsUI`。
+- 关键标识符：`FAV.stripHost`、`FAV.resolveImg`、`FAV.normalizeMovieImgPaths`、`FAV.normalizeGalleryImgPaths`、`FAV.ensureImgHost`、`FAV.detectImgHost`、`FAV.dbDeleteMeta`、`imgHostDetected`、`JavdbAppCoverService`、`toAppCoverUrl`、`isCompleteImage`、`applyBlobToImg`、`handleImgFallback`、`normalizeFallbackImgUrl`、`IMG_FB_MAX_TRIES`、`updateImgServer`。
+- 存储：IndexedDB `javdb_emby_fav` 的 `movies`（`coverThumb`、`coverLarge`、`actors[].avatar`、`customMeta.actors.added[].avatar`）、`gallery`（`coverUrl`、`previewUrl`）、`meta` 的 `lastImgHost`；插件开关 `javdbAppCover`（`isPluginEnabled` / `setPluginEnabled`）。
+- 联动：写入收藏库图片字段的代码（`parseListPage`、`FAV.parseDetail`、`syncTop250Details`、`importJSON`、`updateCoverReviewStatus`、`searchJavdbActors`、`openActorSearchPopover`）都要经 `FAV.stripHost`；从页面 DOM 读封面地址的代码（`detectImgHost`、`FAV.parseDetail`、`parseItemsFromDoc`、`curCoverRel`、`dfPopupShow`、`buildDetailRoot`）要先读 `data-javdb-app-cover-orig`；详情页 `#emby-detail-bg` 与 `#emby-compact-bar` 海报由 `syncDetailHeroMirrors` 同步；动态聚焦大图由 `upgradePopupImg` 单独升级；`HdTrailerService` 打开和关闭时分别调用 `pause()`、`resume()`；`removeEmbyDOM` 调用 `stop()`；模板里的降级标记 `data-large`、`data-official-avatar`、`data-gfriends-actress`、`data-img-fb-hide` 与紧随其后的后继徽章；重设头像地址的 `refreshAllAvatarsUI`。
 - 决策：[ADR-0023](../adr/0023-relative-image-paths.md)。
 - 外部服务：`tp.spfcas.com`、`c0.jdbstatic.com`。
 
@@ -380,7 +380,7 @@
 - 入口：`预览图嗅探与抓取站点服务 (javfree, javstore, blogjav, projectjav, local, 自定义)`、`状态快捷标记与预览图系统 (Quick Status & Preview Modal)`；另有两处单行注释：设置列表 `渲染预览图抓取站点配置列表（支持拖拽排序与自定义添加/删除）`、弹窗样式 `预览大图画廊模态框 (支持缩放平移与工具栏)`。
 - 关键标识符：`PreviewSys`、`PreviewSys.fetch`、`PreviewSys.fetchFromSite`、`_fetchBySiteConfig`、`getPreviewSiteConfigs`、`DEFAULT_PREVIEW_SITES`、`ModalView`、`attachCoverStatusAndPreview`、`syncQuickStatusPreviewUI`、`.emby-preview-sniff-btn`、`renderFullPreviewSiteList`、`#jdbe-preview-modal`
 - 存储：`localStorage` 的 `javdb_preview_sites`（站点顺序、启停、自定义源）；IndexedDB `meta` 仓库里 `jhs_prev_` 前缀的剧照缓存（`jhs_prev_` 加番号，或加 `番号:siteId`）；插件开关 `quickStatusPreview`（存为 `javdb_plugin_quickStatusPreview`）。
-- 联动：搜索页、文章页等抓取请求经 `gmHttp` 与网络调度层，弹窗图片由 `<img>` 直接加载；详情页按钮在 `buildDetailRoot` 里创建，取番号用 `currentPageCode`；卡片按钮挂在快捷标记容器 `.cover-status-buttons` 里，由 `PLUGIN_REGISTRY` 的 `quickStatusPreview` 和 `setPluginEnabled` 控制；关闭清理在 `syncQuickStatusPreviewUI` 与 `removeEmbyDOM`；配置随 `collectAllConfig` / `restoreAllConfig` 的 `previewSites` 备份和恢复，剧照缓存随 `getBackupDataObject` 导出的 `meta` 进入备份；设置中心「外部网站」页的 `#full-toggle-preview-sites` 与「插件管理」是同一个开关；样式在 `buildEmbyCSS`（`.jdbe-modal-v2`、`.pm-site-btn`、`.csb-preview-icon-container`）。
+- 联动：搜索页、文章页等抓取请求经 `gmHttp` 与网络调度层，弹窗图片由 `<img>` 直接加载；详情页按钮在 `buildDetailRoot` 里创建，取番号用 `currentPageCode`；卡片按钮挂在快捷标记容器 `.cover-status-buttons` 里，由 `PLUGIN_REGISTRY` 的 `quickStatusPreview` 和 `setPluginEnabled` 控制；关闭清理在 `syncQuickStatusPreviewUI` 与 `removeEmbyDOM`；配置随 `collectAllConfig` / `restoreAllConfig` 的 `previewSites` 备份和恢复（恢复时经 `sanitizeSiteConfigs` 做结构校验），剧照缓存随 `getBackupDataObject` 导出的 `meta` 进入备份；设置中心「外部网站」页的 `#full-toggle-preview-sites` 与「插件管理」是同一个开关；样式在 `buildEmbyCSS`（`.jdbe-modal-v2`、`.pm-site-btn`、`.csb-preview-icon-container`）。
 - 决策：[ADR-0022](../adr/0022-preview-sniff-on-click-only.md)。
 - 外部服务：`javfree.me`、`javstore.net`、`blogjav.net`、`projectjav.com`；自定义源还可使用用户配置的域名。
 
@@ -399,7 +399,7 @@
 
 - 职责：在皮肤详情布局的预览栏提供高清预告片按钮，聚合 JAVDB 原生预告、无码厂商直链和 DMM 线路，在弹窗里选线播放与下载，直连线路都不可用时嵌入 javspyl 页面。
 - 入口：`融合版多源高清预告片解析引擎 + 跨域 HLS 播放器 (HdTrailerService)`
-- 关键标识符：`HdTrailerService`、`HdTrailerService.open`、`doResolve`、`inferDmmHitsFromCode`、`extractDmmTrailerLinks`、`searchDmmContentIds`、`dmmContentIdMatches`、`buildStudioDirectSources`、`getOfficialJavdbTrailerUrl`、`probeUrl`、`loadHlsClass`、`createGmHlsLoaderClass`、`downloadRouteMedia`、`javspylPageUrl`
+- 关键标识符：`HdTrailerService`、`HdTrailerService.open`、`doResolve`、`inferDmmHitsFromCode`、`extractDmmTrailerLinks`、`searchDmmContentIds`、`dmmContentIdMatches`、`buildStudioDirectSources`、`getOfficialJavdbTrailerUrl`、`isDmmMediaUrl`、`probeUrl`、`loadHlsClass`、`createGmHlsLoaderClass`、`downloadRouteMedia`、`javspylPageUrl`
 - 存储：GM 存储键 `jhs_hd_tr_quality`、`jhs_hd_tr_autoplay`、`jhs_hd_tr_wide`、`jhs_hd_tr_vol`；`sessionStorage` 键 `jhs_hd_tr_pos_` 加归一化番号；插件键 `javdb_plugin_hdTrailer`；内存缓存 `resolveCache`（10 分钟）。
 - 联动：`buildDetailRoot` 渲染 `.emby-preview-trailer-btn` 并绑定悬停预取与点击；`setPluginEnabled` 的 `hdTrailer` 分支；`checkRouteChange` 与 `removeEmbyDOM` 调用 `HdTrailerService.close`；`SKIN_CHROME_SEL`；`JavdbAppCoverService.pause` / `resume`；`DetailVideoPreview.hide`；元数据里 DMM、无码厂商与 `cdn.jsdelivr.net` 的 `@connect`；`README.md` 与「关于与说明」面板的 javspyl 来源说明。
 - 决策：[ADR-0037](../adr/0037-trailer-hls-via-gm-loader.md)、[ADR-0044](../adr/0044-hlsjs-runtime-from-jsdelivr.md)、[ADR-0045](../adr/0045-javspyl-embed-public-page.md)。
@@ -419,8 +419,8 @@
 
 - 职责：在详情页 Fancybox 灯箱右上角显示「收藏此图」按钮，把当前大图存进本地预览画廊，再点一次取消收藏。
 - 入口：`FAVUI —— 收藏夹界面模块`（其中的小节注释「预览画廊：详情页灯箱收藏按钮」）、`FAV —— 收藏夹数据模块`（其中的小节注释「预览画廊：内存收藏真相源」）
-- 关键标识符：`initGalleryCollect`、`#efav-gallery-collect`、`fancySrc`、`currentGalleryId`、`syncGalleryObserver`、`fbObserver`、`startPoll`、`stopPoll`、`ensureBtnMounted`、`paintSaved`、`curCoverRel`、`FAV.isCollected`、`collectedSet`、`FAV.dbPutGallery`、`FAV.dbDeleteGallery`
+- 关键标识符：`initGalleryCollect`、`#efav-gallery-collect`、`fancySrc`、`currentGalleryId`、`syncGalleryObserver`、`fbObserver`、`startPoll`、`stopPoll`、`ensureBtnMounted`、`paintSaved`、`curCoverRel`、`FAV.isCollected`、`collectedSet`、`FAV.getGalleryState`、`FAV.ensureGalleryReady`、`FAV.dbPutGallery`、`FAV.dbDeleteGallery`
 - 存储：IndexedDB `javdb_emby_fav` 的 `gallery` 仓库（主键 `id`）。
-- 联动：`syncFancyboxGuard` 每次回调末尾调用 `window.__embySyncGalleryCollect`（建立与拆除在 `setupFancyboxGuard` / `teardownFancyboxGuard`）；`FAV.stripHost`；无水印封面写入的 `data-javdb-app-cover-orig`；收藏面板画廊灯箱 `#efav-gallery-lb` 共用 `collectedSet`；按钮样式 `.efav-gallery-collect` 在 `buildEmbyCSS`；`removeEmbyDOM` 的清理列表。
+- 联动：`syncFancyboxGuard` 每次回调末尾调用 `window.__embySyncGalleryCollect`（建立与拆除在 `setupFancyboxGuard` / `teardownFancyboxGuard`）；`FAV.stripHost`；无水印封面写入的 `data-javdb-app-cover-orig`；收藏面板画廊灯箱 `#efav-gallery-lb` 共用 `collectedSet`、`getGalleryState` 与 `ensureGalleryReady`；按钮样式 `.efav-gallery-collect`、`.efav-gallery-lb-fav`（含 `.is-loading` / `.is-error` 状态）在 `buildEmbyCSS`；`removeEmbyDOM` 的清理列表。
 - 决策：[ADR-0036](../adr/0036-gallery-id-vid-and-stripped-src.md)。
 - 设计：`docs/design/media-sources.md`。

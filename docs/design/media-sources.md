@@ -26,7 +26,7 @@
 - 新线路渐进到达时保留当前 URL 与运行期状态；尚未开始播放且当前是猜测或 embed 时，出现存活的已验证直连可触发升级。开始播放后不因更高分线路迟到而自动换线。用户始终可显式选择 embed。
 - embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
 - `resolveCache` 当前以“整组中任意一条 `!unverified`”作为十分钟缓存门槛，并保留同组猜测线路；命中后本次不会重新解析 DMM。这与分来源记录完成状态的 `[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)` 要求存在差异，不能把原生成功解释为 DMM 成功。
-- HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。DMM 下载和 HLS loader 由调用方按域名设置 Referer，后台探测的现有差异列入已知问题。
+- HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 均经 `isDmmMediaUrl` 按域名设置 DMM 的 `Referer`；`<video>` 节点不再写入无效的 `referrerpolicy`/`referrerPolicy`，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
 
 规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
 
@@ -36,9 +36,11 @@
 
 实例“存在”不代表当前图片与按钮收藏状态已同步：翻图时实例可一直可用，而 `fbObserver` 又看不到灯箱内部切换。因此不能在实例不可用时才轮询，也不能把实例 API 当一次性初始化。每趟重读当前图，才能由 `FAV.isCollected` 重算按钮状态并阻止当前帧沿用上一帧的 `saved`。
 
+画廊内存索引 `collectedSet` 维护三态生命周期 `galleryState`（`'loading'` / `'ready'` / `'error'`，经 `FAV.getGalleryState()` 与 `FAV.ensureGalleryReady(forceRetry)` 读取和触发重试）。详情页灯箱 `initGalleryCollect` 与画廊面板灯箱在按钮点击处维护并发忙锁：状态未就绪时触发加载或重试（`.is-loading` / `.is-error`）且不写入库，就绪后才执行收藏/取消并按当前实际停驻的图片 ID 重绘按钮；`dbPutGallery` 写入前通过 `dbGetGallery(id)` 检查避免覆盖既有同键记录。
+
 这组细化行为属于设计说明，不再另立独立 ADR：实例挂载方式和激活选择器会随 Fancybox 实现变化，替换 `fancySrc` 或 `poll` 的适配实现不改变预览画廊的 `vid|相对路径` 身份，也不需要收藏库迁移。
 
-规则与验证：[GALLERY-POLL-GATED](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-NONIMAGE-EMPTY](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-SYNC-SET](../../CODING_STANDARDS.md#预览画廊收藏)；浏览器 checks「[预览画廊收藏](../agents/browser-checks.md#预览画廊收藏)」。
+规则与验证：[GALLERY-POLL-GATED](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-NONIMAGE-EMPTY](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-SYNC-SET](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-TRISTATE](../../CODING_STANDARDS.md#预览画廊收藏)；浏览器 checks「[预览画廊收藏](../agents/browser-checks.md#预览画廊收藏)」。
 
 ## 失败矩阵：允许的界面结果
 
@@ -54,4 +56,4 @@
 ## 已知问题指针
 
 - 短视频预览：[#123](https://github.com/9E307/JavdbEmbySkin/issues/123)、[#124](https://github.com/9E307/JavdbEmbySkin/issues/124)。
-- 高清预告片：[#142](https://github.com/9E307/JavdbEmbySkin/issues/142)、[#143](https://github.com/9E307/JavdbEmbySkin/issues/143)、[#144](https://github.com/9E307/JavdbEmbySkin/issues/144)、[#145](https://github.com/9E307/JavdbEmbySkin/issues/145)、[#146](https://github.com/9E307/JavdbEmbySkin/issues/146)、[#174](https://github.com/9E307/JavdbEmbySkin/issues/174)。
+- 高清预告片：[#144](https://github.com/9E307/JavdbEmbySkin/issues/144)、[#145](https://github.com/9E307/JavdbEmbySkin/issues/145)、[#146](https://github.com/9E307/JavdbEmbySkin/issues/146)、[#174](https://github.com/9E307/JavdbEmbySkin/issues/174)。

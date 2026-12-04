@@ -51,6 +51,7 @@
 ### 安全与转义
 
 - **ESCAPE-UNTRUSTED-HTML**：来自用户、备份或网络的字符串拼进 HTML 前必须经 `escapeHtml` / `escapeAttr`，拼进 `href` 的可配置地址必须经 `safeHref`（播放站模板经 `buildSitePlayUrl`）。否则一份恶意备份就能在 javdb.com 页面执行脚本，读取面板里回填的凭据。
+- **LINK-EXTERNAL-NOOPENER**：外部站外新标签跳转（`target="_blank"`，包含 `buildInfoSitesHtml`、外部 `#emby-play-btn`、LTX 外链与 javspyl 跳转）必须同时附带 `rel="noopener noreferrer"`。否则外部页面可通过 `window.opener` 操纵原标签页或获取来源 URL。
 
 ### 图片
 
@@ -104,7 +105,7 @@
 - **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbDeleteGallery` 维护 `collectedSet`），并派发 `emby-fav-changed`。否则界面显示旧状态，或显示一个实际没有写进库的状态。
 - **MEMCACHE-CAPPED**：长会话的内存缓存经 `memCacheSetCapped` 设上限。否则无限滚动浏览几千张卡片后，内存持续增长。
 - **GROWING-DATA-IN-IDB**：随数据量增长的新数据放 IndexedDB，不放 `localStorage`。否则超出配额后写入静默失败，数据丢失，每次读写还会阻塞主线程。
-- **DESTRUCTIVE-OPS-USER-CONFIRM**：`clearAll`、覆盖导入、`__efavResetDb` 只能由用户确认后触发，不得放进自动流程。否则只存在本地的纠错、备注、画廊收藏会丢失，同步清单也拉不回来。
+- **DESTRUCTIVE-OPS-USER-CONFIRM**：`clearAll`、覆盖导入与手动执行的 `indexedDB.deleteDatabase('javdb_emby_fav')` 只能由用户确认或显式在控制台触发，不得在脚本中提供自动删库流程或向页面挂载一键删库函数。否则只存在本地的纠错、备注、画廊收藏会丢失，同步清单也拉不回来。（[ADR-0038](docs/adr/0038-expose-fav-to-page-console.md)）
 
 ### 网络调度层
 
@@ -115,7 +116,7 @@
 - **NET-NO-GLOBAL-LIMIT**：网络层不设全局并发上限，限流放在业务模块自己的队列里。否则后台任务占满名额，前台封面、预览和翻页请求排队卡住。
 - **NET-HEADER-SIG**：同一 URL 要靠某个请求头拿到不同响应时，要把这个头加入 `__gmHeaderSig`。否则并发请求按第一个调用方的请求头发出，后到的调用方拿到不属于它的响应。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
 - **NET-FRESH-BYPASS-MEMO**：必须拿到最新内容的 GET（随机结果、写后读、云端备份）要带 `Authorization` 头、命中 `__gmMemoExclude`，或在 URL 里加时间戳。否则 5 分钟内拿回的是 `__gmMemo` 里的旧响应。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
-- **NET-ANON-DIRECT-GM**：需要 `anonymous: true` 的请求直接调用 `GM_xmlhttpRequest`，不经 `gmHttp`。否则 `gmHttpRawRequest` 丢掉这个选项，请求携带目标站 Cookie。
+- **NET-ANON-DIRECT-GM**：`gmHttpRawRequest` 已支持转发 `opts.anonymous`（`GM_xmlhttpRequest` 传 `anonymous: true`，页面 `fetch` 回退传 `credentials: 'omit'`）；需要匿名访问的只读请求必须显式传 `anonymous: true`（不经重试与单飞时仍直接调用 `GM_xmlhttpRequest`）。否则请求可能携带目标站 Cookie 或会话凭据。
 - **NET-MERGE-FORWARDED-OPTS**：走合并路径的请求只能依赖 `__gmWrapped` 转发的选项，需要 `user`、`password`、`cookie`、`context` 或其他回调时改用 `__gmRawXhr`，或扩展转发列表。否则这些选项在合并路径上被静默丢弃。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
 
 ## 二、用户数据
@@ -124,12 +125,12 @@
 
 - **SCORE-NO-OFFICIAL-FILL**：不得用 `rating.score` 或其取整值写入、补齐 `userScore`。否则官方均分冒充个人评分，用户原有评分被替换后无法恢复。
 - **RATING-READ-ONLY**：`rating` 只由页面解析（`parseJavdbRatingText`）或官方接口数据写入，不向 JAVDB 提交，也不用 `userScore` 推算或修改。否则「评分 高→低」排序和卡片信息行会混入个人分。
-- **SCORE-VALID-RANGE**：写入 `userScore` 的值必须是 1~5 的整数；未评分用 `delete` 或 `null` 表示，不存 0；合并时两边都无效就删除字段。否则越界值会在卡片上显示成「我的评分: 7 星」，0 和非数字值还会随备份扩散到其他设备。
+- **SCORE-VALID-RANGE**：写入或导入 `userScore` 必须先经 `validUserScore` 严格校验为 1～5 的整数（非数字、小数或越界均视作无效）；未评分用 `delete` 或 `null` 表示，不存 0；合并时若两端都无效或最终 `reviewStatus !== 'watched'` 则删除字段。否则越界值会在卡片上显示成「我的评分: 7 星」，非 `'watched'` 状态或 0/非整数会随备份扩散到其他设备。
 - **SCORE-READ-CHECK**：判断已评分用 `typeof s === 'number' && s > 0`，`null`、`undefined`、`0` 都算未评分。否则只判 `=== undefined` 或 `=== null` 会把新建记录（`null`）或清除过评分的记录（`undefined`）误判为有分。
 - **SCORE-CLEAR-ON-UNWATCH**：标记变为想看或取消时，在同一次写入里删除 `userScore`；展示个人分前先确认 `reviewStatus === 'watched'`。否则想看或已取消的作品带着残留评分出现在界面和备份里。
 - **SCORE-CLEAR-CONSERVATIVE**：读不到个人分时保留本地分，只有标记离开看過，或同步的五个分桶全部完整且记录 `reviewSyncedAt` 不晚于同步开始时才清除。否则 DOM 变化、登录过期或单个分桶失败会批量抹掉个人评分。
 - **SCORE-NOT-RETENTION**：`userScore` 不构成作品记录的保留理由，也不作为孤儿清洗的豁免条件。否则未登录时无清单的想看被清掉、带评分的看過永久残留，深度清理也删不掉。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
-- **SCORE-IMPORT-LOCAL-WINS**：`importJSON` 合并导入时本地有效分优先。否则恢复一份旧备份会把用户之后改过的评分回滚。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
+- **SCORE-IMPORT-LOCAL-WINS**：`importJSON` 合并导入通过 `mergeMovieRecords` 将 `reviewStatus` 与 `reviewSyncedAt` 成对按时间戳比较，个人评分仅在最终标记为 `'watched'` 且通过 `validUserScore` 校验时以本地有效分优先保留；本地非空 `customCover` 与旧版 `notes`（经 `trim()`）同样优先保留。否则旧备份会回滚本机评分、覆盖更新的标记状态、或抹掉本机自定义封面与旧版备注。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **SCORE-SUBMIT-USER-ONLY**：向 JAVDB 提交 `video_review[score]` 只在用户点击星级时发生，提交前校验登录。否则后台请求会改写用户在 JAVDB 的评价，或未登录时被 302 伪装成成功写进本地。
 
 ### 被动采集与用户数据保护
@@ -143,14 +144,16 @@
 - **RECORD-KEEP-USER-FIELDS**：刷新官方字段时在已有记录上原地修改，用外部数据重建记录时显式继承用户资产字段（`listIds`、`reviewStatus`、`userScore`、`customMeta`、`views`、`customCover`、旧版 `notes` 等）。否则整体替换会丢掉纠错、标记、评分和备注。（[ADR-0007](docs/adr/0007-custom-meta-overlay.md)）
 - **SELF-HEAL-WRITE-OFFICIAL**：自愈删掉已被官方吸收的差量后，要把这次抓到的 `actors`、`categories`、`director`、`maker`、`series` 写回记录的官方字段。否则差量已删而官方字段仍是旧值，展示时缺项。（[ADR-0007](docs/adr/0007-custom-meta-overlay.md)）
 - **SELF-HEAL-USER-TRIGGERED**：批量云端自愈 `runBatchCloudCheck` 只能由用户点击 `#btn-meta-cloud-sync` 触发，不做后台巡检。否则后台逐条请求详情页，污染账号。
-- **AUTO-DELETE-ALL-EMPTY**：自动删除作品记录前必须确认 `listIds`、`reviewStatus`、`customMeta`、作品备注四项全空，备注用 `hasWorkNote` / `workNoteCodeSet` 同时查 `notes` 表和旧版 `m.notes`；唯一例外是 `dbPurgeOrphanMovies` 在登录态为 `'out'` 或用户确认深度清理时清理无清单的标记记录。漏查任何一项都会删掉用户资产。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
+- **AUTO-DELETE-ALL-EMPTY**：自动删除作品记录前必须确认 `listIds`、`reviewStatus`、`customMeta`、作品备注四项全空，备注用 `hasWorkNote` / `workNoteCodeSet` 同时查 `notes` 表和旧版 `m.notes`；自动 `dbPurgeOrphanMovies()` 在任何登录态下都只清理这四项全空的纯孤儿，唯一例外是设置中心 `#btn-data-purge` 手动触发（`cleanUnlinkedStatus: true`）且登录态为 `'out'` 或 `'in'` 加用户确认时才清理无清单的标记记录。漏查任何一项或自动清掉无清单标记都会在会话过期时删掉用户资产。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
 - **NOTE-READ-FAIL-KEEP**：备注读取失败时按「有备注」处理（`hasWorkNote` 返回真），批量路径（`dbPurgeOrphanMovies`、`runSync`、`syncReviewStatus`）放弃本次删除。否则一次 IndexedDB 读取失败就会变成批量误删。
-- **DELETE-RECHECK-LATEST**：单条删除路径（`runPassiveCollect`、`handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal`）在 `dbDeleteMovie` 前重新 `dbGetMovie` 一次，复核清单、标记、`customMeta` 与旧版备注。否则其他标签页或拦截器刚写入的清单或标记会被滞后的快照删掉。
+- **DELETE-RECHECK-LATEST**：单条写入与删除路径（含 `handleReviewWrite`；其余写路径 `runPassiveCollect`、`handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal` 的写前复核跟踪于 `#184`）在写库或 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录，合入或保护期间新增的清单、标记、`customMeta` 与旧版备注。否则其他标签页或拦截器刚写入的数据会被滞后的快照覆盖或删掉。
+- **META-EDITOR-DB-ONLY**：`setupDetailMetaEditor` 判断当前作品是否可编辑与入库只以 `FAV.dbGetMovie(code)` 为准（不回退原生 DOM 状态），`saveMovieRecord` 写前重新 `dbGetMovie` 复核，记录不存在时返回 `false` 并中止写入。否则未收藏作品或刚被移除的作品会因纠错写出一份幽灵记录。
+- **OFFICIAL-MERGE-NONEMPTY**：`fillDetailFromPage` 与各采集、自愈写回路径合并官方字段（`duration`、`director`、`maker`、`series`、`rating`、`categories`、`actors`）时只写入非空新值，不得用缺失或空字段覆盖已有官方值。否则不完整的页面或缓存片段会抹掉已采到的官方元数据。
 
 ### 登录态与孤儿清洗
 
 - **LOGIN-DOM-ONLY**：登录态只经 `getJavdbLoginState` / `isJavdbUserLoggedIn` 从页面 DOM 判断，不读 `document.cookie`，也不看 `csrf-token` 是否存在。否则读不到 HttpOnly 会话 Cookie，已登录被判成未登录；游客又因带有 `_rucaptcha_session_id` 和 `csrf-token` 被判成已登录。（[ADR-0020](docs/adr/0020-tri-state-login-detection.md)）
-- **LOGIN-UNKNOWN-NOT-OUT**：`'unknown'` 不得当作 `'out'`，删除无清单的标记记录必须要求明确的 `'out'`，或 `'in'` 加用户确认。否则导航栏未渲染时打开收藏夹，会删掉全部无清单的标记记录。（[ADR-0020](docs/adr/0020-tri-state-login-detection.md)）
+- **LOGIN-UNKNOWN-NOT-OUT**：`'unknown'` 不得当作 `'out'`；自动 `dbPurgeOrphanMovies()` 在所有登录态下都保留无清单的标记记录，只有手动 `#btn-data-purge`（`cleanUnlinkedStatus: true`）且明确 `'out'` 或 `'in'` 加用户确认时才删除它们。否则导航栏未渲染或会话过期时打开收藏夹，会批量删掉无清单标记及其附带的本地字段。（[ADR-0020](docs/adr/0020-tri-state-login-detection.md)、[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
 - **LOGIN-CHECK-BOTH-LAYERS**：会写 JAVDB、或会往本地写清单、标记、关注的入口，UI 层和底层函数都先检查 `isJavdbUserLoggedIn()`。否则游客请求被 302 到登录页后拿到 200，脚本把失败当成功，写入幽灵记录。（[ADR-0020](docs/adr/0020-tri-state-login-detection.md)）
 - **ORPHAN-KEEP-META-NOTES**：有 `customMeta` 或作品备注的记录永远不被孤儿清洗删除，备注要同时查 `notes` 表（`workNoteCodeSet`）和旧版 `m.notes`（`legacyWorkNote`）。否则只存在本地的纠错和备注被删后无法从 JAVDB 恢复。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
 
@@ -163,17 +166,18 @@
 - **MERGE-VIEWS-MAX**：合并时 `views` 取两边最大值。否则浏览次数在导入后倒退。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-NULL-PROTO-INDEX**：`importJSON` 里以番号或备注 key 为键的索引和去重表（`oldById`、`decided`、备注索引）用 `Object.create(null)` 创建。否则备份文件里键名与 `__proto__`、`constructor` 等原型属性相同的行会命中原型，被误判为已存在或已定稿。
 - **MERGE-DECIDE-ONCE**：一次导入里同一番号只定稿一次，文件内重复出现的番号只取第一条。否则后一条重复行会覆盖前一条的合并结果。
-- **IMPORT-OVERWRITE-ALL-STORES**：覆盖导入先清空全部仓库再写入；新增仓库必须同时进入覆盖导入、`clearAll` 与 `getBackupDataObject` 的覆盖范围。否则还原后留下与备份不一致的画廊、备注或元数据，新仓库的数据也进不了备份。仓库生命周期若能统一登记，则应让这几个入口共享同一清单，不把手工重复登记固化为目标结构。
+- **IMPORT-OVERWRITE-ALL-STORES**：覆盖导入先清空全部仓库再写入，合并导入写入任何配置或仓库前先预读 `dbAllMovies()`，并在导入含 `notes` 时预读 `dbAllNotes()`、含 `fav_actresses` 时预读 `meta.fav_actresses`（任一读取失败中止导入，同键备注按 `updatedAt` 去重比较）；`FAV_STORES_META` 与 `getStoreSummaryText` 作为六个仓库的摘要定义由 `#panel-data`、`#btn-data-clear` 与 `doImport` 共享，并与 `clearAll`、覆盖导入清空列表和 `getBackupDataObject` 的六仓库范围保持一致。否则还原后留下与备份不一致的数据、确认文案遗漏仓库，或在读取异常时继续覆盖写出。
 - **GALLERY-SET-REBUILD**：批量写入画廊（`dbPutGalleries`）后调用一次 `dbAllGallery()`，由它的包装重建 `collectedSet`。否则详情页和灯箱的收藏按钮显示导入前的状态。
 
 ### 凭据与备份安全
 
 - **CRED-NEW-KEY-REGISTER**：新增凭据要同时加入 `SECRET_CREDENTIAL_KEYS`、`collectAllConfig` 的含凭据分支和 `restoreAllConfig` 的非空覆盖逻辑。否则启动迁移漏掉旧明文，或者凭据被默认导出、被空值覆盖。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
+- **CRED-GM-NO-SILENT-FALLBACK**：`hasGmSecretStore()` 为真时，若 `GM_setValue` 抛异常，`secretSet` 必须返回 `false`、仅打印键名日志并提示保存失败，严禁静默降级写入 `localStorage`；仅在 `!hasGmSecretStore()` 时允许回退。`showLoginModal` 等调用方须校验 `secretSet` 返回值，失败时保留弹窗并展示行内错误。否则凭据在宿主同源存储泄露，或写入失败却伪装成功。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
 - **CRED-NO-LOG**：凭据不进状态提示、错误提示和其他界面文本，界面上最多显示截断预览（如 `StatisticsCenter` 的 `tokenPreview`）。否则截图或错误反馈会泄露凭据。
 - **BACKUP-EXCLUDE-CRED**：`collectAllConfig` 只在本机 `javdb_backup_include_auth === 'true'` 时写入 `auth`、`signature`、`webdav`、`git`，云端备份地址和用户名与凭据同进退。否则用户分享的备份文件会泄露凭据和私有服务的地址。
 - **BACKUP-AUTH-FLAG-LOCAL**：`javdb_backup_include_auth` 不得加入 `SET_KEYS` 或 `restoreAllConfig` 的 `settings` 白名单。否则一份备份就能替用户打开开关，之后的导出和云备份都带上凭据。
 - **SYNC-URL-CONFIRM**：备份修改云端备份地址、本机已有凭据而备份不带凭据时，`restoreAllConfig` 必须经用户确认才采用新地址，取消时整组保留本机配置。否则本机凭据会在下次同步时发往备份指定的服务器。
-- **BACKUP-SETTINGS-WHITELIST**：凭据键和云端备份地址键不得加入 `restoreAllConfig` 的 `settings` 白名单，也不得以 `javdbEmby` 开头命名（该前缀的键会被前缀规则放行）。否则备份能绕过地址确认或写入明文凭据。
+- **BACKUP-SETTINGS-WHITELIST**：`collectAllConfig` 与 `restoreAllConfig` 必须共享显式白名单 `getBackupSettingKeys()`（`SET_KEYS` 加上 `BACKUP_EXTRA_SETTING_KEYS`），不使用 `javdbEmby*` 前缀通配；`restoreAllConfig` 跳过 `null`/`undefined`/原型键与 `javdb_backup_include_auth`，并在恢复后同步 `CONCURRENCY` 与调用 `rebuildDetailPlayButton()`；凭据键和云端备份地址键不得加入该白名单。否则备份会漏掉必需设置项、混入敏感键或因原型键/未同步运行态而失效。
 - **BACKUP-NO-PROTO-KEYS**：以备份内容为键的字典用 `Object.create(null)`，遍历备份对象的键时跳过 `__proto__`、`constructor`、`prototype`。否则恶意备份能污染 `Object` 原型。
 - **BACKUP-CRED-NONEMPTY**：`restoreAllConfig` 只用非空字符串覆盖 `auth`、`signature`、`webdav.pass`、`git.token`。否则不含凭据的备份会清空本机凭据。
 - **CRED-INPUT-PURGE-MARK**：脚本清空凭据框只用 `markCredPurged`，取值用 `credInputValue`，回填用 `fillCredInput`，保存时跳过带 `data-purged` 的框。否则清空后的空框被当成用户输入保存，已存凭据被抹掉。
@@ -187,17 +191,18 @@
 - **SYNC-WRITE-AFTER-FETCH**：同步先取得当前提交阶段需要的完整性，再提交本轮作品 diff；中途取消、登录失效、清单索引或标记页连续失败时，不写本轮作品 diff 和尚未取得的清单内容。`fetchAllListIndex` 成功后可能先删除旧 `favorited` 清单缓存，这是索引替换阶段的提前写入，不回滚，必须纳入取消与失败边界；若要保证整个同步无提前写入，应把这一步移到统一提交点。
 - **SYNC-LOGIN-PAGE-ABORT**：同步入口先校验 `isJavdbUserLoggedIn()`，`throttledFetch` 读到登录页抛 `LOGIN_REQUIRED` 时中止整次同步，不得当作空结果收敛本地数据。否则会话过期后一次同步就会清空本地清单和标记。
 - **LIST-FINALURL-CHECK**：改走 `/lists/{id}` 前必须经 `isSameListFinalUrl` 确认 `_finalUrl` 的路径仍是该清单。否则私人清单被 302 到首页后，首页影片会被写成清单内容。
-- **LIST-SYNC-PROTECTED**：抓取失败或有分页缺口的清单列入 `protectedListIds`，部分同步只仲裁与选中清单有交集的记录，两种情况都不移除未覆盖清单的归属、不删除记录。否则没抓全或未选中的清单会被当作已移出，作品失去归属甚至被删除。
+- **LIST-SYNC-PROTECTED**：抓取失败或有分页缺口（含触及页数上限 `pageLimitLists`）的清单列入 `protectedListIds`，部分同步只仲裁与选中清单有交集的记录，两种情况都不移除未覆盖清单的归属、不删除记录。否则没抓全或未选中的清单会被当作已移出，作品失去归属甚至被删除。
 - **SYNC-DELETE-SKIP-NEWER**：`runSync` 删除分支跳过 `listSyncedAt`、`reviewSyncedAt`、`updatedAt` 晚于同步开始的记录。否则其他标签页或拦截器在同步期间写入的数据会被旧快照删掉。
-- **LIST-SYNCEDAT-ON-CHANGE**：`runSync` 只在 `listIds` 实际变化时更新 `listSyncedAt`。否则每次同步都把全部作品的入库时间冲成同一时刻，「入库时间」排序失效。
+- **LIST-SYNCEDAT-ON-CHANGE**：`runSync` 只在 `listIds` 集合实际变化时更新 `listSyncedAt`。否则每次同步都把全部作品的入库时间冲成同一时刻，「入库时间」排序失效。
 - **REVIEW-PAGE-PARAM**：想看/看過列表翻页只用 `page=N`，不用 `cp`。否则拿「可播放」筛选参数 `cp=1` 当页码，抓到的不是下一页，结果残缺。
-- **REVIEW-PAGE-LIMIT**：想看/看過列表翻页必须同时有 `REVIEW_PAGE_LIMIT` 上限和已访问 URL 去重。否则分页链接指回已抓页面时会无限请求。
+- **REVIEW-PAGE-LIMIT**：想看/看過列表翻页必须同时有 `REVIEW_PAGE_LIMIT` 上限、URL 归一化（`normalizeVisitedUrl`）与已访问 URL 去重，检测到翻页回路时返回 `truncated: true`。否则分页链接指回已抓页面时会无限请求或把回路截断当成完整抓取。
 - **REVIEW-SYNC-TRUNCATED**：`fetchReviewVideos` 返回 `truncated` 时只能增量写入，评分只在五个分桶都完整且记录 `reviewSyncedAt` 不晚于同步开始时才删除缺失项。否则超出上限、截断或分桶失败的标记和评分会被当作线上已取消而删库。
 - **SYNC-CLEAR-FIELD-KEEP-RECORD**：同步清理时，有清单归属、`customMeta` 或作品备注的记录（清单同步还包括有标记的记录）只清对应字段、不删记录，`userScore` 不算保留理由。否则纠错和备注失去挂靠的作品，或与孤儿清洗的规则不对称。
 - **SYNC-BATCH-WRITE**：同步的批量写入和删除走 `dbPutMovies`、`dbBulkDelete('movies', …, 50)`。否则数千条逐条事务会卡住页面，单个大事务容易超配额回滚。
 - **JAVDB-WRITE-ON-CLICK**：`updateCoverReviewStatus` 和 `remoteToggleFavorite` 向 JAVDB 提交前校验登录，响应发生重定向、落到登录页或不是 2xx 都按失败处理，成功后才改本地。否则 302 伪成功会让本地写入线上并不存在的状态。
-- **FOLLOW-BREAKER-BASELINE**：关注熔断的基准用 `LAST_ONLINE_COUNT_KEY` 记录的线上演员 ID 数，与 `onlineIds` 同口径比较。否则含名字和别名的本地集合会把正常同步判成骤降，关注列表永远收敛不了。
-- **FOLLOW-BREAKER-MERGE**：关注同步未完整或熔断时只合并不覆盖，且不写 `LAST_SYNC_KEY`、`LAST_ONLINE_COUNT_KEY`。否则改版或断网会清空本地关注，残缺的计数还会成为下次的熔断基准。
+- **FOLLOW-BREAKER-BASELINE**：关注熔断的基准用 `LAST_ONLINE_COUNT_KEY` 记录的纯数值线上演员数，与 `onlineIds` 同口径比较；仅当页面解析完整未熔断、且此前线上计数 `< 10` 时才信任空集收敛。否则含名字和别名的本地集合会把正常同步判成骤降，或者真实清空少量关注时无法收敛。
+- **FOLLOW-BREAKER-MERGE**：关注同步未完整、发生意外跳转、写入失败或熔断时只合并不覆盖，且不写 `LAST_SYNC_KEY`、`LAST_ONLINE_COUNT_KEY`。否则改版、写库失败或断网会清空本地关注，残缺的计数还会成为下次的熔断基准。
+- **FOLLOW-IDB-META-SERIAL**：收藏女优集合存储在 IndexedDB `meta.fav_actresses`（启动初始化在 `init()` 内经 `ensureLoaded()` 完成 `localStorage` 旧键并集迁移且仅在 `dbSetMeta` 成功后删除旧键，满足 TOPLEVEL-NO-TDZ）；`saveFavSet()` 经 `writeChain` 串行写入并返回 `Promise<boolean>`，`dbReadOk` 为假时拒绝部分覆写，写失败弹窗提示。否则同步期间并发读写会覆盖彼此或造成迁移丢数据。
 - **FOLLOW-SYNC-THROTTLE**：`autoSync` 开始前写 `LAST_ATTEMPT_KEY`，保持 24 小时成功间隔与 6 小时尝试冷却，关注列表翻页保持 1200ms 间隔和 300 页上限。否则失败后每次打开页面都会重爬全部关注，连续请求触发 Cloudflare 429/403 风控。
 
 ### 排行榜与 TOP250
@@ -206,11 +211,12 @@
 - **TOP250-HASH-CLEANUP**：在 `/rankings/movies` 上要去掉残留的 `#top250`，脚本入口和 `normalizeRankingHash` 两处都要做。否则 `buildHomeTabs` 按 hash 首屏切进 TOP250 面板。
 - **TOP250-REFERRER-PREFIX**：判断来源页是否为排行榜只能经 `isReferrerRankingPath` 对 pathname 做前缀匹配。否则从无关页面打开会员页也会被切到 TOP250。
 - **TOP250-WEB-FIRST**：`fetchTop` 先走 `fetchOfficialTop`，网页失败且本地有令牌时才调 `fetchTopViaMobileApi`。否则已登录网页的用户被迫配置令牌，或白白消耗令牌额度。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
+- **TOP250-403-STRICT-JWT**：移动端接口返回 HTTP 401 始终认定为 `JWTVerificationError`；返回 HTTP 403 时，只有 JSON 响应体明确携带 `JWTVerificationError` 动作或令牌/鉴权失效字段才认定为令牌失效，Cloudflare/WAF 等非 JWT 的 403 不得清除 `APP_AUTH_KEY`。否则遇到风控拦截会误删用户保存的有效令牌。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
 - **TOP250-TOKEN-CLEAR-JWT**：只有结果为 `JWTVerificationError`，或本地有令牌、`action` 不是 `OfficialSessionError` 且消息是令牌失效类错误时，才能 `secretRemove(APP_AUTH_KEY)`。否则网页会话过期或网络波动时，用户保存的令牌被静默清空。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
 - **TOP250-LOAD-SEQ**：`loadData` 在每个 `await` 之后、写 DOM 或 `cachedMovies` 之前比较 `mySeq` 与 `top250LoadSeq`。否则迟到的旧回包覆盖用户当前选中的榜单。
 - **TOP250-FETCH-RELEASE**：`isFetching` 必须在 `finally` 无条件释放，并在 `top250ReloadPending` 为真时重新加载。否则过期加载让面板永久停在加载中，加载期间的切换被丢掉。
 - **TOP250-ABORT-SYNC**：每个改变榜单或离开 TOP250 标签的入口都要先调用 `abortSync`。否则旧榜单的同步继续发请求，并把旧排名按新榜单名写进卡片和缓存。
-- **TOP250-WRITEBACK-SCOPE**：榜单数据只写 `javdb_top250_cache`；只有已在清单或带想看/看过标记的作品才写回收藏库，且逐项继承用户字段。否则未收藏作品混进收藏夹，或个人评分、备注被覆盖。（[ADR-0002](docs/adr/0002-ranking-cache-separate-db.md)）
+- **TOP250-WRITEBACK-SCOPE**：榜单数据只写 `javdb_top250_cache`；只有已在清单或带想看/看过标记的作品才写回收藏库，回写时构造经 `stripHost` 剥离域名的浅拷贝写入 `movies`（不修改 `javdb_top250_cache` 里的完整地址），且逐项继承用户字段。否则未收藏作品混进收藏夹，或缓存和收藏库各自的路径契约被破坏。（[ADR-0002](docs/adr/0002-ranking-cache-separate-db.md)、[ADR-0023](docs/adr/0023-relative-image-paths.md)）
 - **SYNC-RATE-LIMIT-HALT**：`syncTop250Details` 遇到 429、403 或 Cloudflare 挑战必须让所有 worker 停止，并冷却 5 分钟（`topSyncCooldown`）。否则持续请求可能导致 IP 被封。
 
 ### 拦截墙改道与播放站
@@ -225,6 +231,7 @@
 - **PLANS-HOST-MARKER-SYNC**：改 `handleTop` / `handlePlayback` 标记时，同步修改守卫的跳转地址和 `hookNativePage`、`checkRouteChange`、`applySkin` 里的识别条件。否则用户落在没有被接管的原生高级搜索页。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **VIP-BADGE-SCOPE**：`isJavdbVipUser` 在 `isJavdbUserLoggedIn()` 不为真时一律返回 `false`，已登录时只在用户菜单区找会员徽章，并跳过位于 `a[href*="/vip"]`、`a[href*="/plans"]` 内的元素。否则非会员顶栏的「购买/升级 VIP」推广链接被当成会员徽章，守卫对非会员失效。
 - **VIP-OVERRIDE-MANUAL**：脚本不得写入 `javdb_is_vip`，它只是会员徽章识别失败时由用户手动设置的覆盖。否则一次误判被持久化，这个非会员账号之后再也不会被守卫改道，用户也看不出原因。
+- **SITE-CONFIG-STRUCT-SANITIZE**：`getPlaySiteConfigs`、`getInfoSiteConfigs`、`getPreviewSiteConfigs` 与 `restoreAllConfig` 必须经 `sanitizeSiteConfigs` 对数组项做结构、必需字段与类型清洗（非空备份数组全部无效时保留本机配置），而协议安全继续按 ADR-0039 留在 `buildSitePlayUrl` / `safeHref`（保留可保存/导入测试用模板）。否则损坏配置会让渲染崩溃，或错误放行空壳站点覆盖已有列表。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
 - **PLAY-URL-SAFE**：播放站和信息站 URL 只能由 `buildSitePlayUrl` 生成（变量先 `encodeURIComponent`，结果过 `safeHref`），不得把模板直接拼进 `href` 或 `data-play-url`。否则自定义或备份导入的 `javascript:` 模板在用户点击时以 JAVDB 页面权限执行。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
 - **SITE-TPL-VARS**：站点模板变量只有 `{code}`、`{code_lower}`、`{code_upper}`，新增变量必须在 `buildSitePlayUrl` 里实现并编码。否则占位符原样留在 URL 里，站点搜索落空。
 - **PLAY-SITE-ID-STABLE**：预设播放站或信息站换域名时，改 `DEFAULT_PLAY_SITES` / `DEFAULT_INFO_SITES` 并在 `getPlaySiteConfigs` / `getInfoSiteConfigs` 里加旧域名迁移，不换 `id`。否则老用户保存的副本继续用失效域名；换了 `id` 则旧条目成为设置页删不掉的孤儿，新条目又以启用状态出现。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
@@ -461,10 +468,10 @@
 
 ### 图床、相对路径、无水印封面与图片降级
 
-- **COVER-STRIP-HOST**：写入 `coverThumb`、`coverLarge`、`actors[].avatar` 前必须经 `FAV.stripHost`，且 `FAV.stripHost` 对 `blob:` 地址返回空串。否则完整地址在图床换域名后仍指向旧域名，会话级 `blob:` 地址入库后收藏封面永久破图。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
-- **COVER-JDB-HOST-ONLY**：`coverThumb`、`coverLarge`、`actors[].avatar` 只存 JAVDB 图床地址，第三方图片地址不得写进这三个字段。否则 `FAV.ensureImgHost` 会把第三方完整地址剥成路径，渲染时拼到 jdbstatic 上变成 404。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
-- **IMG-HOST-DETECTED-ONLY**：`FAV.ensureImgHost` 只能在 `imgHostDetected` 为真时改库并写入 `lastImgHost`。否则会以未经验证的默认域名为准剥离地址并记下 `lastImgHost`，记录被拼到可能不可用的域名上。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
-- **IMG-PATH-REWRITES-KEEP**：`FAV.resolveImg` 与 `updateImgServer` 里 `/small_covers/` 改 `/thumbs/`、`/rhe951l4q` 前缀改 `c0.jdbstatic.com`、旧镜像域名改 `c0.jdbstatic.com` 三条改写不能删除。否则移动端接口和旧备份带来的地址会返回 403 或无法显示。
+- **COVER-STRIP-HOST**：写入 `coverThumb`、`coverLarge`、`actors[].avatar`、`customMeta.actors.added[].avatar` 与画廊记录前必须经 `FAV.stripHost`，且 `FAV.stripHost` 对 `blob:`、`data:`、`javascript:` 等非 `http(s)` 地址返回空串。否则完整地址在图床换域名后仍指向旧域名，非网络协议地址入库后永久破图或引入风险。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
+- **COVER-JDB-HOST-ONLY**：`coverThumb`、`coverLarge`、`actors[].avatar` 与 `customMeta.actors.added[].avatar` 只存 JAVDB 图床相对路径，第三方图片地址不得写进这组字段；`importJSON` 在计算 `fieldRichness` 前先经 `normalizeMovieImgPaths` / `normalizeGalleryImgPaths` 剥离路径。否则 `FAV.ensureImgHost` 会把第三方完整地址剥成路径，渲染时拼到 jdbstatic 上变成 404。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
+- **IMG-HOST-DETECTED-ONLY**：`FAV.ensureImgHost` 只能在 `imgHostDetected` 为真时改库（同步治愈遗留的完整地址、`/rhe951l4q` 或 `/small_covers/` 记录且只在确有改动时提示）并写入 `lastImgHost`。否则会以未经验证的默认域名为准剥离地址并记下 `lastImgHost`，记录被拼到可能不可用的域名上。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
+- **IMG-PATH-REWRITES-KEEP**：`FAV.stripHost`、`FAV.resolveImg`、`Top250ViewManager.updateImgServer` 与顶层纯函数 `normalizeFallbackImgUrl`（遵循 TOPLEVEL-NO-TDZ，不引用 `FAV`）必须保持同一契约：`/small_covers/` 改 `/thumbs/`、去掉 `/rhe951l4q` 前缀或映射为可用图床域名、旧镜像域名改当前图床域名。否则移动端接口、旧备份与 `data-official-avatar` 回退路径会返回 403 或破图。
 - **APP-COVER-ORIG-READ**：从页面 DOM 读封面地址去入库、建索引或探测图床时，必须先读 `data-javdb-app-cover-orig` 再回退 `src`，复制封面节点时一并复制该属性。否则无水印模式下拿到的是 `blob:`，入库后为空或无效，画廊收藏会存下空封面。
 - **APP-COVER-ORIG-ONCE**：`data-javdb-app-cover-orig` 只在首次替换时写入，后续替换不得覆盖已有值。否则备份值变成 `blob:`，`stop()` 无法还原原图，读取方也拿不到原地址。
 - **APP-COVER-RESTORE**：无水印替换只在皮肤与 `javdbAppCover` 都开启时运行，`JavdbAppCoverService.stop()` 必须还原所有原图和详情背景，并对缓存的全部 blob 调用 `URL.revokeObjectURL`。否则关闭皮肤后原生页面残留 `blob:` 地址无法复原，blob 占用的内存也不释放。
@@ -540,3 +547,4 @@
 - **GALLERY-POLL-GATED**：只在皮肤开启、位于详情页、灯箱打开三项同时满足时轮询，`poll` 发现任一项不满足立即 `stopPoll`。否则定时器在后台空转，皮肤关闭后按钮还会出现在原生灯箱上。轮询周期按响应性与持续 DOM 读取成本评估，不能为追求更快而取消启停条件。（设计说明：`docs/design/media-sources.md`）
 - **GALLERY-STATE-SYNC-SET**：按钮的收藏状态只由 `FAV.isCollected` 同步决定，文字与 `saved` 类只由 `paintSaved` 设置；写库只走 `FAV.dbPutGallery` / `FAV.dbDeleteGallery` 的包装。否则快速翻图时异步查询的结果会显示到别的图上，绕过包装写库会让 `collectedSet` 与库不一致。
 - **GALLERY-FULLSCREEN-HOST**：`document.fullscreenElement` 包含灯箱容器时，`ensureBtnMounted` 把按钮移进全屏元素，退出全屏后挂回 `body`。否则全屏元素进入 Top Layer，按钮无论 `z-index` 多大都看不到。
+- **GALLERY-STATE-TRISTATE**：`collectedSet` 维护三态 `galleryState`（`'loading'` / `'ready'` / `'error'`）与 `ensureGalleryReady(forceRetry)`；详情页和画廊灯箱在按钮点击处维护忙锁，非 `'ready'` 时先等待加载或重试（对应 `.is-loading` / `.is-error` 态）且不写库，结束后按当前停驻的图片 ID 重绘；`dbPutGallery` 写入前调用 `dbGetGallery(id)` 复核，避免覆盖已有同键记录。否则索引尚未加载或加载失败时点击会静默丢写入，快速切图后写入错位或覆盖原有画廊条目。

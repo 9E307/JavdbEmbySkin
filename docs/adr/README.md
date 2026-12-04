@@ -43,7 +43,7 @@ ADR（架构决策记录）只记录难以回退、缺乏背景会显得反常�
 | [ADR-0038](0038-expose-fav-to-page-console.md) | `FAV`、`FAVUI` 暴露到页面 `window`，供控制台排查收藏库。 |
 | [ADR-0039](0039-editable-site-templates.md) | 播放站与信息站使用可编辑模板表，预设按 id 合并回用户配置。 |
 | [ADR-0040](0040-credential-inputs-text-with-css-mask.md) | 凭据输入框用 `type="text"` 加 CSS 掩码，不用 `type="password"`。 |
-| [ADR-0041](0041-orphan-purge-exemptions.md) | 孤儿清洗只豁免纠错与备注，并在明确的未登录态清理无清单标记记录。 |
+| [ADR-0041](0041-orphan-purge-exemptions.md) | 孤儿清洗只豁免纠错与备注；自动清洗只清纯孤儿，无清单标记仅手动清理。 |
 | [ADR-0042](0042-fav-view-hides-native-layers.md) | 全屏视图隐藏原生节点隔离图层，面板保持透明。 |
 | [ADR-0044](0044-hlsjs-runtime-from-jsdelivr.md) | hls.js 首次播放时按固定版本下载执行，接受未做完整性校验的风险。 |
 | [ADR-0045](0045-javspyl-embed-public-page.md) | 嵌入 javspyl 公开网页作为最后一条预告线路。 |
