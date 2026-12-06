@@ -37,6 +37,6 @@
 
 作品记录和各仓库均分批写入，不提供一个跨全部仓库的原子事务；某批失败时，先前批次已经提交。按番号或其他主键重复执行同一合并导入可以补齐未写记录，且不删除本地已有数据，不等于整个导入具有事务回滚能力。
 
-被动采集产生的基底内容也有既有边界：`diffDetail` 当前不把演员、类别单纯增删列为变化，而 `runPassiveCollect` 在无变化时提前返回，可能让官方元数据保持旧值并影响后续备份基底（[#14](https://github.com/9E307/JavdbEmbySkin/issues/14)）。这是输入数据风险，不应被解释成 `fieldRichness` 应保证的语义。
+被动采集产生的基底内容存在解析非空前提：`diffDetail` 仅在详情页实际解析出非空 `actors` 或 `categories` 时对比改名与列表增删（与 `fillDetailFromPage` 非空覆盖契约一致）；若页面实际解析为空或字段漏识别，仍跳过比对以免 DOM 异常或改版导致循环刷新并误覆盖既有官方元数据。
 
 规范见 [ADR-0025](../adr/0025-merge-richness-base-protected-fields.md) 与 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `MERGE-NO-DELETE`、`MERGE-PROTECTED-FIELDS`、`MERGE-LISTIDS-UNION`、`MERGE-META-NOTES-TS`、`MERGE-VIEWS-MAX`、`IMPORT-OVERWRITE-ALL-STORES`、`SCORE-IMPORT-LOCAL-WINS`；浏览器验证见 [browser-checks](../agents/browser-checks.md) 的“云端备份与合并导入”。

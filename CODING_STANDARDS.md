@@ -20,7 +20,7 @@
 
 - **SKIN-CSS-SINGLE-SHEET**：皮肤 CSS 只放在 `#javdb-emby-skin` 样式表里，关闭时整体移除。写进其他样式节点或原生元素内联样式的规则会在关闭后残留，原生页面无法复原。
 
-- **TEARDOWN-REGISTER**：新增注入节点、定时器、`window` / `document` 级监听、Observer 或 `<html>` 上的状态类时，同一次改动里要在 `removeEmbyDOM` 登记清理（自管浮层还要加入 `SKIN_CHROME_SEL`）。漏登记会在关闭皮肤后残留可见或后台空转，再开启时出现重复 id 的两份节点。
+- **TEARDOWN-REGISTER**：新增注入节点（含 `<head>` 字体 `<link>` 与样式表）、皮肤延迟定时器（经 `clearDelayedSkinTimers` 回收）、`window` / `document` 级监听、Observer 或 `<html>` 上的状态类时，同一次改动里要在 `removeEmbyDOM` 登记清理（自管浮层还要加入 `SKIN_CHROME_SEL`）。漏登记会在关闭皮肤后残留可见或后台空转，再开启时出现重复 id 的两份节点。
 
 - **MO-CHILDLIST-ONLY**：全局观察器 `observeMutations` 只观察 `childList` 与 `subtree`，不加入 `attributes` 或 `characterData`；脚本自管且频繁变化的浮层、面板要把选择器加入 `SKIN_CHROME_SEL`。否则样式写入和面板渲染会让回调连续触发，页面卡死。（[ADR-0006](docs/adr/0006-childlist-observer-region-filter.md)）
 
@@ -112,7 +112,7 @@
 - **NET-GET-ONLY-MERGE**：只有 GET 能得到合并键和备忘，带 `Authorization`、`Range` 或流式回调（`onprogress`、`onreadystatechange`）的请求必须旁路。否则写请求被合并导致写入丢失，不同身份的响应互相串用，分片探测拿到别的字节区间。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
 - **NET-SIGNAL-NO-UPPER-MERGE**：带外部 `signal` 的请求不得进入 `embyNetRun` 的 Promise 合并（`__buildNetDedupeKey` 返回 `null`）。否则一个调用方取消，共用 Promise 的其他调用方一起失败。
 - **NET-REFCOUNT-ABORT**：下层取消只经 `makeSubHandle` 生成的订阅者句柄，不得把底层请求句柄交给调用方，仍有订阅者时不得中止底层请求。否则一个调用方取消会中断其他调用方在等的请求。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
-- **NET-RETRY-OVERLOAD-ONLY**：`embyNetRun` 的重试条件只包含 429、503 这类瞬时过载，不得加入 403、401、超时或网络错误。否则鉴权失败和 WAF 拦截要多等几秒才反馈，重复请求还会加重风控。
+- **NET-RETRY-OVERLOAD-ONLY**：`embyNetRun` 的重试条件只匹配精确 HTTP 状态码 `429`、`503`（无 `status` 字段时仅匹配 `^HTTP\s+(?:429|503)\b` 前缀），不得做宽松子串匹配或加入 403、401、超时与网络错误。否则含 `-429`/`-503` 的番号、鉴权失败或 WAF 拦截会被误重试或延后反馈，加重风控。
 - **NET-NO-GLOBAL-LIMIT**：网络层不设全局并发上限，限流放在业务模块自己的队列里。否则后台任务占满名额，前台封面、预览和翻页请求排队卡住。
 - **NET-HEADER-SIG**：同一 URL 要靠某个请求头拿到不同响应时，要把这个头加入 `__gmHeaderSig`。否则并发请求按第一个调用方的请求头发出，后到的调用方拿到不属于它的响应。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
 - **NET-FRESH-BYPASS-MEMO**：必须拿到最新内容的 GET（随机结果、写后读、云端备份）要带 `Authorization` 头、命中 `__gmMemoExclude`，或在 URL 里加时间戳。否则 5 分钟内拿回的是 `__gmMemo` 里的旧响应。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
@@ -146,7 +146,10 @@
 - **SELF-HEAL-USER-TRIGGERED**：批量云端自愈 `runBatchCloudCheck` 只能由用户点击 `#btn-meta-cloud-sync` 触发，不做后台巡检。否则后台逐条请求详情页，污染账号。
 - **AUTO-DELETE-ALL-EMPTY**：自动删除作品记录前必须确认 `listIds`、`reviewStatus`、`customMeta`、作品备注四项全空，备注用 `hasWorkNote` / `workNoteCodeSet` 同时查 `notes` 表和旧版 `m.notes`；自动 `dbPurgeOrphanMovies()` 在任何登录态下都只清理这四项全空的纯孤儿，唯一例外是设置中心 `#btn-data-purge` 手动触发（`cleanUnlinkedStatus: true`）且登录态为 `'out'` 或 `'in'` 加用户确认时才清理无清单的标记记录。漏查任何一项或自动清掉无清单标记都会在会话过期时删掉用户资产。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
 - **NOTE-READ-FAIL-KEEP**：备注读取失败时按「有备注」处理（`hasWorkNote` 返回真），批量路径（`dbPurgeOrphanMovies`、`runSync`、`syncReviewStatus`）放弃本次删除。否则一次 IndexedDB 读取失败就会变成批量误删。
-- **DELETE-RECHECK-LATEST**：单条写入与删除路径（含 `handleReviewWrite`；其余写路径 `runPassiveCollect`、`handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal` 的写前复核跟踪于 `#184`）在写库或 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录，合入或保护期间新增的清单、标记、`customMeta` 与旧版备注。否则其他标签页或拦截器刚写入的数据会被滞后的快照覆盖或删掉。
+- **DELETE-RECHECK-LATEST**：全部单条写入与删除路径（`handleReviewWrite`、`runPassiveCollect` 及经 `applyAndCommitListChange` 统一提交的 `handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal`）在写库或 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录；`handleReviewWrite` 以 `latest.listIds` 为权威清单集合，`runPassiveCollect` 在 `tryAutoHealCustomMeta` 仅部分自愈时保留 `v.customMeta` 剩余键并合入并发资产。否则滞后快照会覆盖或误删并发写入的清单归属、纠错字段或备注。
+- **DETAIL-HREF-GUARD**：写入或复用 `detailHref`（含 `applyAndCommitListChange`、`runPassiveCollect`、`handleReviewWrite` 与远程拉取回填）必须经 `isValidDetailHref` 校验为当前番号对应 `/v/{slug}`，旧记录缺失有效路径时先经 `resolveDetailHrefByCode` 解析。否则错误路径或外链混入后无法同步与跳回详情页。
+- **PASSIVE-DIFF-NONEMPTY**：`diffDetail` 在页面解析出非空 `actors` 或 `categories` 时须比对演员改名及键值集合增删，并与 `fillDetailFromPage` 非空覆盖契约一致。否则官方改名或增删标签/演员时 `runPassiveCollect` 提前返回，官方元数据长期停在旧值。
+- **ORPHAN-PURGE-BREAKDOWN**：`dbPurgeOrphanMovies` 始终保护含 `customMeta` 或备注的记录，未开启 `cleanUnlinkedStatus` 或登录态不明确时仅清理纯孤儿，并返回 `{ total, pureOrphans, unlinkedStatus }` 明细对象。否则会话过期或未判定登录态时会误删仅带标记藏品，调用方也无法区分展示清理构成。
 - **META-EDITOR-DB-ONLY**：`setupDetailMetaEditor` 判断当前作品是否可编辑与入库只以 `FAV.dbGetMovie(code)` 为准（不回退原生 DOM 状态），`saveMovieRecord` 写前重新 `dbGetMovie` 复核，记录不存在时返回 `false` 并中止写入。否则未收藏作品或刚被移除的作品会因纠错写出一份幽灵记录。
 - **OFFICIAL-MERGE-NONEMPTY**：`fillDetailFromPage` 与各采集、自愈写回路径合并官方字段（`duration`、`director`、`maker`、`series`、`rating`、`categories`、`actors`）时只写入非空新值，不得用缺失或空字段覆盖已有官方值。否则不完整的页面或缓存片段会抹掉已采到的官方元数据。
 
@@ -200,29 +203,30 @@
 - **SYNC-CLEAR-FIELD-KEEP-RECORD**：同步清理时，有清单归属、`customMeta` 或作品备注的记录（清单同步还包括有标记的记录）只清对应字段、不删记录，`userScore` 不算保留理由。否则纠错和备注失去挂靠的作品，或与孤儿清洗的规则不对称。
 - **SYNC-BATCH-WRITE**：同步的批量写入和删除走 `dbPutMovies`、`dbBulkDelete('movies', …, 50)`。否则数千条逐条事务会卡住页面，单个大事务容易超配额回滚。
 - **JAVDB-WRITE-ON-CLICK**：`updateCoverReviewStatus` 和 `remoteToggleFavorite` 向 JAVDB 提交前校验登录，响应发生重定向、落到登录页或不是 2xx 都按失败处理，成功后才改本地。否则 302 伪成功会让本地写入线上并不存在的状态。
-- **FOLLOW-BREAKER-BASELINE**：关注熔断的基准用 `LAST_ONLINE_COUNT_KEY` 记录的纯数值线上演员数，与 `onlineIds` 同口径比较；仅当页面解析完整未熔断、且此前线上计数 `< 10` 时才信任空集收敛。否则含名字和别名的本地集合会把正常同步判成骤降，或者真实清空少量关注时无法收敛。
-- **FOLLOW-BREAKER-MERGE**：关注同步未完整、发生意外跳转、写入失败或熔断时只合并不覆盖，且不写 `LAST_SYNC_KEY`、`LAST_ONLINE_COUNT_KEY`。否则改版、写库失败或断网会清空本地关注，残缺的计数还会成为下次的熔断基准。
+- **FOLLOW-BREAKER-BASELINE**：关注熔断的基准用 `LAST_ONLINE_COUNT_KEY` 记录的纯数值线上演员数，与 `onlineIds` 同口径比较，且 `isCatastrophicDrop` 仅在 `!lastErr` 完整遍历下触发；仅当页面解析完整未熔断、且此前线上计数 `< 10` 时才信任空集收敛。否则中途报错被误判成骤降，或含名字与别名的本地集合、真实清空少量关注时行为失真。
+- **FOLLOW-BREAKER-MERGE**：关注同步未完整、发生意外跳转、写入失败或熔断时只合并不覆盖，且不写 `LAST_SYNC_KEY`、`LAST_ONLINE_COUNT_KEY` 与批量清空 `uncollectedStarIds`；`FavoriteActressManager.sync` 对外返回结构化状态对象并在首页失败或读写库失败时直接抛错。否则改版、写库失败或断网会清空本地关注并把残缺计数写成下次熔断基准。
 - **FOLLOW-IDB-META-SERIAL**：收藏女优集合存储在 IndexedDB `meta.fav_actresses`（启动初始化在 `init()` 内经 `ensureLoaded()` 完成 `localStorage` 旧键并集迁移且仅在 `dbSetMeta` 成功后删除旧键，满足 TOPLEVEL-NO-TDZ）；`saveFavSet()` 经 `writeChain` 串行写入并返回 `Promise<boolean>`，`dbReadOk` 为假时拒绝部分覆写，写失败弹窗提示。否则同步期间并发读写会覆盖彼此或造成迁移丢数据。
 - **FOLLOW-SYNC-THROTTLE**：`autoSync` 开始前写 `LAST_ATTEMPT_KEY`，保持 24 小时成功间隔与 6 小时尝试冷却，关注列表翻页保持 1200ms 间隔和 300 页上限。否则失败后每次打开页面都会重爬全部关注，连续请求触发 Cloudflare 429/403 风控。
+- **FOLLOW-STARID-CACHE**：内存 `starIdNamesMap` 映射遵循 MEMCACHE-CAPPED（上限 1000 条），`isLikelyStarId` 仅匹配纯数字或含小写字母混合的短 ID，排除纯大写或首字母大写的 ASCII 艺名。否则长期单页会话下映射无限增长，或把 `MINAMO` 等西文艺名误当 ID 跳过名称回退判定。
 
 ### 排行榜与 TOP250
 
 - **TOP250-ROUTE-SCOPE**：只接管 `/rankings/top`、`/rankings/playback`、`handleTop` / `handlePlayback` 入口和来源为排行榜的 `/plans`，不接管 `/rankings/movies`。否则日、周、月榜被劫持进 TOP250 面板，原生排行无法访问。
 - **TOP250-HASH-CLEANUP**：在 `/rankings/movies` 上要去掉残留的 `#top250`，脚本入口和 `normalizeRankingHash` 两处都要做。否则 `buildHomeTabs` 按 hash 首屏切进 TOP250 面板。
 - **TOP250-REFERRER-PREFIX**：判断来源页是否为排行榜只能经 `isReferrerRankingPath` 对 pathname 做前缀匹配。否则从无关页面打开会员页也会被切到 TOP250。
-- **TOP250-WEB-FIRST**：`fetchTop` 先走 `fetchOfficialTop`，网页失败且本地有令牌时才调 `fetchTopViaMobileApi`。否则已登录网页的用户被迫配置令牌，或白白消耗令牌额度。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
+- **TOP250-WEB-FIRST**：`fetchTop` 先走 `fetchOfficialTop`，网页失败且本地有令牌时才调 `fetchTopViaMobileApi`（传 `preferredChannel === 'api'` 且无令牌时返回未配置错误）；`fetchFullTop` 单次加载锁定同一通道，仅当第 1 页命中网页缓存且第 2 页起遭遇 `OfficialSessionError` 并且本地持有令牌时才从第 1 页整体重启改走 `'api'`，瞬态失败页则返回已取前序列表配合 `#t250-partial-banner` 重试并跳过 `syncTop250Details`。否则已登录网页的用户白耗令牌额度，或同一榜单混页产生缺漏与排名错位。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
 - **TOP250-403-STRICT-JWT**：移动端接口返回 HTTP 401 始终认定为 `JWTVerificationError`；返回 HTTP 403 时，只有 JSON 响应体明确携带 `JWTVerificationError` 动作或令牌/鉴权失效字段才认定为令牌失效，Cloudflare/WAF 等非 JWT 的 403 不得清除 `APP_AUTH_KEY`。否则遇到风控拦截会误删用户保存的有效令牌。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
-- **TOP250-TOKEN-CLEAR-JWT**：只有结果为 `JWTVerificationError`，或本地有令牌、`action` 不是 `OfficialSessionError` 且消息是令牌失效类错误时，才能 `secretRemove(APP_AUTH_KEY)`。否则网页会话过期或网络波动时，用户保存的令牌被静默清空。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
-- **TOP250-LOAD-SEQ**：`loadData` 在每个 `await` 之后、写 DOM 或 `cachedMovies` 之前比较 `mySeq` 与 `top250LoadSeq`。否则迟到的旧回包覆盖用户当前选中的榜单。
+- **TOP250-TOKEN-CLEAR-JWT**：只有结果为 `JWTVerificationError`，或本地有令牌、`action` 不是 `OfficialSessionError` 且消息是令牌失效类错误时，才能 `secretRemove(APP_AUTH_KEY)`（含 `fetchFullTop` 第 2 页起及 `syncAllTop250` 分页触发时同步 `updateAuthBadge()`）。否则网页会话过期或网络波动时用户保存的令牌被静默清空，或后续分页失效后仍残留过期令牌状态。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
+- **TOP250-LOAD-SEQ**：`loadData` 与 `syncAllTop250` 在每次 `await` 之后检查 `enabled && currentContainer`，`loadData` 写 DOM 或 `cachedMovies` 之前额外核对 `mySeq === top250LoadSeq`。否则迟到的旧回包覆盖当前榜单，或关闭皮肤后继续向已卸载面板写入 DOM。
 - **TOP250-FETCH-RELEASE**：`isFetching` 必须在 `finally` 无条件释放，并在 `top250ReloadPending` 为真时重新加载。否则过期加载让面板永久停在加载中，加载期间的切换被丢掉。
-- **TOP250-ABORT-SYNC**：每个改变榜单或离开 TOP250 标签的入口都要先调用 `abortSync`。否则旧榜单的同步继续发请求，并把旧排名按新榜单名写进卡片和缓存。
+- **TOP250-ABORT-SYNC**：每个改变榜单、离开 TOP250 标签或 `Top250ViewManager.unmount()` 的入口都要先调用 `abortSync`，且 `syncTop250Details` 须冻结当次 `boardAwardName`。否则旧榜单同步在切换或关皮肤后继续发请求，并把旧排名按新榜单名写进卡片和缓存。
 - **TOP250-WRITEBACK-SCOPE**：榜单数据只写 `javdb_top250_cache`；只有已在清单或带想看/看过标记的作品才写回收藏库，回写时构造经 `stripHost` 剥离域名的浅拷贝写入 `movies`（不修改 `javdb_top250_cache` 里的完整地址），且逐项继承用户字段。否则未收藏作品混进收藏夹，或缓存和收藏库各自的路径契约被破坏。（[ADR-0002](docs/adr/0002-ranking-cache-separate-db.md)、[ADR-0023](docs/adr/0023-relative-image-paths.md)）
-- **SYNC-RATE-LIMIT-HALT**：`syncTop250Details` 遇到 429、403 或 Cloudflare 挑战必须让所有 worker 停止，并冷却 5 分钟（`topSyncCooldown`）。否则持续请求可能导致 IP 被封。
+- **SYNC-RATE-LIMIT-HALT**：`syncTop250Details` 与 `processScoreQueue` 共享 `topSyncCooldown` 5 分钟冷却，任一方遇到 429、403 或 Cloudflare 挑战必须立即中止并清空评分补抓队列。否则持续请求或并行入口继续补抓可能导致 IP 被封。
 
 ### 拦截墙改道与播放站
 
 - **PLANS-GUARD-NO-TDZ**：`/plans` 守卫按 TOPLEVEL-NO-TDZ 处理，尤其核对 `PLUGIN_REGISTRY` 及 `isPluginEnabled`、`isJavdbVipUser` 的依赖均声明在守卫之前。否则首次安装访问 `/plans` 时触发 TDZ `ReferenceError`，脚本在该页整体中断。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
-- **PLANS-REDIRECT-OPT-IN**：守卫只在 `isPluginEnabled('reviewListInfinite')` 为真且 `isJavdbVipUser()` 为假时跳转，`reviewListInfinite` 在 `PLUGIN_REGISTRY` 里保持 `default: false`。否则会员和没开启功能的用户被带离会员页，首次安装就改变原生行为。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
+- **PLANS-REDIRECT-OPT-IN**：守卫只在皮肤开启（`enabled`）、`isPluginEnabled('reviewListInfinite')` 为真且 `isJavdbVipUser()` 为假时跳转，`reviewListInfinite` 在 `PLUGIN_REGISTRY` 里保持 `default: false`。否则关闭态、会员和没开启功能的用户被带离会员页，违背关闭态零介入。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-LTX-FIRST**：LTX 识别只用 `isLtxRouteText`，顶层守卫与 `checkRouteChange` 共用，并且排在 TOP250、热播判断之前。否则两处规则分叉或顺序颠倒，LTX 来源被送进 TOP250 或热播接管页。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-REFERRER-ANCHORED**：判断来源是否为排行榜只能用 `isReferrerRankingPath`（经 `getReferrerPathname` 取路径并锚定开头），不得对 `document.referrer` 做子串匹配。否则从 `/topics/...` 等含 top 字样的页面进入 `/plans` 会被误跳到榜单。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-NO-FALLBACK**：LTX、TOP250、热播都不命中时不跳转。否则用户主动打开的会员购买页被强行带走。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
@@ -242,21 +246,21 @@
 
 ### Rails 会话、登出与 CSRF/Referer
 
-- **AUTH-ROUTE-EARLY-RETURN**：鉴权路由正则命中时，入口必须在任何 DOM 注入、样式、观察器、网络拦截和凭据迁移之前 `return`。否则登录、注册、找回密码页的原生表单和验证码会话会被干扰。
+- **AUTH-ROUTE-EARLY-RETURN**：鉴权路由正则（`isAuthRoute` 覆盖 `/login`、`/user_sessions`、`/users/sign_in`、`/users/sign_up`、`/users/new`、`/users/password`）命中时，入口必须在任何 DOM 注入、样式、观察器、网络拦截和凭据迁移之前 `return`；开启态下 SPA 导航进入鉴权路由时在 `checkRouteChange` 里触发刷新交回入口守卫。否则登录、注册、找回密码页的原生表单和验证码会话会被干扰。
 - **NO-DOC-REFERRER-POLICY**：不得注入 `<meta name="referrer">` 或以任何方式修改文档级 Referrer Policy，残留的 `no-referrer` meta 要删除。否则全站非 GET 请求不带 Referer、`Origin` 为 `null`，CSRF 校验失败、会话被重置，登录陷入 `/login` 循环。（[ADR-0014](docs/adr/0014-element-level-no-referrer.md)）
 - **CAPTCHA-KEEP-REFERER**：元素级 `no-referrer` 必须跳过 `.rucaptcha-image` 以及 `#rucaptcha` 内的图片。否则验证码请求失去同源 Referer，用户可能无法登录。（[ADR-0014](docs/adr/0014-element-level-no-referrer.md)）
-- **REFERRER-SCAN-ADDED-ONLY**：观察器回调里只对 `addedNodes` 中的元素节点调用 `ensureImageNoReferrer(node)`，无参全量扫描只在启动时做。否则每次 DOM 变化都遍历全页图片，长列表和无限滚动页明显卡顿。（[ADR-0014](docs/adr/0014-element-level-no-referrer.md)）
+- **REFERRER-SCAN-ADDED-ONLY**：`ensureImageNoReferrer` 只在皮肤开启时运行（启用时全量扫描，观察器回调里只对 `addedNodes` 中的元素节点扫描），写入前保存 `data-emby-no-ref` 与 `data-emby-orig-ref` 并在 `removeEmbyDOM` 还原原生 `referrerpolicy`。否则长列表卡顿，关闭态也会改动原生图片属性或残留状态。（[ADR-0014](docs/adr/0014-element-level-no-referrer.md)）
 - **LOGOUT-KEEP-UJS-ATTRS**：`buildAccountMenuHtml` 复制原生账户菜单项时必须保留 `data-method`、`data-confirm`、`rel`。否则带方法的链接退化成普通 GET，登出变成服务端不认的 GET `/logout`。
 - **LOGOUT-NO-GET**：登出只能经原生 UJS 节点或带 `_method=delete` 与 `authenticity_token` 的 POST 表单发出，不得用 GET 跳转 `/logout`。否则服务端只 302 到 `/login`，会话仍在，刷新或开关皮肤后又是登录态。
-- **LOGOUT-NATIVE-IN-NAVBAR**：查找原生登出节点的选择器必须限定在 `nav.navbar` 内。否则会选中抽屉自己的登出链接，点击后再次进入同一处理函数，反复弹确认。
+- **LOGOUT-NATIVE-IN-NAVBAR**：查找原生登出节点的选择器必须限定在 `nav.navbar` 内（覆盖 `/logout`、`/sign_out` 及多语言登出链接）；触发兜底表单时保留对应 action 路径并要求存在有效 `meta[name="csrf-token"]`。否则会选中抽屉自己的登出链接陷入循环确认，或在无可用通道时静默失败。
 - **LOGOUT-STOP-PROPAGATION**：`.emby-logout-action` 的点击处理必须同时调用 `preventDefault` 和 `stopPropagation`。否则页面 UJS 的委托监听会按抽屉链接上保留的 `data-method` 再提交一次，确认和请求都重复。
-- **LOGOUT-PURGE-TOKEN**：登出确认后、提交前必须删除 `jb_saved_username`、`jb_appAuthorization`，并经 `secretRemove` 清除移动端令牌（`APP_AUTH_KEY` 对应的键）。否则令牌留在 GM 存储里，下一个使用这台浏览器的人仍能用它。
+- **LOGOUT-PURGE-TOKEN**：登出确认后、必须先确认存在可执行的服务端注销通道（`nav.navbar` 原生登出链接或 CSRF 令牌），再删除 `jb_saved_username`、`jb_appAuthorization`，并经 `secretRemove('jhs_appAuthorization')` 清除移动端令牌。否则在缺失令牌或原生链接不可用时会误删本地凭据却未登出，或登出后令牌仍留在 GM 存储。
 - **UJS-CONFIRM-ATTR-SWAP**：代点原生链接需要跳过 `data-confirm` 时，只能在 `click()` 前移除属性、在 `finally` 里恢复，不得改用覆写 `window.confirm`。否则覆写在油猴沙箱里不生效、原生确认照弹；不恢复属性则用户之后直接点原生按钮时失去确认保护。
 
 ### LTX 专区
 
-- **LTX-LIST-ONLY**：`LtxIndexManager` 只请求 `TAG_PATH`（`/tags?c7=390`）的分页列表，不请求 `/v/` 详情页或其他页面。否则后台巡检会写进用户的浏览历史，污染账号。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
-- **LTX-SKIN-GATED**：`ensureFresh` 和它的延迟回调开头都检查皮肤开启与 `ltxFeature`，任一不满足就不请求。否则首次安装、皮肤默认关闭时就会在后台请求 JAVDB。
+- **LTX-LIST-ONLY**：`LtxIndexManager` 只请求 `TAG_PATH`（`/tags?c7=390`）的分页列表，不请求 `/v/` 详情页或其他页面（分页循环中同时检查 `enabled` 开关）。否则后台巡检会写进用户的浏览历史，污染账号。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
+- **LTX-SKIN-GATED**：`ensureFresh` 和它的延迟回调开头都检查皮肤开启与 `ltxFeature`，任一不满足就不请求；`LtxViewManager.teardown` 在关闭皮肤或停用插件时调用（停用 `ltxFeature` 同步 `WaterfallEngine.refresh()`）。否则首次安装、皮肤默认关闭或停用插件时仍残余样式、过滤类或后台请求。
 - **LTX-BG-NO-FORCE**：后台巡检只调用 `sync(false)`，`sync(true)` 只留给滑轨的 `.jhs-ltx-refresh-btn`。否则每 6 小时都重爬全部分页，请求从 1 次涨到几十次。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-INCR-CAP**：增量巡检保持「当前页出现已收录 ID 即停」和 15 页上限。否则要么漏收新片，要么每次巡检翻完全部分页。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-SEED-TS-ZERO**：首次建库时第 1 页写入的种子索引必须带 `ts = 0`。否则下一次巡检把种子当成完整索引只做增量，第 1 页以后的作品永远不会入库。
@@ -278,7 +282,7 @@
 - **ROUTE-PAGEKEY-NO-HASH**：`pageKey` 只比较 `location.pathname + location.search`。把 hash 算进去后，Fancybox 打开预览和 `switchTab` 写入页签 hash 都会被当成换页，整页重建并丢失详情页预览区。（[ADR-0008](docs/adr/0008-route-events-history-wrap.md)）
 - **BOOT-SINGLE-INIT**：文件末尾只有 `document.readyState === 'loading'` 分支可以执行轻量预守卫，分支外只调用 `init()`。否则 `document-idle` 下这些初始化会与 `init` 重复执行，造成双份注入和重复写库。
 - **ENTRY-IDEMPOTENT**：会被 `init`、`restructureCurrent`、`checkRouteChange` 重复调用的入口必须幂等，重复调用不应重复注入、重复绑定监听或产生额外写入；`FAV.passiveCollect` 的去重窗口见 PASSIVE-DEDUPE-COOLDOWN。否则同一详情页一次加载会出现双份结构与重复采集。
-- **GLOBAL-LISTENER-ONCE**：随开关皮肤可能重复执行的全局监听，用 `documentElement.dataset` 或 `window` 上的标记只绑一次（如 `embyEscCloseBound`、`__rankingClickBound`），回调里按 id 实时查询目标节点。否则反复开关会累积监听器，闭包持有的旧节点被删除后快捷键失效。
+- **GLOBAL-LISTENER-ONCE**：常驻无解绑的全局监听只用标记绑定一次（如 `window.__embyHistoryHooked`、`slashSearchBound`），回调里按 id 实时查询目标节点并按 `enabled` 门控；仅皮肤期间生效的全局监听（`bindRankingClickGuard`/`unbindRankingClickGuard`、`dfBindMouse`/`dfUnbindGlobalListeners`、`ReviewListInfiniteManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`）须在 `removeEmbyDOM` 成对解绑并在 `applySkin(true)` 重新绑定。否则反复开关会累积监听、泄漏关闭后 DOM 引用或让事件在关闭态误触发。
 - **MORPH-MASK-FINALLY**：`setEnabled` 的过渡遮罩要在 `finally` 中注册移除，并保留 1200ms 兜底。否则 `applySkin` 抛异常时 `emby-morphing` 残留，全屏遮罩盖住页面。
 - **DETAIL-REBUILD-VIA-ROOT**：详情页重建必须经 `buildDetailRoot`，由它先调用 `removeDetailDom` 还原预览节点。否则换页后预览节点引用指向游离节点，新页面的预览图不会搬进 Emby 布局。
 
@@ -293,8 +297,8 @@
 ### 首次运行零侵入与搜索框防误填
 
 - **SKIN-ACTIVATION-STRICT**：皮肤激活判定只能是 `localStorage.getItem(STORAGE_KEY) === '1'`，`setEnabled` 只写入 `'1'` 或 `'0'`。改成宽松判定后，首次安装（键不存在）就会接管原生界面。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
-- **OFF-STATE-ZERO-INJECT**：关闭态除切换按钮 `#javdb-emby-toggle` 和它的样式 `#javdb-emby-toggle-css` 外，不得注入皮肤样式 `#javdb-emby-skin`、`emby-skin` 类、顶栏、面板或搜索弹窗。否则首次安装的用户看到的不是原生页面。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
-- **OFF-STATE-FEATURE-REGISTER**：新增在关闭态也运行的功能（放在 `init` 的 `if (enabled)` 之前、`observeMutations` 的 `if (!enabled) return` 之前，或 `checkRouteChange` 的关闭态分支里），必须与皮肤无关，并登记进代码地图本节的关闭态清单。否则关闭态对原生页面的改动无人知晓，也无从评估。
+- **OFF-STATE-ZERO-INJECT**：关闭态除切换按钮 `#javdb-emby-toggle` 和它的样式 `#javdb-emby-toggle-css` 外，不得向原生页面注入皮肤样式 `#javdb-emby-skin`、字体 `<link>`、`emby-skin` 类、顶栏、面板、弹窗、提示条（`showToast` 在 `!enabled` 时直接返回）或触发任何导航拦截与 DOM 改写（`attachCard3D`、`ReviewListInfiniteManager`、`injectMagnetVerifyButtons`、`autoBlockJavdbTranslate`、`tryAgeGate`、`sanitizeSearchInputs`、`ensureImageNoReferrer` 等均在 `!enabled` 时跳过）。否则首次安装或关闭皮肤的用户看到的不是原生页面。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
+- **OFF-STATE-FEATURE-REGISTER**：关闭态仅允许运行不改动原生 DOM 且不劫持导航的后台采集与同步钩子（例如 `FAV.passiveCollect`、`FAV.installListIntercept`、`FAV.syncListMeta` 与 `FavoriteActressManager` 后台同步/采集），新增任何关闭态运行项须登记进代码地图本节的关闭态清单；唯一已登记的运行时关闭例外为无限滚动在关皮肤前已追加的卡片与分页条（#72）。否则关闭态对原生页面产生未登记的 DOM 或行为改动，难以排查。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
 - **OFF-STATE-HOTKEY-GATED**：在关闭态也会绑定、关闭皮肤时不解绑的 `document` 级按键处理（如 `bindSlashSearchShortcut`），必须先检查 `<html>` 带 `emby-skin` 类，再调用 `preventDefault`。否则关闭态下用户在原生页面按的快捷键（如 `/`）会被脚本吞掉。
 - **SEARCH-INPUT-HARDEN-ON-CREATE**：脚本新建的搜索或过滤输入框，要在创建它的 HTML 里写全 `type="search"`、`role="searchbox"`、带 search 语义的 `name`、`autocomplete="off"`、`autocorrect="off"`、`autocapitalize="none"`、`spellcheck="false"`、值为 `true` 的 `data-lpignore`、`data-1p-ignore`、`data-bwignore`，以及 `data-form-type="other"`，并让 `sanitizeSearchInputs` 的选择器能命中它；筛选弹窗挂载后还要调用 `sanitizeSearchInputs(mask)`。否则 Chromium 和密码管理器扩展会把它当成用户名框，回填已保存的 JAVDB 账号、弹出凭据下拉或遮挡筛选选项。
 - **SEARCH-SCRIPT-WRITE-MARK-EDITED**：脚本往 `sanitizeSearchInputs` 管理的搜索框写入非空值时，必须同时设置 `dataset.userEdited = '1'`（如 `FAVUI.mount` 恢复收藏夹关键词）。否则下一批 DOM 突变就会把这个值当成误填清空。
@@ -311,8 +315,8 @@
 - **AGEGATE-NO-HAS-SELECTOR**：年龄模态层的选择器不得使用 `:has()`，含确认链接的模态层用 `closest('.modal')` 上溯取得。不支持 `:has()` 的引擎会让整条选择器列表抛错，连 `.over18-modal` 也查不到，弹窗永远不会被移除。
 - **AGEGATE-UNCLIP-HTML**：移除年龄模态层后必须同时从 `document.documentElement` 移除 `is-clipped`。否则弹窗消失了，页面仍然无法滚动。
 - **AGEGATE-COOKIE-ROOT-PATH**：`over18=1` 必须带 `path=/` 写入。否则 Cookie 只对当前目录生效，其他路径的请求不带它，服务端在那些页面继续输出年龄模态层。（[ADR-0016](docs/adr/0016-age-gate-cookie-instead-of-click.md)）
-- **AGEGATE-MO-CONSTANT-COST**：`tryAgeGate` 必须保持常数开销：先用正则检测 `document.cookie`，缺失时才写入，查找模态层至多两次 `querySelector`，不得遍历节点列表。它在 `observeMutations` 的每一批 DOM 变动里都会执行，重复写 Cookie 或遍历节点会拖慢所有页面。
-- **AGEGATE-POLL-CAP**：`startAgeGate` 的首屏轮询必须保留次数上限。否则不出现年龄弹窗的页面会一直执行定时器。
+- **AGEGATE-MO-CONSTANT-COST**：`tryAgeGate` 与 `startAgeGate` 仅在皮肤开启（`enabled`）下运行；`tryAgeGate` 保持常数开销，通过 `writeAgeGateCookieOnce`（`ageGateCookieAttempted`）每页至多写入一次 Cookie（避免 HttpOnly 不可见 Cookie 反复重写），查找模态层至多两次 `querySelector` 且不遍历节点列表。否则关闭态改动原生页，或在每次 DOM 变动里重复写 Cookie、遍历节点拖慢页面。（[ADR-0016](docs/adr/0016-age-gate-cookie-instead-of-click.md)）
+- **AGEGATE-POLL-CAP**：`startAgeGate` 的首屏轮询必须保留次数上限、`enabled` 门控与 `clearDelayedSkinTimers()` 清理回收。否则不出现年龄弹窗的页面会一直执行定时器，或关闭皮肤后定时器仍触发 DOM 操作。
 
 ### 官方 App 推广条拦截
 
@@ -368,9 +372,9 @@
 ### 布局引擎与原生网格恢复
 
 - 调列数、真实尺寸测量或注册节点的销毁前，先读 [card-layout.md](docs/design/card-layout.md) 的瀑布流与刷新边界。
-- **LAYOUT-REFRESH-EXPLICIT**：卡片在没有子节点增删的情况下改变高度或显隐（展开共演折叠徽章、切换筛选类、调整列宽），或隐藏的瀑布流容器重新显示后，必须调用 `WaterfallEngine.refresh()`。引擎只在子节点增删、图片加载、窗口缩放和字体就绪时自动重排，漏调时绝对定位的卡片会重叠、留空或停在旧宽度。（[ADR-0013](docs/adr/0013-js-masonry-absolute-positioning.md)）
+- **LAYOUT-REFRESH-EXPLICIT**：卡片在没有子节点增删的情况下改变高度或显隐（展开共演折叠徽章、切换筛选类、停用 `ltxFeature` 撤销角标、调整列宽），或隐藏的瀑布流容器重新显示后，必须调用 `WaterfallEngine.refresh()`。引擎只在子节点增删、图片加载、窗口缩放和字体就绪时自动重排，漏调时绝对定位的卡片会重叠、留空或停在旧宽度。（[ADR-0013](docs/adr/0013-js-masonry-absolute-positioning.md)）
 - **LAYOUT-UNREGISTER-BEFORE-DESTROY**：被移除或整体替换的注册节点及其注册子树在销毁前必须先调用 `WaterfallEngine.unregisterTree(scope)`；仅复用同一注册容器而替换其中的卡片，不得据此推断旧容器已泄漏。否则真正销毁的旧节点连同观察器会留在强引用注册表里持续累积。（[ADR-0013](docs/adr/0013-js-masonry-absolute-positioning.md)）
-- **LAYOUT-TEARDOWN-NATIVE-GRID**：`removeEmbyDOM` 必须执行 `WaterfallEngine.unregisterAll` 与 `WaterfallEngine.clearInline`，并移除 `.movie-list` 上的 `emby-masonry`、`emby-dynamic-focus` 类。否则原生网格保留脚本写入的定位和高度，或被按类名判断的调用方重新排版。
+- **LAYOUT-TEARDOWN-NATIVE-GRID**：`removeEmbyDOM` 必须执行 `WaterfallEngine.unregisterAll`、`WaterfallEngine.clearInline`、移除 `.movie-list` 上的 `emby-masonry` 与 `emby-dynamic-focus` 类，并与 `checkRouteChange` 一并调用 `InfiniteScrollManager.stop()`；关闭前已由无限滚动追加进原生列表的卡片与替换后的分页条保留至刷新或换页（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md) 已知例外 #72）。否则原生网格保留脚本写入的定位与高度，或关闭皮肤、换页后仍在后台继续抓取下一页。
 - **LAYOUT-CLEARINLINE-NO-CLASS-FILTER**：`clearInline` 清理 `.movie-list` 及其 `.item` 时不得按 `.emby-masonry` 类筛选。`applyLayout` 先改类后清理，按类筛选会漏掉刚切走瀑布流的列表，残留的容器总高把动态聚焦网格的行撑高，卡片被拉长。
 - **LAYOUT-ENSURE-BEFORE-FILTER**：`restructureGrid` 必须先调用 `ensureLayoutClasses`，再过滤面板内部列表和推荐容器。否则面板内是页面上唯一的 `.movie-list` 时会提前返回，瀑布流残留清不到。
 - **LAYOUT-ENGINE-CHILDLIST-ONLY**：引擎为容器注册的 `MutationObserver` 只监听 `childList` 与 `subtree`，不开 `attributes`。引擎每趟都写卡片的 `style`，卡牌倾斜在鼠标移动时也持续写内联样式，属性观察会让整列重排连续触发。
@@ -379,7 +383,7 @@
 
 ### 卡牌倾斜
 
-- **TILT-BIND-ONCE**：`attachCard3D` 绑定前检查 `box.dataset.tilt`，`attachCompactPoster3D` 检查 `poster.dataset.cpTilt`，已绑定就返回。否则每次网格重建都给同一张卡累加一组监听，一帧多次写样式并重复触发悬停大图。
+- **TILT-BIND-ONCE**：`attachCard3D` 绑定前检查 `box.dataset.tilt` 且确认皮肤处于开启状态（`enabled`），`attachCompactPoster3D` 检查 `poster.dataset.cpTilt`，已绑定或关闭态即返回。否则关闭态误绑原生卡片，或每次网格重建给同一张卡累加监听。
 - **TILT-RAF-WRITE**：`mousemove` 回调只做计算，样式写入放进 `requestAnimationFrame`，并先 `cancelAnimationFrame` 上一帧。否则高回报率鼠标下每帧多次写样式，悬停时掉帧。
 - **TILT-LEAVE-RESET**：`mouseleave` 必须取消挂起的帧并清空内联 `transform`。否则卡片停在倾斜放大态，或挂起的帧在离开后又把倾斜写回去。
 - **TILT-BOX-LAYOUT-ITEM**：倾斜 `transform` 只写在 `.box`（或调用方传入的卡片元素）上，瀑布流位移和动态聚焦缩放留在 `.item`。否则倾斜覆盖 `WaterfallEngine` 的 `translate3d` 或 `is-focus` / `is-near` 缩放，卡片错位。
@@ -401,7 +405,7 @@
 - **DF-HIDE-VIA-FN**：收起悬停大图一律调用 `dfPopupHide`，不直接移除 `.show`。否则延迟计时和短视频预览不会停止，卡片的原生 `title` 也不会还原。
 - **DF-SWITCHTAB-CLEAR**：`switchTab` 在切换视图前调用 `dfPopupHide(true)`。否则切到收藏夹、手气不错、画廊或 TOP250 之后，DOM 里还留着上一部影片的标题和元数据。
 - **DF-ITEM-BEFORE-GATE**：`dfHoverStart` 在检查 `dfPreviewOn()` 之前写入 `dfPopup.item`。否则关闭悬停大图后全局巡检不再跟踪当前卡片，一旦丢失 `mouseleave`，动态聚焦的缩放收不回来。
-- **DF-PATROL-KEEP**：`dfBindMouse` 注册的全局 `mousemove` 巡检和 `ensureDfPreview` 注册的捕获阶段 `scroll` 收起始终保留，分别由 `dfPopup.mouseBound`、`dfPopup.scrollBound` 保证只绑定一次。缺少它们，网格重建后缩放会卡住、滚动后 fixed 气泡与卡片错位；重复绑定则每重建一次气泡就多一组监听。（设计说明：`docs/design/native-ui.md`）
+- **DF-PATROL-KEEP**：`dfBindMouse` 注册的全局 `mousemove` 巡检与 `ensureDfPreview` 注册的捕获阶段 `scroll` 收起由 `dfPopup.mouseBound`、`dfPopup.scrollBound` 防止开启期间重复绑定；关闭皮肤时必须经 `removeEmbyDOM` 调用 `dfUnbindGlobalListeners()` 统一解绑并在重新开启时按需重绑。缺少它们则网格重建后缩放卡住、滚动后气泡错位，漏解绑则在关闭态残留监听或反复累积。（设计说明：`docs/design/native-ui.md`）
 - **DF-POPUP-REUSE-SRC**：气泡图片取卡片已加载的 `currentSrc || src`，只有开启无水印封面时才经 `JavdbAppCoverService.upgradePopupImg` 升级。否则每次悬停都请求一张大图，光标快速扫过网格时对图床发出大量请求。
 - **DF-CHROME-CLEANUP**：`#emby-df-preview`、`#emby-df-scrim`、`#emby-detail-video-pop` 保留在 `SKIN_CHROME_SEL` 和 `removeEmbyDOM` 的清理列表中。否则气泡和弹窗的内容变化会触发全局 MutationObserver 重构，关闭皮肤后节点和播放残留。
 
@@ -532,7 +536,7 @@
 - **MAGNET-VERIFY-ANON**：`WhatslinkVerifier.query` 的请求保持只读 `GET` 与 `anonymous: true`。否则请求会携带并保存 whatslink.info 的 Cookie，第三方能把用户的多次查询关联起来。
 - **MAGNET-SHOT-NOREFERRER**：Whatslink 弹窗的大图 `.jhs-whatslink-hero` 和每张缩略图都在 HTML 模板里直接写 `referrerpolicy="no-referrer"`，不依赖 `ensureImageNoReferrer` 事后补属性。否则缩略图在挂入文档前就开始加载，第一次请求带着 JAVDB 的 Referer，截图可能被图床防盗链拒绝。
 - **MAGNET-BTN-DEDUP**：`injectMagnetVerifyButtons` 处理每一行前先检查行内是否已有 `.jhs-verify-btn`，有就跳过。否则按钮插入触发的详情页增量重建会再次插按钮，观察器自触发循环。
-- **MAGNET-BTN-BULMA**：「在线验证」按钮只用 JAVDB 原生 Bulma 类 `button is-info is-small is-outlined` 决定外观，不依赖皮肤样式。否则皮肤关闭、`#javdb-emby-skin` 不存在时按钮失去外观。
+- **MAGNET-BTN-BULMA**：`injectMagnetVerifyButtons` 仅在皮肤开启时注入「在线验证」按钮并仍沿用 JAVDB 原生 Bulma 类 `button is-info is-small is-outlined`，关闭皮肤时经 `removeEmbyDOM` 清理 `.jhs-verify-btn` 并调用 `WhatslinkVerifier.close()` 关闭弹窗。否则关闭态侵入原生磁力行，或关闭皮肤后弹窗及按键监听残留。
 - **MAGNET-NATIVE-UNTOUCHED**：按钮只插在原生下载链接之后或按钮容器末尾，不改动「複製」「下載」的节点和事件。否则脚本异常或第三方故障会连带破坏原生的复制与下载。
 - **MAGNET-VERIFY-LOADING-GUARD**：请求进行中按钮保持 `is-loading`，点击处理函数遇到 `is-loading` 直接返回。否则连点会对同一磁力重复发请求、反复重建弹窗。
 - **MAGNET-MODAL-KEY-UNBIND**：关闭 Whatslink 弹窗时解绑 `document` 上的 `keydown` 监听，监听器发现 `.jhs-whatslink-overlay` 已不在文档中时也自行解绑。否则每打开一次就多留一个全局监听，换页后仍在响应方向键和 `Esc`。
@@ -543,8 +547,8 @@
 - **GALLERY-PATH-STRIP**：画廊记录的 `previewUrl`、`coverUrl` 只存去掉域名的路径，封面经 `curCoverRel` 先读 `data-javdb-app-cover-orig` 再读 `src`。否则无水印封面的会话级 `blob:` 地址写进库，下次打开画廊时封面加载失败。（[ADR-0036](docs/adr/0036-gallery-id-vid-and-stripped-src.md)）
 - **GALLERY-NONIMAGE-EMPTY**：`fancySrc` 遇到非图片帧必须返回空串：实例分支检查 `slide.type` 和地址扩展名，DOM 分支在存在激活滑块时只在该滑块内找图。否则停在预告片帧时会把相邻剧照写进画廊。（设计说明：`docs/design/media-sources.md`）
 - **GALLERY-DISCOVERY-SOURCES**：灯箱发现保留全部触发来源（`fbObserver`、`window.__embySyncGalleryCollect`、`[data-fancybox]` 点击补查、`fullscreenchange`、`pageshow`），`syncGalleryObserver` 每次自己查询 DOM，并在 `document.body` 被替换时重新挂按钮和 `observe`。否则 `body` 被替换、bfcache 恢复或灯箱延迟创建时按钮不出现。（设计说明：`docs/design/media-sources.md`）
-- **GALLERY-KEEP-OBSERVER**：`fbObserver` 不在 `beforeunload` 断开，按钮也不在那时移除，`pagehide` 只调用 `stopPoll`。否则点击 `magnet:` 链接或从 bfcache 返回后，画廊收藏按钮不再出现。
-- **GALLERY-POLL-GATED**：只在皮肤开启、位于详情页、灯箱打开三项同时满足时轮询，`poll` 发现任一项不满足立即 `stopPoll`。否则定时器在后台空转，皮肤关闭后按钮还会出现在原生灯箱上。轮询周期按响应性与持续 DOM 读取成本评估，不能为追求更快而取消启停条件。（设计说明：`docs/design/media-sources.md`）
+- **GALLERY-KEEP-OBSERVER**：皮肤开启期间 `fbObserver` 不在 `beforeunload` 断开、按钮也不在此时移除，`pagehide` 只调用 `stopPoll`；`initGalleryCollect` 仅在皮肤启用时挂载，关闭皮肤时由 `removeEmbyDOM` 调用 `FAVUI.teardownGalleryCollect()` 停止轮询、断开 `fbObserver` 并移除 `#efav-gallery-collect`。否则点击 `magnet:` 或从 bfcache 返回后按钮不再出现，或关闭态仍保留观察器并出现在原生灯箱上。
+- **GALLERY-POLL-GATED**：只在皮肤开启、位于详情页、灯箱打开三项同时满足时轮询，`poll` 发现任一项不满足立即 `stopPoll`，皮肤关闭时并经 `FAVUI.teardownGalleryCollect()` 立即回收按钮与监听。否则定时器在后台空转，皮肤关闭后按钮还会出现在原生灯箱上。轮询周期按响应性与持续 DOM 读取成本评估，不能为追求更快而取消启停条件。（设计说明：`docs/design/media-sources.md`）
 - **GALLERY-STATE-SYNC-SET**：按钮的收藏状态只由 `FAV.isCollected` 同步决定，文字与 `saved` 类只由 `paintSaved` 设置；写库只走 `FAV.dbPutGallery` / `FAV.dbDeleteGallery` 的包装。否则快速翻图时异步查询的结果会显示到别的图上，绕过包装写库会让 `collectedSet` 与库不一致。
 - **GALLERY-FULLSCREEN-HOST**：`document.fullscreenElement` 包含灯箱容器时，`ensureBtnMounted` 把按钮移进全屏元素，退出全屏后挂回 `body`。否则全屏元素进入 Top Layer，按钮无论 `z-index` 多大都看不到。
 - **GALLERY-STATE-TRISTATE**：`collectedSet` 维护三态 `galleryState`（`'loading'` / `'ready'` / `'error'`）与 `ensureGalleryReady(forceRetry)`；详情页和画廊灯箱在按钮点击处维护忙锁，非 `'ready'` 时先等待加载或重试（对应 `.is-loading` / `.is-error` 态）且不写库，结束后按当前停驻的图片 ID 重绘；`dbPutGallery` 写入前调用 `dbGetGallery(id)` 复核，避免覆盖已有同键记录。否则索引尚未加载或加载失败时点击会静默丢写入，快速切图后写入错位或覆盖原有画廊条目。

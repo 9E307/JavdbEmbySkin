@@ -34,7 +34,7 @@ JavdbAppCoverService ───────────────────�
 | `downloadRouteMedia` | 否 | 否 | 否 | 否 | 下载 signal 直接 abort 当前底层请求 | 实际用 `__gmRawXhr`；整段 arraybuffer、进度回调及 HLS 分片由下载器自行管理 |
 | 普通 `HdTrailerService.gmReq` | 否 | 否 | 单次 HTTP 无 | 否 | 自有 signal 与句柄 | 普通解析同样 raw；番号级分享属于 `resolve.inFlightMap`，线路结果另由 `resolveCache` 管理 |
 
-`embyNetRun(null, worker)` 不登记 Promise，却仍执行 worker；因此“旁路单飞”不等于“自动禁用重试”。重试最多三次尝试，只匹配 429、503 及其对应错误文案，不把 401、403、超时或一般网络错误纳入退避。Range 和流式仅出现在特定探测、loader、下载路径，不能拿来解释普通 `HdTrailerService.gmReq`：后者选择 raw，是因为它已有渐进通知、番号级 `inFlightMap` 和独立 `resolveCache`，不需要把解析页纳入全局文本 memo 或通用重试。
+`embyNetRun(null, worker)` 不登记 Promise，却仍执行 worker；因此“旁路单飞”不等于“自动禁用重试”。重试最多三次尝试，仅判定精确状态码 `429`/`503`（无 `status` 时仅匹配 `^HTTP\s+(?:429|503)\b` 前缀，不做泛子串匹配以免含 `-429`/`-503` 的番号误触），不把 401、403、超时或一般网络错误纳入退避；TOP250 评分补抓队列 `processScoreQueue` 与详情同步 `syncTop250Details` 另共享 5 分钟 `topSyncCooldown` 冷却窗口，任一端遇 429、403 或 Cloudflare 挑战即同时制动。Range 和流式仅出现在特定探测、loader、下载路径，不能拿来解释普通 `HdTrailerService.gmReq`：后者选择 raw，是因为它已有渐进通知、番号级 `inFlightMap` 和独立 `resolveCache`，不需要把解析页纳入全局文本 memo 或通用重试。
 
 `Referer`、`Origin`、`User-Agent` 等头由调用方提供并承担适用域名判断，调度层只透传，不统一添加或改写。`probeUrl` 的 1 字节 Range、短时探测以及 HLS loader 的 Referer 都属于调用方策略，不是调度器自动行为。
 

@@ -129,7 +129,7 @@
 
 - 职责：用户打开详情页时用当前文档刷新在库作品的官方字段和标记，维护元数据纠错差异层与自愈，并统一各删除路径的用户资产保留判定。
 - 入口：`FAV —— 收藏夹数据模块`、`元数据自定义纠错与自愈引擎`、`元数据自定义与纠错自愈引擎 (Metadata Editor & Self-Healing UI)`、`风格两级设置系统`（设置中心，含 `renderFullMetaCorrectList`、`runBatchCloudCheck`）
-- 关键标识符：`passiveCollect`、`runPassiveCollect`、`diffDetail`、`fillDetailFromPage`、`tryAutoHealCustomMeta`、`getEffectiveMovie`、`hasWorkNote`、`workNoteCodeSet`、`legacyWorkNote`、`syncWithSaveListModal`、`runBatchCloudCheck`、`setupDetailMetaEditor`
+- 关键标识符：`passiveCollect`、`runPassiveCollect`、`applyAndCommitListChange`、`diffDetail`、`fillDetailFromPage`、`tryAutoHealCustomMeta`、`getEffectiveMovie`、`isValidDetailHref`、`normCodeKey`、`resolveDetailHrefByCode`、`hasWorkNote`、`workNoteCodeSet`、`legacyWorkNote`、`syncWithSaveListModal`、`renderFullMetaCorrectList`、`runBatchCloudCheck`、`setupDetailMetaEditor`
 - 存储：`movies` 仓库的 `customMeta`、`customCover`、旧版 `notes` 字段；`notes` 仓库中 `code:` 前缀的作品备注
 - 联动：新增删除作品记录的路径要复用四项保留判定和删除前复核；不在库作品的页面数据落在 `Top250ViewManager.cacheMovieDetail`；`passiveCollect` 的调用点在 `init`、`restructureDetail` 和 `checkRouteChange`。
 - 决策：[ADR-0007](../adr/0007-custom-meta-overlay.md)。
@@ -140,7 +140,7 @@
 
 - 职责：从页面 DOM 推断登录三态，拦截未登录时的写操作与同步，识别写请求和同步读请求落到登录页的情况，并清理无归属的作品记录。
 - 入口：`全局基础工具函数（HTML转义与安全实体属性解析）`（`getJavdbLoginState`）、`FAV —— 收藏夹数据模块`（`dbPurgeOrphanMovies`、`throttledFetch`）、`FAVUI —— 收藏夹界面模块`（`reload` 触发自动清洗）、`风格两级设置系统`（`#btn-data-purge`）
-- 关键标识符：`getJavdbLoginState`、`isJavdbUserLoggedIn`、`dbPurgeOrphanMovies`、`workNoteCodeSet`、`legacyWorkNote`、`throttledFetch`、`LOGIN_REQUIRED`、`updateCoverReviewStatus`、`remoteToggleFavorite`、`handleCircleClick`、`openNativeSaveList`、`attachCoverStatusAndPreview`
+- 关键标识符：`getJavdbLoginState`、`isJavdbUserLoggedIn`、`dbPurgeOrphanMovies`（含 `returnDetail` 明细对象 `{ total, pureOrphans, unlinkedStatus }`）、`workNoteCodeSet`、`legacyWorkNote`、`throttledFetch`、`LOGIN_REQUIRED`、`updateCoverReviewStatus`、`remoteToggleFavorite`、`handleCircleClick`、`openNativeSaveList`、`attachCoverStatusAndPreview`
 - 联动：新增写 JAVDB 或写本地清单、标记、关注的入口时，UI 层和底层函数各加 `isJavdbUserLoggedIn()` 检查；JAVDB 导航栏改版时同步核对 `getJavdbLoginState` 的选择器和登出文字（多语言页面解析）。
 - 决策：[ADR-0020](../adr/0020-tri-state-login-detection.md)、[ADR-0041](../adr/0041-orphan-purge-exemptions.md)。
 
@@ -170,7 +170,7 @@
 
 - 职责：抓取用户的清单、想看/看过列表和评分分桶页、收藏女优页，只在抓取完整时收敛本地数据；处理用户点击触发的标记和演员收藏写入；为评论与相关清单提供无限加载。
 - 入口：`FAV —— 收藏夹数据模块`（`runSync`、`syncReviewStatus` 等）、`FavoriteActressManager`、`ReviewListInfiniteManager`、`详情页预览视频悬停播放控制器 (Detail Video Preview)`（其中的「快捷标记与预览大图挂载与事件」段，`updateCoverReviewStatus` 在此）、`FAVUI —— 收藏夹界面模块`（`openCollectModal`、`openSyncListSelect`）。
-- 关键标识符：`runSync`、`syncReviewStatus`、`fetchReviewVideos`、`findReviewNextPage`、`throttledFetch`、`isSameListFinalUrl`、`protectedListIds`、`fetchAllListIndex`、`syncListMeta`、`updateCoverReviewStatus`、`FavoriteActressManager`（`ensureLoaded`、`reloadFromDb`、`resetMemory`、`markBadges`）、`remoteToggleFavorite`、`ReviewListInfiniteManager`。
+- 关键标识符：`runSync`、`syncReviewStatus`、`fetchReviewVideos`、`findReviewNextPage`、`throttledFetch`、`isSameListFinalUrl`、`protectedListIds`、`fetchAllListIndex`、`syncListMeta`、`updateCoverReviewStatus`、`FavoriteActressManager`（`ensureLoaded`、`reloadFromDb`、`resetMemory`、`markBadges`、`starIdNamesMap`、`uncollectedStarIds`、`isLikelyStarId`）、`remoteToggleFavorite`、`ReviewListInfiniteManager`（`init`、`teardown`）。
 - 存储：IndexedDB `movies`（`listIds`、`reviewStatus`、`userScore`、`listSyncedAt`、`reviewSyncedAt`）、`lists`、`meta`（`lastFullSync`、`fav_actresses`）、`notes`（`workNoteCodeSet` 读取）；`localStorage` 的 `LAST_SYNC_KEY`、`LAST_ATTEMPT_KEY`、`LAST_ONLINE_COUNT_KEY`、`efavSyncSelList`、`javdbEmbyConcurrency`（旧版 `javdb_fav_actresses` 启动时迁入 `meta.fav_actresses`）。
 - 联动：被动采集与用户数据保护（`workNoteCodeSet`、`legacyWorkNote`）；登录态与孤儿清洗；本地存储（`dbBulkWrite`、`dbReplaceLists`、`clearAll` 调 `FavoriteActressManager.resetMemory`，`importJSON` 并集写回后调 `reloadFromDb`）；演员资料（`ActressService.getAliases`）；SPA 路由（`checkRouteChange` 触发 `syncListMeta`、`harvestFromDoc`、`autoHarvestActorPage`）；`FAV.installListIntercept` 写入的 `listSyncedAt`。
 - 决策：[ADR-0046](../adr/0046-sync-completeness-scope.md)。
@@ -180,17 +180,17 @@
 #### 排行榜与 TOP250
 
 - 职责：接管 TOP250 与热播榜入口，按网页会话优先、移动端令牌兜底加载榜单，后台用移动端接口补全详情并只回写已收藏作品。
-- 入口：`TOP250 与热播榜单管理器 (Top250ViewManager)`、`路由变化监听（javdb 局部刷新）`（`normalizeRankingHash` 与排行榜点击拦截）、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅非会员且开启绕过限制时生效）`、`首页 / 手氣不錯 / 收藏夹 切换（顶层函数，供 buildChrome 与 FAVUI.filterByDetail 跨闭包调用）`（`switchTab` 写 hash、离开时 `abortSync`）。
-- 关键标识符：`Top250ViewManager`、`loadData`、`top250LoadSeq`、`top250ReloadPending`、`fetchFullTop`、`fetchTop`、`fetchOfficialTop`、`fetchTopViaMobileApi`、`fetchPlayback`、`fetchOfficialPlayback`、`fetchPlaybackViaMobileApi`、`classifyMobileJwtError`、`parseOfficialRankingDoc`、`switchMode`、`syncTop250Details`、`updateImgServer`、`loginAccount`、`showLoginModal`、`abortSync`、`hookNativePage`、`isReferrerRankingPath`、`normalizeRankingHash`、`renderNativeRankingUI`。
+- 入口：`TOP250 与热播榜单管理器 (Top250ViewManager)`、`路由变化监听（javdb 局部刷新）`（`normalizeRankingHash` 与排行榜点击拦截）、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅皮肤开启、非会员且开启绕过限制时生效）`、`首页 / 手氣不錯 / 收藏夹 切换（顶层函数，供 buildChrome 与 FAVUI.filterByDetail 跨闭包调用）`（`switchTab` 写 hash、离开时 `abortSync`）。
+- 关键标识符：`Top250ViewManager`、`unmount`、`loadData`、`top250LoadSeq`、`top250ReloadPending`、`cachedBoardAwardName`、`topSyncCooldown`、`#t250-partial-banner`、`fetchFullTop`、`fetchTop`、`fetchOfficialTop`、`fetchTopViaMobileApi`、`fetchPlayback`、`fetchOfficialPlayback`、`fetchPlaybackViaMobileApi`、`classifyMobileJwtError`、`parseOfficialRankingDoc`、`switchMode`、`syncTop250Details`、`processScoreQueue`、`updateImgServer`、`loginAccount`、`showLoginModal`、`abortSync`、`hookNativePage`、`isReferrerRankingPath`、`normalizeRankingHash`。
 - 存储：IndexedDB 库 `javdb_top250_cache` 的仓库 `cache_items`（键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；GM 存储 `APP_AUTH_KEY`；`localStorage` 的 `javdbEmbyConcurrency`、`jb_jdsignature`；收藏库 `movies`（只回写已收藏作品）。
-- 联动：VIP 302 规避（`/plans` 守卫、`reviewListInfinite` 插件、`isJavdbVipUser`）；`ReviewListInfiniteManager.getSignature`；`FAVUI.buildCard` 与 `FAVUI.openFilterModal('top250')`；`buildHomeTabs` 按 hash 恢复视图；凭据与备份安全（令牌存取）。
+- 联动：VIP 302 规避（`/plans` 守卫、`reviewListInfinite` 插件、`isJavdbVipUser`）；`ReviewListInfiniteManager.getSignature`；`FAVUI.buildCard` 与 `FAVUI.openFilterModal('top250')`；`buildHomeTabs` 按 hash 恢复视图；`removeEmbyDOM` 调用 `Top250ViewManager.unmount()`（`fetchFullTop` 在分页间核对 `expectedSeq` / `enabled` / `currentContainer` 提前中止）；凭据与备份安全（令牌存取）。
 - 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)、[ADR-0011](../adr/0011-top250-web-session-first.md)。
 - 外部服务：`jdforrepam.com`。
 
 #### 拦截墙改道与播放站
 
 - 职责：非会员被服务端 302 到 `/plans` 会员页时，按查询串和来源把页面改道到 LTX 标签页或脚本接管的榜单宿主页；详情页多源外部播放按钮、播放站与信息站配置、片源在线检测。
-- 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅非会员且开启绕过限制时生效）`、`外部播放站点服务 (预设站点 + 用户自定义网址)`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)`、`播放站点 LOGO 色彩实时提取与自适应渲染引擎 (动态 Canvas 采样 + GM 跨域穿透 + 本地持久化缓存)`、`路由变化监听（javdb 局部刷新）`
+- 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅皮肤开启、非会员且开启绕过限制时生效）`、`外部播放站点服务 (预设站点 + 用户自定义网址)`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)`、`播放站点 LOGO 色彩实时提取与自适应渲染引擎 (动态 Canvas 采样 + GM 跨域穿透 + 本地持久化缓存)`、`路由变化监听（javdb 局部刷新）`
 - 关键标识符：`isJavdbVipUser`、`isLtxRouteText`、`isReferrerRankingPath`、`getReferrerPathname`、`checkRouteChange`、`sanitizeSiteConfigs`、`DEFAULT_PLAY_SITES`、`getPlaySiteConfigs`、`buildSitePlayUrl`、`buildInfoSitesHtml`、`buildDetailPlayDropdownHtml`、`bindPlayDropdownEvents`、`checkSiteAvailability`、`extractNativePlayInfo`、`rebuildDetailPlayButton`
 - 存储：`localStorage` 键 `javdb_play_sites`、`javdb_info_sites`、`javdb_preferred_play_site`、`javdb_is_vip`（脚本只读）；插件开关 `javdb_plugin_reviewListInfinite`、`javdb_plugin_otherSite`、`javdb_plugin_infoSites`；会话内存 `siteAvailabilityCache`。
 - 联动：`handleTop` / `handlePlayback` 的识别在 `Top250ViewManager.hookNativePage`、`checkRouteChange`、`applySkin`（TOP250 子系统）；LTX 按钮的点击拦截在 `LtxViewManager.initClickGuards`；备份的 `collectAllConfig` / `restoreAllConfig`（`playSites`、`infoSites` 和设置白名单，经 `sanitizeSiteConfigs` 做结构校验）；设置中心「外部网站」页的 `renderFullSiteList`、`renderFullInfoSiteList`；站点 Logo 加载失败的降级在 `handleImgFallback`；`setPluginEnabled` 的 `otherSite` 分支调用 `rebuildDetailPlayButton`。
@@ -201,18 +201,18 @@
 
 - 职责：鉴权页面整体避让，图片元素级免 Referer，抽屉登出走 Rails 原生流程并清理本地令牌，代点原生带确认的链接。
 - 入口：IIFE 开头的鉴权路由守卫（注释「鉴权路由严格避让守卫」）、`元素级 Referrer 免疫守卫：根治 c0.jdbstatic.com 等图床 403 Forbidden 防盗链阻断`、`原版账号菜单提取：从隐藏的 javdb navbar 中找到用户相关的菜单项，`、`构建左侧抽屉 + 顶部栏`、`路由变化监听（javdb 局部刷新）`、`详情页数据提取与构建`（`handleCircleClick`）。
-- 关键标识符：`ensureImageNoReferrer`、`observeMutations`、`buildAccountMenuHtml`、`buildChrome`、`.emby-logout-action`、`getJavdbLoginState`、`isJavdbUserLoggedIn`、`handleCircleClick`、`findLiveNativeReviewButton`、`extractReviewButtons`。
+- 关键标识符：`isAuthRoute`、`ensureImageNoReferrer`、`observeMutations`、`bindRankingClickGuard`、`unbindRankingClickGuard`、`buildAccountMenuHtml`、`buildChrome`、`.emby-logout-action`、`getJavdbLoginState`、`isJavdbUserLoggedIn`、`handleCircleClick`、`findLiveNativeReviewButton`、`extractReviewButtons`。
 - 存储：登出时删除 `localStorage` 遗留键 `jb_saved_username`、`jb_appAuthorization`，并经 `secretRemove` 清除 GM 存储里的 `APP_AUTH_KEY`。
-- 联动：DOM 观察器（`observeMutations` 的新增节点扫描）；登录态与孤儿清洗（`getJavdbLoginState` 三态）；凭据与备份安全（`secretRemove`）；年龄弹窗与搜索框清理都排在鉴权守卫之后。
+- 联动：DOM 观察器（`observeMutations` 的新增节点扫描）；登录态与孤儿清洗（`getJavdbLoginState` 三态）；凭据与备份安全（`secretRemove`）；`removeEmbyDOM` 还原图片 `referrerpolicy` 并解绑排行榜点击拦截；年龄弹窗与搜索框清理都排在鉴权守卫与 `enabled` 检查之后。
 - 决策：[ADR-0014](../adr/0014-element-level-no-referrer.md)。
 
 #### LTX 专区
 
 - 职责：从 `/tags?c7=390` 维护本地 LTX 作品索引，据此给卡片加「✦ LTX」角标、提供页内与收藏夹 LTX 筛选和首页 LTX 滑轨，并在详情页标注 LTX 磁力行。
 - 入口：`LTX 影片专区索引管理器 (LtxIndexManager)`、`LTX 专区全景视图管理器 (LtxViewManager - 多合一综合全景架构)`、`LTX 影片全景交互与紫晶霓虹徽章`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)`
-- 关键标识符：`LtxIndexManager`、`LtxIndexManager.sync`、`LtxIndexManager.ensureFresh`、`fetchTagPage`、`parseItemsFromDoc`、`harvestCurrentDoc`、`LtxViewManager`、`applyToItem`、`toggleFilter`、`initClickGuards`、`renderHomeRail`、`enhanceDetailPage`
+- 关键标识符：`LtxIndexManager`、`LtxIndexManager.sync`、`LtxIndexManager.ensureFresh`、`fetchTagPage`、`parseItemsFromDoc`、`harvestCurrentDoc`、`LtxViewManager`、`applyToItem`、`toggleFilter`、`initClickGuards`、`renderHomeRail`、`enhanceDetailPage`、`teardown`
 - 存储：`INDEX_KEY`（`GM_setValue` 与 `localStorage` 各存一份，不在 `SET_KEYS`，不进备份）；`localStorage` 键 `jhs_ltx_rail_collapsed`、`jhs_ltx_last_fail_at`、`jhs_ltx_rate_limit_at`；插件键 `javdb_plugin_ltxFeature`、`javdb_plugin_ltxRail`、`javdb_plugin_reviewListInfinite`；收藏夹的 `state.ltxOnly` 随 FAVUI 的 `STATE_KEY` 存在 `sessionStorage`。
-- 联动：`enhanceCardItem` 与收藏夹卡片渲染调用 `applyToItem`；`restructureGrid` 末尾调用 `renderHomeRail`、`updateNativeFilterButton`；`WaterfallEngine` 的 `visibleItems` 排除非命中卡片；`SKIN_CHROME_SEL` 与 `removeEmbyDOM` 里的 `jhs-ltx-rail`；`setPluginEnabled` 的 `ltxFeature` / `ltxRail` 分支；`applySkin` 与 `checkRouteChange` 调用 `ensureFresh`；`DEFAULT_INFO_SITES` / `getInfoSiteConfigs` 的 ltxlib 模板；`/plans` 守卫与 `isLtxRouteText`；收藏夹工具栏 `#efav-ltx-btn` 与筛选管线。
+- 联动：`enhanceCardItem` 与收藏夹卡片渲染调用 `applyToItem`；`restructureGrid` 末尾调用 `renderHomeRail`、`updateNativeFilterButton`；`WaterfallEngine` 的 `visibleItems` 排除非命中卡片；`SKIN_CHROME_SEL` 与 `removeEmbyDOM` 里的 `jhs-ltx-rail` 和 `LtxViewManager.teardown()`；`setPluginEnabled` 的 `ltxFeature`（停用时调用 `teardown()` 与 `WaterfallEngine.refresh()`） / `ltxRail` 分支；`LtxIndexManager.sync` 分页间检查 `enabled`；`applySkin` 与 `checkRouteChange` 调用 `ensureFresh`；`DEFAULT_INFO_SITES` / `getInfoSiteConfigs` 的 ltxlib 模板；`/plans` 守卫与 `isLtxRouteText`；收藏夹工具栏 `#efav-ltx-btn` 与筛选管线。
 - 决策：[ADR-0034](../adr/0034-ltx-local-index-from-tag-list.md)。
 
 ### 四、皮肤生命周期与原生页面
@@ -221,9 +221,9 @@
 
 - 职责：负责脚本启动、皮肤开关（一次性注入与整体复原），以及无刷新换页的识别和按新页面重建。
 - 入口：`初始化入口`、`皮肤启用 / 关闭`、`还原：移除所有注入的 Emby 结构，恢复 javdb 原样`、`路由变化监听（javdb 局部刷新）`、`页面路由分发`、`浮动开关按钮`、`皮肤切换过渡遮罩（解决瞬间切换的生硬感与卡顿感知）`
-- 关键标识符：`init`、`setEnabled`、`applySkin`、`removeEmbyDOM`、`checkRouteChange`、`pageKey`、`restructureCurrent`、`buildDetailRoot`、`removeDetailDom`、`syncNativeOverlayGuard`、`NATIVE_OVERLAY_SEL`、`normalizeRankingHash`、`window.__embyHistoryHooked`
+- 关键标识符：`init`、`setEnabled`、`applySkin`、`removeEmbyDOM`、`clearDelayedSkinTimers`、`checkRouteChange`、`pageKey`、`restructureCurrent`、`buildDetailRoot`、`removeDetailDom`、`syncNativeOverlayGuard`、`NATIVE_OVERLAY_SEL`、`normalizeRankingHash`、`window.__embyHistoryHooked`、`InfiniteScrollManager.stop`、`ReviewListInfiniteManager.teardown`、`Top250ViewManager.unmount`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`、`dfUnbindGlobalListeners`、`unbindRankingClickGuard`
 - 存储：`STORAGE_KEY`（`localStorage`，值为 `'1'` 时皮肤开启）
-- 联动：脚本入口的域名守卫与鉴权路由守卫；新增注入节点、监听、Observer 或 `<html>` 状态类时登记到 `removeEmbyDOM`（自管浮层还要加入 `SKIN_CHROME_SEL`）；`applySkin` 调用的 `buildChrome`、`applySettings`、`setupFancyboxGuard`、`setupNativeOverlayGuard`；换页分支里的 `InfiniteScrollManager.init`、`FAV.passiveCollect`、`Top250ViewManager.hookNativePage`、`LtxIndexManager.ensureFresh`，这些入口需保持幂等。
+- 联动：脚本入口的域名守卫与鉴权路由守卫（开启态下 `checkRouteChange` 切入鉴权路由刷新，离开详情页时调用 `DetailVideoPreview.destroy()`、`dfPopupHide(true)`、`removeDetailDom()` 与 `ReviewListInfiniteManager.teardown()`）；新增注入节点（含 `#emby-font-*` 字体与样式节点）、皮肤定时器（经 `clearDelayedSkinTimers` 回收）、监听、Observer 或 `<html>` 状态类时登记到 `removeEmbyDOM`（自管浮层还要加入 `SKIN_CHROME_SEL`）；`applySkin` 调用的 `buildChrome`、`applySettings`、`setupFancyboxGuard`、`setupNativeOverlayGuard`、`bindRankingClickGuard`、`dfBindMouse`、`FAVUI.initGalleryCollect`；换页分支里的 `InfiniteScrollManager.stop`、`InfiniteScrollManager.init`、`FAV.passiveCollect`、`Top250ViewManager.hookNativePage`、`LtxIndexManager.ensureFresh`，这些入口需保持幂等。
 - 决策：[ADR-0008](../adr/0008-route-events-history-wrap.md)。
 
 #### DOM 观察器与递归守卫
@@ -236,12 +236,12 @@
 
 #### 首次运行零侵入与搜索框防误填
 
-- 职责：决定皮肤是否激活并提供左下角切换按钮，划定皮肤关闭时仍运行的增强；改写搜索框属性、清空浏览器误填的账号，在搜索提交和页面卸载时清空凭据输入框，克隆原生搜索栏作为搜索弹窗。
+- 职责：决定皮肤是否激活并提供左下角切换按钮，划定皮肤关闭时仅运行的无 DOM 侵入后台任务；改写搜索框属性、清空浏览器误填的账号，在搜索提交和页面卸载时清空凭据输入框，克隆原生搜索栏作为搜索弹窗。
 - 入口：`初始化入口`、`浮动开关按钮`、`皮肤启用 / 关闭`、`搜索与凭据自动填充防御`、`搜索弹窗：点击搜索框 → 屏幕正中，内容模糊为背景，仅突出搜索框`、`路由变化监听（javdb 局部刷新）`（`observeMutations` 与 `checkRouteChange`）；CSS 区的 `搜索弹窗（点击搜索框 → 屏幕正中，内容模糊为背景）`。`STORAGE_KEY` 和 `enabled` 声明在 `增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)` 分节的上方。
 - 关键标识符：`STORAGE_KEY`、`enabled`、`init`、`setEnabled`、`injectToggle`、`sanitizeSearchInputs`、`purgeCredentialsFromDOM`、`buildSearchModal`、`openSearchModal`、`dedupeClonedIds`、`wireSearchClone`、`bindSlashSearchShortcut`。
 - 存储：`localStorage` 的 `STORAGE_KEY`（`'1'` 开启，`'0'` 或不存在为关闭）；右键切换风格写 `SET_KEYS.style`。DOM 上的状态标记：搜索框的 `data-autofill-guarded`、`data-user-edited`，搜索表单的 `data-search-guarded`，克隆表单的 `data-clone-submit-guarded`，凭据框的 `data-purged`。
 - 联动：
-  - 关闭态清单（OFF-STATE-FEATURE-REGISTER）。会改动原生页面的：`sanitizeSearchInputs`、`ensureImageNoReferrer`、`startAgeGate` / `tryAgeGate`、`injectMagnetVerifyButtons`、`LtxViewManager.enhanceDetailPage`、`LtxViewManager.initClickGuards`（`reviewListInfinite` 开启时拦截 `vft=6` 链接）、`ReviewListInfiniteManager`（`reviewListInfinite`，默认关）、`autoBlockJavdbTranslate`（`blockJavdbTranslate`，默认开）、`Top250ViewManager.hookNativePage` 和顶层 `/plans` 守卫。不改 DOM 的后台行为：`FAV.passiveCollect`、`FAV.installListIntercept`、`FAV.syncListMeta`、`FavoriteActressManager` 的 `harvestFromDoc`、`autoHarvestActorPage`、`autoSync`。另有 `GfriendsAvatarService.ensureLoaded` 的后台预热，成功后由 `refreshAllAvatarsUI` 刷新头像 DOM。
+  - 关闭态清单（OFF-STATE-FEATURE-REGISTER）：严格执行关闭态零原生 DOM 改动与零导航拦截（仅注入左下角切换开关 `#javdb-emby-toggle` 及其样式 `#javdb-emby-toggle-css`）。关闭态仅运行不触及原生 DOM、不改写跳转且不弹出 UI 提示（`showToast` 门控于 `enabled`）的后台采集与同步钩子：`FAV.passiveCollect`、`FAV.installListIntercept`、`FAV.syncListMeta`、`FavoriteActressManager` 的 `ensureLoaded`、`harvestFromDoc`、`autoHarvestActorPage`、`autoSync`。`sanitizeSearchInputs`、`ensureImageNoReferrer`、`startAgeGate`/`tryAgeGate`、`injectMagnetVerifyButtons`、`LtxViewManager`、`ReviewListInfiniteManager`、`autoBlockJavdbTranslate`、`Top250ViewManager.hookNativePage`、顶层 `/plans` 守卫、`bindRankingClickGuard`、`FAVUI.initGalleryCollect` 与 `GfriendsAvatarService.ensureLoaded` 均只在皮肤开启时激活。已知运行时关闭例外（#72）：关闭皮肤前由 `InfiniteScrollManager` 已追加进原生 `.movie-list` 的跨页卡片及替换后的分页条保持留在页面直到下次刷新或换页（`removeEmbyDOM` 调用 `InfiniteScrollManager.stop()` 立即停止后续加载）。
   - 鉴权路由守卫在 IIFE 开头、所有注入之前（Rails 会话、登出与 CSRF/Referer）；开关过程和关闭复原走 `applySkin` 与 `removeEmbyDOM`，`#emby-search-modal` 在后者的移除列表里（皮肤生命周期）。
   - 新增脚本自建搜索框时，同步 `sanitizeSearchInputs` 的选择器；现有的是 `FAVUI.mount` 的收藏夹工具栏、`openFilterModal` 的 `.dim-search-inp`、`openActorSearchPopover` 的 `#actor-search-inp`、`buildFullSettingsDialog` 的 `#meta-correct-search`。
   - 新增凭据框时，同步 `purgeCredentialsFromDOM` 的 id 列表和 `closeSettingsPanel`（凭据与备份安全）；现有的是 `#wd-user`、`#wd-pass`、`#git-token`、`#t250-login-user`、`#t250-login-pass`。
@@ -250,11 +250,11 @@
 
 #### 年龄弹窗
 
-- 职责：预写 `over18=1` Cookie 让服务端不再输出年龄确认，并移除当前页已有的年龄模态层、解除 `<html>` 的 `is-clipped` 滚动锁定，不点击任何链接。
-- 入口：`年龄弹窗自动点击与免拦截通行`（`tryAgeGate`、`startAgeGate`）；`初始化入口`（`init` 调用 `startAgeGate`，以及文件末尾 `document.readyState === 'loading'` 分支里的 `tryAgeGate`）；`路由变化监听（javdb 局部刷新）`（`observeMutations` 回调里的 `tryAgeGate`）。
-- 关键标识符：`tryAgeGate`、`startAgeGate`、`.over18-modal`、`.modal a[href*="/over18"]`、`is-clipped`、`observeMutations`、`init`。
-- 存储：Cookie `over18`（写入 `over18=1; path=/; max-age=315360000; SameSite=Lax`，不设 `domain`，每个镜像主机各写一次）。
-- 联动：DOM 观察器与递归守卫（`observeMutations` 回调里 `tryAgeGate` 排在 `if (!enabled) return` 和 `allInsideSkinChrome` 之前，改这里要保持常数开销）；Rails 会话、登出与 CSRF/Referer（入口的鉴权路由正则决定哪些页面不运行年龄弹窗处理）；首次运行零侵入与搜索框防误填（关闭态仍运行的增强清单里列有本子系统）。三个调用点（`init`、`observeMutations`、`loading` 分支）的皮肤开关条件要一起改。
+- 职责：在皮肤开启时预写 `over18=1` Cookie 让服务端不再输出年龄确认，并移除当前页已有的年龄模态层、解除 `<html>` 的 `is-clipped` 滚动锁定，不点击任何链接。
+- 入口：`年龄弹窗自动点击与免拦截通行`（`writeAgeGateCookieOnce`、`tryAgeGate`、`startAgeGate`）；`初始化入口`（`applySkin(true)` 调用 `startAgeGate`，以及文件末尾 `document.readyState === 'loading'` 仅在 `enabled` 分支里的 `tryAgeGate`）；`路由变化监听（javdb 局部刷新）`（`observeMutations` 回调在 `if (!enabled) return;` 之后的 `tryAgeGate`）。
+- 关键标识符：`writeAgeGateCookieOnce`、`ageGateCookieAttempted`、`tryAgeGate`、`startAgeGate`、`clearDelayedSkinTimers`、`.over18-modal`、`.modal a[href*="/over18"]`、`is-clipped`、`observeMutations`、`init`。
+- 存储：Cookie `over18`（写入 `over18=1; path=/; max-age=315360000; SameSite=Lax`，不设 `domain`，每个镜像主机各写一次；页面内 `ageGateCookieAttempted` 防止 HttpOnly 阻断后重复写 Cookie）。
+- 联动：DOM 观察器与递归守卫（`observeMutations` 回调里的 `tryAgeGate` 在 `if (!enabled) return;` 与 `isAuthRoute()` 之后执行并保持常数开销）；Rails 会话、登出与 CSRF/Referer（入口的鉴权路由正则决定哪些页面不运行年龄弹窗处理）；`removeEmbyDOM` / `applySkin` 调用 `clearDelayedSkinTimers` 回收 `ageGateTimer`。三个调用点（`applySkin(true)`、`observeMutations`、`loading` 分支）均受 `enabled` 门控。
 - 决策：[ADR-0016](../adr/0016-age-gate-cookie-instead-of-click.md)。
 
 #### 官方 App 推广条拦截
@@ -317,9 +317,9 @@
 
 - 职责：动态聚焦布局的无间距竖版宫格与悬停放大，以及三种布局共用的悬停大图气泡（延迟弹出、跟随光标定位、信息栏、全局巡检收起）。
 - 入口：`未裁切大封面气泡预览（全局，7.114 起从动态聚焦解耦）`（JS）、`动态聚焦模式`（CSS，含 `#emby-df-scrim` / `#emby-df-preview` 样式）。
-- 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`dfBindMouse`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`。
+- 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`dfBindMouse`、`dfUnbindGlobalListeners`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`。
 - 存储：`SET_KEYS.dfPreview`（插件管理注册为 `dfPreview`）、`SET_KEYS.dfPreviewDelay`、`SET_KEYS.dfPreviewSize`、`SET_KEYS.layout`、`SET_KEYS.coverSize`（驱动 `--df-col-w`）。
-- 联动：`applyLayout` 与 `ensureLayoutClasses`、`attachCard3D`（悬停入口）、悬停短视频预览（`startDfVideoPreview`、`stopDfVideoPreview`、`SET_KEYS.dfVideoPreview`）、`JavdbAppCoverService.upgradePopupImg`、`switchTab`、`SKIN_CHROME_SEL`、`removeEmbyDOM`。
+- 联动：`applyLayout` 与 `ensureLayoutClasses`、`attachCard3D`（悬停入口）、悬停短视频预览（`startDfVideoPreview`、`stopDfVideoPreview`、`SET_KEYS.dfVideoPreview`）、`JavdbAppCoverService.upgradePopupImg`、`switchTab`、`SKIN_CHROME_SEL`、`removeEmbyDOM`（调用 `dfUnbindGlobalListeners()` 解绑全局 `mousemove` / `scroll`）。
 - 设计：[native-ui.md](../design/native-ui.md)（悬停大图与巡检）；[card-layout.md](../design/card-layout.md)（聚焦坐标与 transform 分工）。
 
 #### 封面模式
@@ -388,9 +388,9 @@
 
 - 职责：悬停大图弹出后光标继续停留时，在气泡里静音循环播放影片的预览片段；详情页预览栏的视频按钮复用同一套取流与缓存，在小弹窗里播放同一片段。
 - 入口：`封面大图短视频预览控制器（123AV 与 MissAV 两源同时请求，先成功者使用）`、`详情页预览视频悬停播放控制器 (Detail Video Preview)`
-- 关键标识符：`getPreviewVideoBlobUrl`、`dfVideoCache`、`startDfVideoPreview`、`stopDfVideoPreview`、`DetailVideoPreview`、`fetchPreviewBlob`、`fetchMissAvBlob`、`fetch123AvBlob`、`trimVideoCache`、`tryPlayDirectSource`、`dfVideoToken`、`dfVideoPreviewOn`、`dfVideoDelayMs`
+- 关键标识符：`getPreviewVideoBlobUrl`、`dfVideoCache`、`startDfVideoPreview`、`stopDfVideoPreview`、`DetailVideoPreview`、`DetailVideoPreview.destroy`、`fetchPreviewBlob`、`fetchMissAvBlob`、`fetch123AvBlob`、`trimVideoCache`、`tryPlayDirectSource`、`dfVideoToken`、`dfVideoPreviewOn`、`dfVideoDelayMs`
 - 存储：`SET_KEYS.dfVideoPreview`、`SET_KEYS.dfVideoDelay`；`dfVideoCache` 只在页面内存中，不落盘。
-- 联动：悬停大图（`dfPopupShow` 末尾调用 `startDfVideoPreview`，`dfPopupHide` 先调用 `stopDfVideoPreview`，`ensureDfPreview` 生成 `.dfp-media-wrap` 与 `.dfp-video`）；设置控件 `#qs-dfvideopreview`、`#qs-plugin-dfPreview`、`#full-dfvideopreview`、`#full-dfvideodelay`、`#pl-toggle-dfPreview` 的回调与 `syncSettingsControls`；详情页预览栏 `.emby-preview-video-btn` 的 `DetailVideoPreview.bindBtn` 与 `restorePreviewNode`；`SKIN_CHROME_SEL` 与 `removeEmbyDOM`；网络调度层对 `GM_xmlhttpRequest` 的在途合并；元数据 `@connect fourhoi.com`、`@connect icdn.123av.me`。
+- 联动：悬停大图（`dfPopupShow` 末尾调用 `startDfVideoPreview`，`dfPopupHide` 先调用 `stopDfVideoPreview`，`ensureDfPreview` 生成 `.dfp-media-wrap` 与 `.dfp-video`）；设置控件 `#qs-dfvideopreview`、`#qs-plugin-dfPreview`、`#full-dfvideopreview`、`#full-dfvideodelay`、`#pl-toggle-dfPreview` 的回调与 `syncSettingsControls`；详情页预览栏 `.emby-preview-video-btn` 的 `DetailVideoPreview.bindBtn` 与 `restorePreviewNode`；`SKIN_CHROME_SEL`、`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时调用 `DetailVideoPreview.destroy` 停止播放、解绑监听并移除弹窗）；网络调度层对 `GM_xmlhttpRequest` 的在途合并；元数据 `@connect fourhoi.com`、`@connect icdn.123av.me`。
 - 决策：[ADR-0028](../adr/0028-short-preview-fetch-as-blob.md)。
 - 设计：`docs/design/media-sources.md`。
 - 外部服务：`fourhoi.com`、`icdn.123av.me`。
@@ -408,19 +408,20 @@
 
 #### 磁力验车
 
-- 职责：在详情页每条磁力行加「在线验证」按钮，点击后查询 Whatslink 公开接口，在弹窗里展示资源名、文件数、总大小和截图。
+- 职责：在皮肤开启时为详情页每条磁力行加「在线验证」按钮，点击后查询 Whatslink 公开接口，在弹窗里展示资源名、文件数、总大小和截图。
 - 入口：`Whatslink 在线验车模块 (WhatslinkVerifier)`、`磁力行「在线验证」按钮注入 (injectMagnetVerifyButtons)`、`Whatslink 截图验车弹窗样式`
-- 关键标识符：`injectMagnetVerifyButtons`、`WhatslinkVerifier`、`WhatslinkVerifier.query`、`WhatslinkVerifier.showModal`、`.jhs-verify-btn`、`.jhs-whatslink-overlay`、`.jhs-whatslink-modal`、`formatBytes`、`showToast`、`__gmWrapped`
-- 联动：调用点在 `init`、`restructureCurrent`、`observeMutations` 的详情页增量重建和 `checkRouteChange` 的皮肤关闭分支；按钮插入会经 `hasRelevantPageMutation` 再触发一次增量重建；弹窗与提示样式在 `buildEmbyCSS`；同一磁力 5 分钟内的成功响应由网络调度层 `__gmMemo` 复用；关闭态仍运行的增强清单；元数据 `@connect whatslink.info`。
+- 关键标识符：`injectMagnetVerifyButtons`、`WhatslinkVerifier`、`WhatslinkVerifier.query`、`WhatslinkVerifier.showModal`、`WhatslinkVerifier.close`、`.jhs-verify-btn`、`.jhs-whatslink-overlay`、`.jhs-whatslink-modal`、`formatBytes`、`showToast`、`__gmWrapped`
+- 存储：同详情页临时状态与网络层 `5` 分钟 `__gmMemo`。
+- 联动：仅在皮肤开启下于 `restructureDetail`、`observeMutations` 的详情页增量重建调用 `injectMagnetVerifyButtons`；按钮插入会经 `hasRelevantPageMutation` 再触发一次增量重建；弹窗与提示样式在 `buildEmbyCSS`；`checkRouteChange` 与 `removeEmbyDOM` 调用 `WhatslinkVerifier.close()`，后者并移除 `.jhs-verify-btn`；同一磁力 5 分钟内的成功响应由网络调度层 `__gmMemo` 复用；元数据 `@connect whatslink.info`。
 - 决策：[ADR-0033](../adr/0033-whatslink-query-on-click.md)。
 - 外部服务：`whatslink.info`。
 
 #### 预览画廊收藏
 
-- 职责：在详情页 Fancybox 灯箱右上角显示「收藏此图」按钮，把当前大图存进本地预览画廊，再点一次取消收藏。
+- 职责：在皮肤开启时于详情页 Fancybox 灯箱右上角显示「收藏此图」按钮，把当前大图存进本地预览画廊，再点一次取消收藏。
 - 入口：`FAVUI —— 收藏夹界面模块`（其中的小节注释「预览画廊：详情页灯箱收藏按钮」）、`FAV —— 收藏夹数据模块`（其中的小节注释「预览画廊：内存收藏真相源」）
-- 关键标识符：`initGalleryCollect`、`#efav-gallery-collect`、`fancySrc`、`currentGalleryId`、`syncGalleryObserver`、`fbObserver`、`startPoll`、`stopPoll`、`ensureBtnMounted`、`paintSaved`、`curCoverRel`、`FAV.isCollected`、`collectedSet`、`FAV.getGalleryState`、`FAV.ensureGalleryReady`、`FAV.dbPutGallery`、`FAV.dbDeleteGallery`
+- 关键标识符：`initGalleryCollect`、`teardownGalleryCollect`、`#efav-gallery-collect`、`fancySrc`、`currentGalleryId`、`syncGalleryObserver`、`fbObserver`、`startPoll`、`stopPoll`、`ensureBtnMounted`、`paintSaved`、`curCoverRel`、`FAV.isCollected`、`collectedSet`、`FAV.getGalleryState`、`FAV.ensureGalleryReady`、`FAV.dbPutGallery`、`FAV.dbDeleteGallery`
 - 存储：IndexedDB `javdb_emby_fav` 的 `gallery` 仓库（主键 `id`）。
-- 联动：`syncFancyboxGuard` 每次回调末尾调用 `window.__embySyncGalleryCollect`（建立与拆除在 `setupFancyboxGuard` / `teardownFancyboxGuard`）；`FAV.stripHost`；无水印封面写入的 `data-javdb-app-cover-orig`；收藏面板画廊灯箱 `#efav-gallery-lb` 共用 `collectedSet`、`getGalleryState` 与 `ensureGalleryReady`；按钮样式 `.efav-gallery-collect`、`.efav-gallery-lb-fav`（含 `.is-loading` / `.is-error` 状态）在 `buildEmbyCSS`；`removeEmbyDOM` 的清理列表。
+- 联动：`applySkin(true)` 调用 `FAVUI.initGalleryCollect()` 启动监听，`removeEmbyDOM` 调用 `FAVUI.teardownGalleryCollect()` 停止轮询、断开 `fbObserver`、清理监听并移除 `#efav-gallery-collect`；`syncFancyboxGuard` 每次回调末尾调用 `window.__embySyncGalleryCollect`（建立与拆除在 `setupFancyboxGuard` / `teardownFancyboxGuard`）；`FAV.stripHost`；无水印封面写入的 `data-javdb-app-cover-orig`；收藏面板画廊灯箱 `#efav-gallery-lb` 共用 `collectedSet`、`getGalleryState` 与 `ensureGalleryReady`；按钮样式 `.efav-gallery-collect`、`.efav-gallery-lb-fav`（含 `.is-loading` / `.is-error` 状态）在 `buildEmbyCSS`。
 - 决策：[ADR-0036](../adr/0036-gallery-id-vid-and-stripped-src.md)。
 - 设计：`docs/design/media-sources.md`。

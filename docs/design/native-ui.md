@@ -21,8 +21,8 @@
 收藏夹筛选、排序会重建网格，旧卡片的 `mouseleave` 不可作为唯一收起依据；`dfBindMouse` 的全局 `mousemove` 负责跟踪当前卡片，并在越界时经 `dfPopupHide` 收起气泡、清理计时与视频、收回动态聚焦。
 窗口捕获阶段的 `scroll` 同样调用收起，因为气泡按视口 `fixed` 定位，滚动后继续保留会与触发它的卡片错位。
 `dfHoverStart` 在大图开关判断前先记录 `dfPopup.item`，使仅关闭大图时巡检仍能承接动态聚焦的恢复。
-`mousemove` 启动即绑定，`scroll` 首次创建气泡时绑定，各自用标志防止重复；目前关闭皮肤只移除节点和收起状态，并未解绑这两个监听。
-因此监听常驻是关闭态清理规则与现有 issue 要处理的现状，不是已经完成的理想生命周期设计。
+`mousemove` 在开启态绑定，`scroll` 首次创建气泡时绑定，各自以 `dfPopup.mouseBound`、`dfPopup.scrollBound` 防止重复；关闭皮肤时 `removeEmbyDOM` 调用 `dfUnbindGlobalListeners()` 解绑两项监听并清零状态，再开启时由 `dfBindMouse()` 与 `ensureDfPreview()` 按需重新绑定，避免关闭态后台残留事件。
+因此监听随皮肤启用、随 `removeEmbyDOM` 解绑，保证动态聚焦与气泡只在皮肤开启期间生效。
 
 规则：[DF-POPUP-NO-POINTER、DF-ITEM-BEFORE-GATE、DF-PATROL-KEEP](../../CODING_STANDARDS.md#动态聚焦与悬停大图)、[TEARDOWN-REGISTER](../../CODING_STANDARDS.md#dom-与观察器)；验证：[动态聚焦与悬停大图](../agents/browser-checks.md#动态聚焦与悬停大图)。
 
@@ -57,8 +57,9 @@
 
 折射几何、位移图采样、参数换算、样式最终写入点、嵌套 backdrop root、实例生命周期和性能验证集中在 [liquid-glass.md](liquid-glass.md)。本文不保留另一份模糊分档表；液态玻璃的目标选择、光影与文字可读性调整以该专项说明为按需阅读入口。
 
-## 六、维护边界与验证入口
+## 六、维护边界、关闭态复原与验证入口
 
-本文解释局部机制，强制约束仍以 [CODING_STANDARDS](../../CODING_STANDARDS.md) 中对应规则 ID 为唯一口径，模块入口与联动继续查 [code-map](../agents/code-map.md)。
-浏览器回归按 [browser-checks](../agents/browser-checks.md) 的「安全 DOM 插入」「动态聚焦与悬停大图」「官方 App 推广条拦截」「筛选浮窗」「每周推荐与手气不错」「封面模式」「视觉风格与液态玻璃」及「LTX 专区」执行。
-已知缺陷、关闭态监听清理和后续行为变更仍在各自 issue 中记录与跟踪，不在这里复制问题清单，也不把现存实现固化成新决策。
+- **关闭态零原生 DOM 改动**：`enabled` 为假时仅注入切换开关（`#javdb-emby-toggle` 与 `#javdb-emby-toggle-css`），所有界面增强、字体与样式注入、拦截墙改道及键盘/鼠标巡检均不介入原生页面，仅保留不改写原生 DOM 的后台采集钩子（[ADR-0017](../adr/0017-skin-opt-in-strict-activation.md)）。
+- **运行时关闭全量卸载**：`removeEmbyDOM` 统一回收 `clearDelayedSkinTimers`、`dfUnbindGlobalListeners`、`unbindRankingClickGuard`、`ReviewListInfiniteManager.teardown`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`、`Top250ViewManager.unmount`、`InfiniteScrollManager.stop`、4 个 `#emby-font-*` 节点与全部皮肤面板/弹层，确保重复开关不累积监听与节点。
+- **已知运行时关闭例外（#72）**：关闭皮肤前已由 `InfiniteScrollManager` 追加进原生 `.movie-list` 的跨页卡片及替换后的分页条保持留在原生 DOM 直到刷新或换页，关闭时只经 `InfiniteScrollManager.stop()` 立即停止在途与后续加载。
+- 约束仍以 [CODING_STANDARDS](../../CODING_STANDARDS.md) 中对应规则 ID 为唯一口径，模块入口与联动见 [code-map](../agents/code-map.md)；浏览器回归按 [browser-checks](../agents/browser-checks.md) 执行。

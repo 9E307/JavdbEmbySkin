@@ -10,7 +10,7 @@
 - `runSync` 省略或传入空 `selectedIds` 时覆盖索引中的全部清单；传入选中 id 时只仲裁与选中清单有交集的作品记录，未选清单归属原样保留。清单索引仍整体读取，未选清单的计数和时间沿用本地值。
 - `syncReviewStatus` 分开取得想看、看过普通列表和五个评分分桶。普通列表的完整性控制标记清理，五个分桶的完整性控制缺席评分清理，两者不是一个“同步成功”标志。
 - `runPassiveCollect` 只观察当前详情页的一部已入库作品，不发额外请求，也不枚举账号；只有明确登录且操作区可信时才更新标记，明确没有激活标记与 `.review-title` 时才清除，绝不把单页观察外推为账号全量。
-- `FavoriteActressManager.sync` 数据持久化于 IndexedDB `meta.fav_actresses`（通过串行 `writeChain` 写入并校验读库完整性）；只有在抓取全部分页完整、未触发意外跳转与数量骤降熔断（按纯数值基准 `LAST_ONLINE_COUNT_KEY` 比较）时才收敛本地收藏女优集合（若页面解析为空且此前 `LAST_ONLINE_COUNT_KEY < 10`，亦信任完整空集以支持真实清空全部关注）；部分结果或写入失败只增量合并不更新计数基准，部分观察与完成状态的呈现边界见 [#44](https://github.com/9E307/JavdbEmbySkin/issues/44)。
+- `FavoriteActressManager.sync` 数据持久化于 IndexedDB `meta.fav_actresses`（通过串行 `writeChain` 写入并校验读库完整性）；仅当遍历完所有分页且 `!lastErr`、未触及页数截断、未触发人数骤降熔断（熔断判定同样以 `!lastErr` 为前提，按纯数值基准 `LAST_ONLINE_COUNT_KEY` 比较；仅当此前 `< 10` 时才信任完整空集以支持真实清空全部关注）时才收敛本地集合并允许将已删除演员转入 `uncollectedStarIds`。中途分页报错且至少完成 1 页时只增量合并并保留基准，首页失败或读/写库校验失败则直接抛错；进程内 `starIdNamesMap` 映射设 1000 条上限并排除纯大写/标题式 ASCII 艺名误判 `starId`，同步返回值明确携带 `complete`、`truncated`、`circuitBroken`、`error` 等状态。
 
 ## 顺序与代码入口
 
@@ -43,7 +43,7 @@ sequenceDiagram
 | 抓取失败 | 已成功范围可合并 | 失败清单列入保护；普通标记页失败则禁止 | 受保护或普通标记页失败时禁止 | 索引失败整次中止；评分分桶失败只降级评分收敛 |
 | 缺页或截断 | 只允许已观察部分 | 已登记保护的清单（含 `pageLimitLists`）与 `truncated` 标记页禁止 | 同左 | `runSync` 将触及页数上限的清单加入 `protectedListIds` 并记录 `truncatedListIds`；`fetchReviewVideos` 遇规范化重复下一页 URL 时置 `truncated: true` 与 `truncatedByLoop` |
 | 读到登录页 | 否（不提交本轮结果） | 否 | 否 | `LOGIN_REQUIRED` 在提交本轮结果前中止；索引阶段的 `favorited` 缓存清理不回滚；入口的不明确登录态也不能启动 |
-| 同步期间新写入 | 观察到的新值可合并 | `runSync` 对时间戳晚于起点的记录保留受保护清单与跳过删除仲裁；`syncReviewStatus` 清除分支先核对 `reviewSyncedAt <= syncStartAt`；`handleReviewWrite` 写前重读 `latest` 并发合入 | 同上（另四条单条写路径的写前复核见 [#184](https://github.com/9E307/JavdbEmbySkin/issues/184)） | 时间守卫不是事务锁，也不撤回其他字段写入 |
+| 同步期间新写入 | 观察到的新值可合并 | `runSync` 对时间戳晚于起点的记录保留受保护清单与跳过删除仲裁；`syncReviewStatus` 清除分支先核对 `reviewSyncedAt <= syncStartAt`；`handleReviewWrite`、`runPassiveCollect` 与经 `applyAndCommitListChange` 提交的三条清单写路径都在提交前重读 `latest`，`handleReviewWrite` 以 `latest.listIds` 为权威清单，`runPassiveCollect` 仅在 `customMeta` 全部字段自愈后才移除 | 同上（五条单条写路径均已完成写前复核） | 时间守卫不是事务锁，也不撤回其他字段写入 |
 | 读取备注失败 | 不提交本轮 `movies` diff | 否 | 否 | `workNoteCodeSet` 异常进入整次中止；单条 `hasWorkNote` 按有备注保护 |
 | 用户取消 | 抓取阶段不写本轮结果 | 抓取阶段禁止 | 抓取阶段禁止 | `ABORT` 在提交本轮结果前中止；索引缓存清理不回滚；进入 diff 或分批写回后取消更不等于回滚 |
 | 旧回包、多标签页 | 已有分支可合并，但无统一新旧仲裁 | 只能依赖各删除分支的既有复核 | 同上 | `queue.running` 仅是本标签页串行；没有跨标签互斥或全局回包代次 |
@@ -54,7 +54,6 @@ sequenceDiagram
 - `listSyncedAt` 表示作品入库或清单归属写入的时间；全量重抓但归属顺序不变且内容集合未变时不刷新（有序比较替换为集合相等判定），不能当作“上次完整同步时间”。
 - `reviewSyncedAt` 表示标记相关路径最近写入的时间，部分路径即使状态未变也会刷新；它用于特定并发与评分清除判断，不是全账号快照代次。
 - `updatedAt` 只在 `dbPutMovie` / `dbPutMovies` 发现字段缺失时补写，保留首次入库值，不是最后修改时间，也不能替代各用户资产自己的时间戳。
+- `detailHref` 在 `applyAndCommitListChange`、`runPassiveCollect`、`handleReviewWrite` 及服务端回填前须经 `isValidDetailHref` 校验，旧记录缺有效路径时由 `resolveDetailHrefByCode` 补齐；`diffDetail` 在非空前提下对比 `actors` 与 `categories` 变更；`dbPurgeOrphanMovies` 始终豁免 `customMeta` 与备注，仅清理纯孤儿（可选开启且登录态明确时才清无清单仅标记记录）并返回 `{ total, pureOrphans, unlinkedStatus }` 明细。
 
-规则与验证入口见 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `SYNC-WRITE-AFTER-FETCH`、`LIST-FINALURL-CHECK`、`LIST-SYNC-PROTECTED`、`SYNC-DELETE-SKIP-NEWER`、`REVIEW-SYNC-TRUNCATED`、`NOTE-READ-FAIL-KEEP`、`PASSIVE-LOGIN-GATE`、`FOLLOW-IDB-META-SERIAL`；定位见 [code-map](../agents/code-map.md)，验证见 [browser-checks](../agents/browser-checks.md)。相关决策为 [ADR-0020](../adr/0020-tri-state-login-detection.md)、[ADR-0041](../adr/0041-orphan-purge-exemptions.md) 与 [ADR-0046](../adr/0046-sync-completeness-scope.md)。
-
-问题指针：[#44](https://github.com/9E307/JavdbEmbySkin/issues/44)、[#184](https://github.com/9E307/JavdbEmbySkin/issues/184)。
+规则与验证入口见 [CODING_STANDARDS](../../CODING_STANDARDS.md) 的 `SYNC-WRITE-AFTER-FETCH`、`LIST-FINALURL-CHECK`、`LIST-SYNC-PROTECTED`、`SYNC-DELETE-SKIP-NEWER`、`REVIEW-SYNC-TRUNCATED`、`NOTE-READ-FAIL-KEEP`、`PASSIVE-LOGIN-GATE`、`FOLLOW-IDB-META-SERIAL`、`DELETE-RECHECK-LATEST`、`DETAIL-HREF-GUARD`、`PASSIVE-DIFF-NONEMPTY`、`ORPHAN-PURGE-BREAKDOWN`；定位见 [code-map](../agents/code-map.md)，验证见 [browser-checks](../agents/browser-checks.md)。相关决策为 [ADR-0020](../adr/0020-tri-state-login-detection.md)、[ADR-0041](../adr/0041-orphan-purge-exemptions.md) 与 [ADR-0046](../adr/0046-sync-completeness-scope.md)。

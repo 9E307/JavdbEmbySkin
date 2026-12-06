@@ -10,7 +10,7 @@
 - 悬停视频默认关闭，需悬停大图与 `dfVideoPreviewOn` 同时开启；详情页视频按钮不受这个默认开关约束，但只在用户悬停或点击后取流，不在详情页加载时预取。
 - `dfVideoCache` 只在本页内存保存小写番号到 Blob 条目或 `false` 的映射。成功与失败共用 FIFO 上限，`trimVideoCache` 淘汰最早插入项，并且只有它回收被淘汰的 Blob URL；命中缓存不改变顺序，调用方不自行 `revokeObjectURL`。
 - 两路都失败才写入 `false`，避免后续悬停反复请求两个来源；代价是超时、网络错误和明确无源在缓存里没有区别，直到该条目被淘汰或页面刷新。入口也没有番号级在途 Promise，完成前的再次调用可再开一组竞速。
-- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效。它们阻止迟到结果切入新界面，不代表底层 `fetch` 或 GM 请求已中止。网络方面，fourhoi 的同键二进制请求可在调度层做在途合并，但不进五分钟 memo；123AV 页面请求不经过该层。
+- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效，`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时）则调用 `DetailVideoPreview.destroy` 停止播放、解绑窗口 `scroll` / `keydown` 监听并移除 `#emby-detail-video-pop`。它们阻止迟到结果切入新界面与跨页/关闭态残留，不代表底层 `fetch` 或 GM 请求已中止。网络方面，fourhoi 的同键二进制请求可在调度层做在途合并，但不进五分钟 memo；123AV 页面请求不经过该层。
 
 规则与验证：[DFV-SINGLE-ENTRY](../../CODING_STANDARDS.md#短视频预览)、[DFV-DEFAULT-OFF](../../CODING_STANDARDS.md#短视频预览)、[DFV-TOKEN-CHECK](../../CODING_STANDARDS.md#短视频预览)、[DFV-REVOKE-TRIM-ONLY](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRIM-AFTER-WRITE](../../CODING_STANDARDS.md#短视频预览)；浏览器 checks「[短视频预览](../agents/browser-checks.md#短视频预览)」。
 
@@ -32,7 +32,7 @@
 
 ## 预览画廊：发现一次，打开期间持续同步
 
-`fbObserver` 只观察 `body` 的直接子节点，用来发现灯箱出现；一旦灯箱存在，`poll` 每 350ms 无条件运行，直到灯箱消失、离开详情页、皮肤关闭或 `pagehide`。每趟 `fancySrc` 都先读 Fancybox 实例 API，再经激活滑块、可见面积等 DOM 回退取得当前图片；非图片帧返回空串并隐藏收藏按钮。
+`fbObserver` 仅在皮肤开启（`applySkin(true)` 调用 `initGalleryCollect`）时注册并只观察 `body` 的直接子节点；关闭皮肤时 `removeEmbyDOM` 调用 `FAVUI.teardownGalleryCollect()` 停止轮询、断开 `fbObserver`、解除监听并移除 `#efav-gallery-collect`。开启态下一旦灯箱存在，`poll` 每 350ms 运行，直到灯箱消失、离开详情页、皮肤关闭或 `pagehide`。每趟 `fancySrc` 都先读 Fancybox 实例 API，再经激活滑块、可见面积等 DOM 回退取得当前图片；非图片帧返回空串并隐藏收藏按钮。
 
 实例“存在”不代表当前图片与按钮收藏状态已同步：翻图时实例可一直可用，而 `fbObserver` 又看不到灯箱内部切换。因此不能在实例不可用时才轮询，也不能把实例 API 当一次性初始化。每趟重读当前图，才能由 `FAV.isCollected` 重算按钮状态并阻止当前帧沿用上一帧的 `saved`。
 
@@ -40,7 +40,7 @@
 
 这组细化行为属于设计说明，不再另立独立 ADR：实例挂载方式和激活选择器会随 Fancybox 实现变化，替换 `fancySrc` 或 `poll` 的适配实现不改变预览画廊的 `vid|相对路径` 身份，也不需要收藏库迁移。
 
-规则与验证：[GALLERY-POLL-GATED](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-NONIMAGE-EMPTY](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-SYNC-SET](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-TRISTATE](../../CODING_STANDARDS.md#预览画廊收藏)；浏览器 checks「[预览画廊收藏](../agents/browser-checks.md#预览画廊收藏)」。
+规则与验证：[GALLERY-KEEP-OBSERVER](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-POLL-GATED](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-NONIMAGE-EMPTY](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-SYNC-SET](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-TRISTATE](../../CODING_STANDARDS.md#预览画廊收藏)；浏览器 checks「[预览画廊收藏](../agents/browser-checks.md#预览画廊收藏)」。
 
 ## 失败矩阵：允许的界面结果
 

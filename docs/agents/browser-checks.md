@@ -91,6 +91,7 @@
 7. **[COLLECT-07]** 已登录，在详情页用原生按钮取消一部不属于任何清单、有元数据纠错的作品的标记。预期：作品记录与纠错保留，只清除标记。
 8. **[COLLECT-08]** 在设置中心「元数据纠错管理」点「⚡ 一键检查列表番号 JAVDB 官方更新并自愈」。预期：进度逐条推进，单条失败不中断；官方元数据已吸收的纠错被清除，这些作品的演员、类别等显示内容与 JAVDB 当前数据一致，没有缺项。
 9. **[COLLECT-09]** 先在已收藏作品的控制台注入非空官方字段（如 `maker`/`series`）后打开部分字段缺失的详情快照触发 `fillDetailFromPage`，确认既有非空 `maker`/`series`/`director`/`actors`/`categories` 不被空值覆盖；再打开一部未入收藏库的作品详情页操作元数据纠错浮层，或在对已入库作品保存纠错前先从 IndexedDB 删除该记录再点击保存。预期：未入库或记录已删时不会通过纠错新建记录，保存返回失败并不写回幽灵记录。
+10. **[COLLECT-10]** 验证 `#13`、`#14` 与 `#20` 边界：（a）在清单与收藏写入路径校验 `isValidDetailHref` 并对缺有效 `/v/` 路径的旧记录触发 `resolveDetailHrefByCode` 修复；预期非合法详情路径不会污染记录，`detailHref` 恢复可用；（b）在收藏库已有作品的详情页模拟官方新增/改名或删减演员、类别后再刷新触发 `runPassiveCollect`；预期 `diffDetail` 正确识别变更并更新本地记录；（c）将导航栏登出/登录状态伪造为未知态后进入收藏夹，再在登录态明确时点设置中心 `#btn-data-purge`；预期自动清洗只删纯孤儿而保留带标记藏品，手动清洗弹出包含纯孤儿与无清单仅标记分别计数的明细且 `customMeta`/备注作品全数豁免。
 
 ### 登录态与孤儿清洗
 
@@ -149,6 +150,7 @@
 12. **[SYNC-12]** 退出 JAVDB 登录，依次点「同步清单」「同步想看/看過」「同步已收藏演员」。预期：每次都提示未登录，不发同步请求，本地数据不变。
 13. **[SYNC-13]** 在脚本管理器里临时让 `findReviewNextPage` 返回已经访问过的 URL，验证后恢复。预期：下一次请求前停止翻页，`fetchReviewVideos` 返回 `truncated: true`，调用方只做增量合并，不把重复 URL 的停止当成抓全。
 14. **[SYNC-14]** 验证同步并发与边界：清空少数线上关注（此前 `javdb_fav_actresses_online_count < 10`）并确认有旧版 `localStorage.javdb_fav_actresses` 时刷新并点「同步已收藏演员」，旧键迁入 IndexedDB `meta.fav_actresses` 后从 `localStorage` 删除，少量关注的真实清空能正常收敛为空集；清单触及页数上限时列表归属受 `protectedListIds` 保护且状态栏明确提示；顺序重排的同集合清单不刷新 `listSyncedAt`；`syncReviewStatus` 不清除 `reviewSyncedAt` 晚于 `syncStartAt` 的标记；`handleReviewWrite` 写入前重读最新记录合入并发修改的清单与纠错字段。
+15. **[SYNC-15]** 验证 `#25`、`#44`、`#45`、`#46`、`#184` 修复：（a）在「同步已收藏演员」中途断开第 2 页网络或拦截首页失败/写库失败，确认中途失败只增量合并不把残缺数当成骤降熔断、不覆盖 `LAST_SYNC_KEY` 与 `LAST_ONLINE_COUNT_KEY` 且不清空 `uncollectedStarIds`，首页或读写库失败直接抛错并在设置/收藏交互中可见错误状态；（b）对全大写或首字母大写西文艺名（如 `MINAMO`、`Alice`）验证 `isLikelyStarId` 不误判，演员取消关注收敛后卡片不再持续标红心；长时间单页多次读取时 `starIdNamesMap` 容量始终不超过 1000 条；（c）在详情页触发 `runPassiveCollect` 部分自愈时确认未自愈字段仍保留在 `customMeta`；并发执行 `handleReviewWrite` 时以数据库最新 `latest.listIds` 为权威清单，并通过 `applyAndCommitListChange` 使 `handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal` 在写/删前均重读最新记录保护并发资产。
 
 ### 排行榜与 TOP250
 
@@ -164,6 +166,7 @@
 10. **[TOP-10]** 关闭皮肤后打开 `/rankings/top`。预期：原生页面内容不被修改。
 11. **[TOP-11]** 退出网页登录并保留本地有效令牌，拦截移动端 TOP250 请求返回普通 Cloudflare/WAF HTTP 403 HTML 页。预期：`APP_AUTH_KEY` 不被清除且 `gmHttpRawRequest` 的 `anonymous: true` 请求不携带站内 Cookie；只有 HTTP 401 或含显式 JWT 错误 JSON 的 HTTP 403 才清除令牌。另在 TOP250 后台同步已收藏作品详情完成后，检查 `javdb_top250_cache` 仍保留完整 `https://` 地址，而 `movies` 中写回的 `actors[].avatar` 为相对路径。
 12. **[TOP-12]** 在 Emby 皮肤榜单面板验证 `#49` 与热播榜登录路径：（a）在 TOP250 或热播榜加载失败/鉴权提示页点击底部切换按钮（`#t250-prompt-playback-btn`、`#t250-switch-pb-btn` 或 `#t250-switch-top-btn`），预期正常切换模式且控制台无 `ReferenceError: switchMode is not defined`；（b）在热播榜模式下，网页 VIP 已登录时可直接从 `/rankings/playback?p=...` 载入，非 VIP 网页会话且已配置有效移动端令牌时向移动端接口携带 `Bearer` 令牌加载，无 VIP 且无令牌收到「请登录帐号」时显示「热播榜单需要登录凭据」提示并提供「重试」「配置移动端 Token」「切换 TOP250 榜单」按钮（不再出现「切换免登录热播榜」），通过 `#t250-auth-badge` 或 `#t250-prompt-login-btn` 保存令牌后自动重载热播榜；（c）在经典暗色（`classic`）、液态毛玻璃（`glass`）、透明材质（`liquid`）三套风格下确认失败提示与按钮文字清晰可读、无遮挡错位。
+13. **[TOP-13]** 验证 `#33`、`#34`、`#36`、`#37`、`#50`、`#51` 与 `#54` 边界：（a）`fetchFullTop` 第 1 页命中 `'web'` 缓存且第 2 页返回 `OfficialSessionError` 并且本地有移动端令牌时，观察面板从 `'api'` 第 1 页整体重启加载，不出现 `'web'` 与 `'api'` 混页错位；第 2 页起遭遇瞬态网络/限流失败时，先渲染已抓前缀榜单并展示 `#t250-partial-banner` 与 `#t250-partial-retry-btn`，同时跳过 `syncTop250Details`，点击重试按钮后可完整重抓；第 2 页起遭遇 `JWTVerificationError` 时立即清除 `APP_AUTH_KEY` 并更新凭据徽章；在经典、毛玻璃、液态玻璃三套风格下检查 `#t250-partial-banner` 与按钮清晰可读；（b）`processScoreQueue` 或 `syncTop250Details` 遇 HTTP 429/403 时，确认两者共享 5 分钟 `topSyncCooldown` 同时停机并清空待查评分队列；（c）`loadData` 或 `syncAllTop250` 进行中关闭皮肤触发 `Top250ViewManager.unmount()`，预期 `abortSync` 与 `top250LoadSeq` 立即生效，不向已关闭页面继续写入 DOM；且番号含 `-429`/`-503` 的请求失败不误触发 `embyNetRun` 重试。
 
 ### 拦截墙改道与播放站
 
@@ -191,6 +194,7 @@
 6. **[RAILS-06]** 重新登录后在控制台执行 `document.querySelectorAll('nav.navbar a[data-method="delete"]').forEach(a => a.remove())`，再点抽屉登出。预期：只弹一次确认，Network 面板出现带 `_method=delete` 和 `authenticity_token` 的 `POST /logout`，退出生效。
 7. **[RAILS-07]** 重新登录后，在详情页对已标记想看的作品点击激活的想看圆钮。预期：不弹确认框，标记被取消；如果页面没有整页刷新，原生「刪除」链接上的 `data-confirm` 属性仍在。
 8. **[RAILS-08]** 打开「手气不错」「TOP250」「收藏夹」（含共演折叠徽章与详情演员 chip）并滚动触发 `InfiniteScrollManager` 无限加载，再执行 `[...document.images].filter(i => i.src && i.getAttribute('referrerpolicy') !== 'no-referrer' && !i.closest('#rucaptcha') && !i.classList.contains('rucaptcha-image'))`。预期：所有动态创建与渲染的封面和演员头像 `<img>` 均在加载前即带 `referrerpolicy="no-referrer"`，返回列表为空（或仅限页面原生非内容图），对应请求头不含 `Referer`。
+9. **[RAILS-09]** 验证 `#38`、`#39`、`#56`、`#67`、`#83`：（a）在无 `nav.navbar` 登出链接且移除 `meta[name="csrf-token"]` 的情况下点抽屉登出并确认，预期提示无法退出且不清空本地已存移动端 Token 与 `jb_saved_username`；（b）移除上述节点保留正常表单后或分别用 `/sign_out`、英文登出文本验证登出流程正常提交 DELETE；（c）关闭皮肤或经开启态 SPA 导航进入 `/login` / `/users/sign_up` / `/users/password`，验证原生 `img` 的 `referrerpolicy` 通过 `data-emby-no-ref` / `data-emby-orig-ref` 完整还原，开启态切入鉴权路由时自动刷新并交回入口守卫（分别在 classic、glass、liquid 三套风格抽屉验证 UI 完整）。
 
 ### LTX 专区
 
@@ -217,13 +221,14 @@
 ### SPA 路由与皮肤生命周期
 
 1. **[ROUTE-01]** 同「首次运行零侵入与搜索框防误填」第 1 步。
-2. **[ROUTE-02]** 分别在主页、列表页、详情页开启皮肤，再按通用说明第 3 条关闭皮肤，每次关闭后在控制台执行 `['emby-topbar','emby-drawer','jhs-settings-mask','emby-search-modal','emby-backtop','emby-detail-root','emby-favorites-panel'].filter(id => document.getElementById(id))`。预期：第 3 条的检查都通过，命令返回空数组，原生导航栏、网格列数和下载按钮恢复原样。（已知问题：#70、#71、#72）
+2. **[ROUTE-02]** 分别在主页、列表页、详情页开启皮肤，再按通用说明第 3 条关闭皮肤，每次关闭后在控制台执行 `['emby-topbar','emby-drawer','jhs-settings-mask','emby-search-modal','emby-backtop','emby-detail-root','emby-favorites-panel','emby-font-pre1','emby-font-pre2','emby-font-mi','emby-font-mso'].filter(id => document.getElementById(id))`。预期：第 3 条的检查都通过，命令返回空数组，原生导航栏、网格列数、`<html>` 状态类与 CSS 自定义属性、下载按钮恢复原样。（已知运行时关闭例外：#72 —— 关闭前已由 `InfiniteScrollManager` 追加进原生 `.movie-list` 的跨页卡片及替换后的分页条保持留在页面至刷新或换页，关闭时仅停止后续加载）
 3. **[ROUTE-03]** 连续开关皮肤五次，最后保持开启。预期：`document.querySelectorAll('#emby-topbar').length` 和 `document.querySelectorAll('#emby-backtop').length` 都是 1；搜索弹窗和设置中心打开后都能按 Esc 关闭。
 4. **[ROUTE-04]** 在详情页点开剧照（地址栏出现以 `#gallery-` 开头的 hash）再关闭；在主页切到「收藏夹」再切回「主页」。预期：点开和关闭剧照时页面不重建，滚动位置不变；切换标签时地址栏 hash 随之变化，页面不整体重建。
 5. **[ROUTE-05]** 在列表页之间点站内链接导航，再用浏览器后退、前进。预期：新页面的卡片都经过皮肤处理，演员页出现「去收藏夹筛选」按钮，上一页的悬停大图和底部加载提示没有残留。
 6. **[ROUTE-06]** 在详情页打开原生「看過」下拉或「存入清單」模态，再关闭。预期：模态打开时皮肤顶栏和左下角皮肤开关隐藏，模态可以正常操作；关闭后两者恢复显示。
-7. **[ROUTE-07]** 关闭皮肤后进入详情页。预期：页面上没有皮肤结构；评论与相关清单的无限加载等原生模式功能按插件开关正常工作；磁力行的「在线验证」按钮同「磁力验车」第 9 步。
+7. **[ROUTE-07]** 关闭皮肤后进入详情页与列表页（不触发运行时关闭例外）。预期：页面完全保持原生结构，除左下角 `#javdb-emby-toggle` 外无任何皮肤 DOM、`#emby-font-*` 字体节点、`.jhs-verify-btn`、`ReviewListInfiniteManager` 评论/清单展开、`tryAgeGate`/`sanitizeSearchInputs`/`ensureImageNoReferrer`/`autoBlockJavdbTranslate` 改动与 `showToast` 浮层提示；`/plans` 与排行榜链接不做拦截改道，后台采集与同步仅静默写库。
 8. **[ROUTE-08]** 直接打开 `/rankings/movies#top250`。预期：地址栏的 `#top250` 被清掉，页面停在原生排行榜，不进入 TOP250 面板。
+9. **[ROUTE-09]** 验证 P1 生命周期与关闭态边界（`#35, #52, #53, #65, #68, #69, #74, #75, #76, #103, #109, #132, #135, #136, #137, #138, #155, #167, #170`）：（a）关闭态按通用说明第 2 条访问首页、分类页、LTX 标签页、演员页及详情页，确认零原生 DOM 修改、零字体与样式注入、零 `LtxIndexManager`/`ReviewListInfiniteManager` 请求与点击拦截、`attachCard3D`/`showToast` 不触发；（b）开启皮肤打开评论/相关清单展开、Whatslink 验车弹窗、详情页短视频预览浮窗、LTX 滑轨与筛选（含停用 `ltxFeature` 后立即重排瀑布流）以及无限加载后，分别执行站内换页与点击左下角开关关闭皮肤：确认 `clearDelayedSkinTimers`、`ReviewListInfiniteManager.teardown`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`InfiniteScrollManager.stop` 立即生效，无残留节点与 `<html>` 状态类/风格类，在 `classic`/`glass`/`liquid` 与 `grid`/`masonry`/`dynamic-focus` 组合下布局还原正确。
 
 ### DOM 观察器与递归守卫
 
@@ -346,7 +351,7 @@
 8. **[DF-08]** 悬停直到气泡弹出，然后点顶栏 LOGO 的视图按钮切到收藏夹或 TOP250。预期：控制台执行 `document.querySelector('#emby-df-preview .dfp-title').textContent` 得到空字符串，执行 `getComputedStyle(document.getElementById('emby-df-preview')).visibility` 得到 `hidden`。
 9. **[DF-09]** 在插件管理中关闭「悬停封面大图」。预期：三种布局下都不再弹出气泡，动态聚焦的放大和收缩照常工作；与「悬停预览视频」开关的联动同「短视频预览」第 8 步。
 10. **[DF-10]** 开启「JAVDB 无水印封面」，打开开发者工具的 Network 面板，第一次悬停某张卡片，再悬停同一张；然后关闭「JAVDB 无水印封面」再悬停。预期：第一次悬停、气泡弹出时有一次完整封面的请求，再次悬停同一张卡片时没有新请求；关闭无水印封面后，悬停不产生图片请求。
-11. **[DF-11]** 用左下角皮肤开关关闭皮肤，立即悬停原生卡片封面并观察卡片与 DOM。预期：原生卡片不再倾斜或弹出皮肤气泡，文档中不存在 `#emby-df-preview` 和 `#emby-df-scrim`。（已知问题：#88、#98）
+11. **[DF-11]** 用左下角皮肤开关关闭皮肤，立即悬停原生卡片封面、滚动页面并观察卡片与 DOM；随后再开启皮肤悬停卡片。预期：关闭后原生卡片不再倾斜（`attachCard3D` 在 `!enabled` 时不绑定）或弹出皮肤气泡，`dfUnbindGlobalListeners()` 解绑全局 `mousemove` / `scroll` 巡检且文档中不存在 `#emby-df-preview` 与 `#emby-df-scrim`；重新开启皮肤后悬停大图与全局巡检正常恢复且监听不重复叠加。
 
 ### 封面模式
 
@@ -471,7 +476,7 @@
 6. **[MAGNET-06]** 5 分钟内再次点同一行的「在线验证」。预期：弹窗几乎立即打开。
 7. **[MAGNET-07]** 对一条冷门磁力点「在线验证」。预期：弹窗显示「暂无验车截图」以及资源名、文件数和大小，没有大图、箭头和缩略图条，序号为 `0 / 0`。
 8. **[MAGNET-08]** 断开本机网络后点「在线验证」。预期：出现以「Whatslink 验车失败」开头的提示，按钮恢复可点，「複製」「下載」照常工作。
-9. **[MAGNET-09]** 关闭皮肤，刷新详情页。预期：磁力行仍有原生样式的「在线验证」按钮，「複製」「下載」照常工作。点这个按钮。预期：弹窗与第 2 步一致，固定在屏幕中央并带遮罩。（已知问题：#127）
+9. **[MAGNET-09]** 关闭皮肤，刷新详情页，确认磁力行保持原生结构且没有 `.jhs-verify-btn` 按钮，「複製」「下載」照常工作；再开启皮肤打开 Whatslink 验车弹窗后直接点左下角开关关闭皮肤。预期：关闭态下不注入 `.jhs-verify-btn`（`#127`）；关闭皮肤瞬间 `WhatslinkVerifier.close()` 立即移除 `.jhs-whatslink-overlay` 并解绑 `document` 的 `keydown` 监听（`#170`），不再影响原生页面按键。
 
 ### 预览画廊收藏
 
@@ -483,5 +488,5 @@
 6. **[GALLERY-06]** 在灯箱里点 Fancybox 的全屏按钮。预期：按钮仍可见、可点击；在独立窗口的开发者工具里执行 `document.fullscreenElement.contains(document.getElementById('efav-gallery-collect'))`，结果为 `true`。退出全屏后执行 `document.getElementById('efav-gallery-collect').parentElement === document.body`。预期：结果为 `true`。
 7. **[GALLERY-07]** 关闭灯箱。预期：按钮隐藏，`saved` 样式复位。在首页和列表页浏览。预期：始终不出现这个按钮。
 8. **[GALLERY-08]** 收藏几张剧照后打开首页「预览画廊」标签，在画廊灯箱里取消其中一张；刷新详情页，再点开这张剧照。预期：按钮显示「收藏此图」。
-9. **[GALLERY-09]** 关闭皮肤后刷新详情页，不打开灯箱，滚到页面最底部。预期：页面上没有「收藏此图」按钮。打开原生灯箱。预期：按钮不显示。（已知问题：#141）
+9. **[GALLERY-09]** 关闭皮肤后刷新详情页，不打开灯箱并滚动页面，再打开原生灯箱；另外在开启皮肤并加载详情页后点击左下角开关关闭皮肤再打开原生灯箱。预期：关闭态刷新及运行时关闭皮肤后均通过 `FAVUI.teardownGalleryCollect()` 停止轮询、断开 `fbObserver` 并移除 `#efav-gallery-collect`，页面和原生灯箱上不再出现「收藏此图」按钮，重新开启皮肤后功能恢复。
 10. **[GALLERY-10]** 模拟 `dbAllGallery()` 延迟加载或失败，在详情页灯箱和收藏面板画廊灯箱点击收藏按钮。预期：`galleryState` 为 `'loading'` 时显示加载态且不写入库、为 `'error'` 时显示 `.is-error` 重试态，点击重试后就绪并按当前实际停驻的大图 ID 刷新按钮状态，连点不并发乱写；对库中已存在的同键剧照记录执行收藏写入前复核 `dbGetGallery(id)`，不覆盖原有条目时间与附加元数据（classic、glass、liquid 三套风格下 `.is-loading` 与 `.is-error` 按钮均清晰可读）。
