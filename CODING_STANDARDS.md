@@ -63,7 +63,7 @@
 
 - **IMG-FB-OWN-ONLY**：皮肤关闭时 `handleImgFallback` 只能处理脚本自有图片，即带 `data-official-avatar`、`data-gfriends-actress`、`data-large`、`data-img-fb-hide` 之一，或是 `emby-site-logo`、`aboutlogo.webp` 的图片。否则会改动原生页面的图片表现。
 
-- **IMG-FB-SIBLING-BADGE**：需要后继徽章的脚本图片，备用元素必须紧跟在 `img` 之后并默认隐藏。否则默认分支和次数超限分支会无条件把 `img` 的下一个兄弟元素设为 `inline-flex`，显示出无关元素。
+- **IMG-FB-SIBLING-BADGE**：需要后继徽章的脚本图片，备用元素须带明确受控类名并紧跟在 `img` 之后且默认隐藏；`handleImgFallback` 与 `refreshAllAvatarsUI` 只经 `getAvatarFallbackEl`（匹配 `.efav-actor-ava-fallback`、`.efav-stack-circle-fallback`、`.emby-actor-ava-fallback`、`.actor-search-ava-fallback`）或 `.emby-site-logo-fallback` 显示备用徽章，头像终态失败时一并清空父级 `.ava` / `.efav-actor-ava-wrap` 的 `backgroundImage`。否则默认分支和次数超限分支会误把无关紧邻节点（如筛选器 `.efav-opt-name`）改成 `inline-flex`，或被容器背景遮挡首字徽章。
 - **COVER-CROP-RIGHT**：需要竖版展示 JAVDB 横版封套时，按右半正面取景（如 `object-position: right center`，必要时放大贴右），不得居中裁切。否则封套中缝、书脊进入主体，或人像被切去一半；完整封面和悬停大图不受此取景限制。（设计说明：`docs/design/native-ui.md`）
 
 ## 界面兼容矩阵
@@ -174,17 +174,17 @@
 
 ### 凭据与备份安全
 
-- **CRED-NEW-KEY-REGISTER**：新增凭据要同时加入 `SECRET_CREDENTIAL_KEYS`、`collectAllConfig` 的含凭据分支和 `restoreAllConfig` 的非空覆盖逻辑。否则启动迁移漏掉旧明文，或者凭据被默认导出、被空值覆盖。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
-- **CRED-GM-NO-SILENT-FALLBACK**：`hasGmSecretStore()` 为真时，若 `GM_setValue` 抛异常，`secretSet` 必须返回 `false`、仅打印键名日志并提示保存失败，严禁静默降级写入 `localStorage`；仅在 `!hasGmSecretStore()` 时允许回退。`showLoginModal` 等调用方须校验 `secretSet` 返回值，失败时保留弹窗并展示行内错误。否则凭据在宿主同源存储泄露，或写入失败却伪装成功。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
+- **CRED-NEW-KEY-REGISTER**：新增凭据要同时加入 `SECRET_CREDENTIAL_KEYS`、`collectAllConfig` 的含凭据分支和 `restoreAllConfig` 的非空覆盖逻辑（当前涵盖 Git、WebDAV、移动端令牌及选填 DMM API 的 `javdb_dmm_api_id` / `javdb_dmm_affiliate_id`）。否则启动迁移漏掉旧明文，或者凭据被默认导出、被空值覆盖。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
+- **CRED-GM-NO-SILENT-FALLBACK**：`hasGmSecretStore()` 为真时，若 `GM_setValue` 抛异常，`secretSet` 必须返回 `false`、仅打印键名日志并提示保存失败，严禁静默降级写入 `localStorage`；仅在 `!hasGmSecretStore()` 时允许回退。`showLoginModal` 及 DMM 凭据保存等调用方须校验 `secretSet` 返回值，成对凭据写入第二项失败时须回滚第一项并展示行内错误。否则凭据在宿主同源存储泄露，或写入失败却伪装成功。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
 - **CRED-NO-LOG**：凭据不进状态提示、错误提示和其他界面文本，界面上最多显示截断预览（如 `StatisticsCenter` 的 `tokenPreview`）。否则截图或错误反馈会泄露凭据。
-- **BACKUP-EXCLUDE-CRED**：`collectAllConfig` 只在本机 `javdb_backup_include_auth === 'true'` 时写入 `auth`、`signature`、`webdav`、`git`，云端备份地址和用户名与凭据同进退。否则用户分享的备份文件会泄露凭据和私有服务的地址。
+- **BACKUP-EXCLUDE-CRED**：`collectAllConfig` 只在本机 `javdb_backup_include_auth === 'true'` 时写入 `auth`、`signature`、`webdav`、`git`、`dmmApi`，云端备份地址和用户名与凭据同进退。否则用户分享的备份文件会泄露凭据和私有服务的地址。
 - **BACKUP-AUTH-FLAG-LOCAL**：`javdb_backup_include_auth` 不得加入 `SET_KEYS` 或 `restoreAllConfig` 的 `settings` 白名单。否则一份备份就能替用户打开开关，之后的导出和云备份都带上凭据。
 - **SYNC-URL-CONFIRM**：备份修改云端备份地址、本机已有凭据而备份不带凭据时，`restoreAllConfig` 必须经用户确认才采用新地址，取消时整组保留本机配置。否则本机凭据会在下次同步时发往备份指定的服务器。
 - **BACKUP-SETTINGS-WHITELIST**：`collectAllConfig` 与 `restoreAllConfig` 必须共享显式白名单 `getBackupSettingKeys()`（`SET_KEYS` 加上 `BACKUP_EXTRA_SETTING_KEYS`），不使用 `javdbEmby*` 前缀通配；`restoreAllConfig` 跳过 `null`/`undefined`/原型键与 `javdb_backup_include_auth`，并在恢复后同步 `CONCURRENCY` 与调用 `rebuildDetailPlayButton()`；凭据键和云端备份地址键不得加入该白名单。否则备份会漏掉必需设置项、混入敏感键或因原型键/未同步运行态而失效。
 - **BACKUP-NO-PROTO-KEYS**：以备份内容为键的字典用 `Object.create(null)`，遍历备份对象的键时跳过 `__proto__`、`constructor`、`prototype`。否则恶意备份能污染 `Object` 原型。
-- **BACKUP-CRED-NONEMPTY**：`restoreAllConfig` 只用非空字符串覆盖 `auth`、`signature`、`webdav.pass`、`git.token`。否则不含凭据的备份会清空本机凭据。
+- **BACKUP-CRED-NONEMPTY**：`restoreAllConfig` 只用非空字符串覆盖 `auth`、`signature`、`webdav.pass`、`git.token` 与 `dmmApi`（`apiId` / `affiliateId`）。否则不含凭据的备份会清空本机凭据。
 - **CRED-INPUT-PURGE-MARK**：脚本清空凭据框只用 `markCredPurged`，取值用 `credInputValue`，回填用 `fillCredInput`，保存时跳过带 `data-purged` 的框。否则清空后的空框被当成用户输入保存，已存凭据被抹掉。
-- **CRED-INPUT-PURGE-TIMING**：新增的凭据输入框要加进 `purgeCredentialsFromDOM` 的 id 列表，设置面板里的还要加进 `closeSettingsPanel` 的清空调用。否则关闭面板、`beforeunload` 或搜索提交后凭据仍常驻 DOM，密码管理器会提示保存或自动填充。
+- **CRED-INPUT-PURGE-TIMING**：新增的凭据输入框（含 `#dmm-api-id`、`#dmm-affiliate-id`）要加进 `purgeCredentialsFromDOM` 的 id 列表，设置面板里的还要加进 `closeSettingsPanel` 的清空调用。否则关闭面板、`beforeunload` 或搜索提交后凭据仍常驻 DOM，密码管理器会提示保存或自动填充。
 - **TOP250-LOGIN-NO-PERSIST**：`#top250-login-modal` 的账号密码只交给 `loginAccount` 的这一次请求，只保存返回的令牌。否则 JAVDB 账号密码以明文留在本地。
 
 ## 三、JAVDB 账号、同步与榜单
@@ -228,11 +228,12 @@
 - **PLANS-GUARD-NO-TDZ**：`/plans` 守卫按 TOPLEVEL-NO-TDZ 处理，尤其核对 `PLUGIN_REGISTRY` 及 `isPluginEnabled`、`isJavdbVipUser` 的依赖均声明在守卫之前。否则首次安装访问 `/plans` 时触发 TDZ `ReferenceError`，脚本在该页整体中断。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-REDIRECT-OPT-IN**：守卫只在皮肤开启（`enabled`）、`isPluginEnabled('reviewListInfinite')` 为真且 `isJavdbVipUser()` 为假时跳转，`reviewListInfinite` 在 `PLUGIN_REGISTRY` 里保持 `default: false`。否则关闭态、会员和没开启功能的用户被带离会员页，违背关闭态零介入。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-LTX-FIRST**：LTX 识别只用 `isLtxRouteText`，顶层守卫与 `checkRouteChange` 共用，并且排在 TOP250、热播判断之前。否则两处规则分叉或顺序颠倒，LTX 来源被送进 TOP250 或热播接管页。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
-- **PLANS-REFERRER-ANCHORED**：判断来源是否为排行榜只能用 `isReferrerRankingPath`（经 `getReferrerPathname` 取路径并锚定开头），不得对 `document.referrer` 做子串匹配。否则从 `/topics/...` 等含 top 字样的页面进入 `/plans` 会被误跳到榜单。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
+- **PLANS-REFERRER-ANCHORED**：判断来源是否为排行榜只能用 `isReferrerRankingPath` 或 `isRankingPathText`（按 URL `pathname` 锚定开头），不得对 `document.referrer` 做子串匹配。否则从 `/topics/...` 等含 top 字样的页面进入 `/plans` 会被误跳到榜单。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-NO-FALLBACK**：LTX、TOP250、热播都不命中时不跳转。否则用户主动打开的会员购买页被强行带走。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-REDIRECT-REPLACE**：改道必须用 `location.replace`，守卫里跳转后立即 `return`。否则 `/plans` 留在历史里，后退时再次落到 `/plans` 又被跳走，后退键失效；不 `return` 则皮肤会在即将被替换的页面上继续初始化。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-REDIRECT-NO-LOOP**：重定向目标必须是非会员可访问、且不在 `/plans` 下的地址。否则目标被服务端再次 302 回 `/plans` 时，LTX 分支会因来源仍带 LTX 特征而反复命中，形成重定向循环。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **PLANS-HOST-MARKER-SYNC**：改 `handleTop` / `handlePlayback` 标记时，同步修改守卫的跳转地址和 `hookNativePage`、`checkRouteChange`、`applySkin` 里的识别条件。否则用户落在没有被接管的原生高级搜索页。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
+- **PLANS-SPA-INTENT-AND-PREV**：站内 SPA 跳转到 `/plans` 时，`resolvePlansRedirectTarget` 在 `isSpa: true` 下必须使用 `opts.prevHref` 与单次短时效点击意图（`PLANS_INTENT_KEY`，经 `onPlansIntentClick` / `recordPlansRedirectIntent` 写入并在 `consumePlansRedirectIntent` 消费），不得读滞后的 `document.referrer`；未拦截到的非目标点击、关闭皮肤、`reviewListInfinite` 关闭或 VIP 账号须清除 `PLANS_INTENT_KEY`，且 `Top250ViewManager.hookNativePage` 对 `/plans` 的接管同步检查 `isPluginEnabled('reviewListInfinite') && !isJavdbVipUser()`。否则 SPA 下误用旧引荐页、历史榜单点击污染正常访问会员页，或在关闭/VIP 状态下被强行劫持。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 - **VIP-BADGE-SCOPE**：`isJavdbVipUser` 在 `isJavdbUserLoggedIn()` 不为真时一律返回 `false`，已登录时只在用户菜单区找会员徽章，并跳过位于 `a[href*="/vip"]`、`a[href*="/plans"]` 内的元素。否则非会员顶栏的「购买/升级 VIP」推广链接被当成会员徽章，守卫对非会员失效。
 - **VIP-OVERRIDE-MANUAL**：脚本不得写入 `javdb_is_vip`，它只是会员徽章识别失败时由用户手动设置的覆盖。否则一次误判被持久化，这个非会员账号之后再也不会被守卫改道，用户也看不出原因。
 - **SITE-CONFIG-STRUCT-SANITIZE**：`getPlaySiteConfigs`、`getInfoSiteConfigs`、`getPreviewSiteConfigs` 与 `restoreAllConfig` 必须经 `sanitizeSiteConfigs` 对数组项做结构、必需字段与类型清洗（非空备份数组全部无效时保留本机配置），而协议安全继续按 ADR-0039 留在 `buildSitePlayUrl` / `safeHref`（保留可保存/导入测试用模板）。否则损坏配置会让渲染崩溃，或错误放行空壳站点覆盖已有列表。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
@@ -243,6 +244,7 @@
 - **PLAY-CHECK-QUEUE**：详情页片源检测只经 `runCheckQueue` 的有界队列执行，并发与其他后台任务隔离，不得直接对全部启用站点并发探测。否则一打开详情页就产生不受控的第三方请求。具体并发值可按限流和响应情况调整，但要验证弱网下的等待时间。
 - **PLAY-CHECK-BADGE-ONLY**：`checkSiteAvailability` 的结果只用来更新菜单项的 `.emby-site-status` 徽标，不得据此隐藏站点或改变主按钮和跳转地址。否则一次网络抖动或站点页面改版造成的误判，会让可用站点从菜单里消失。
 - **PLAY-CHECK-NEG-CACHE**：`siteAvailabilityCache` 中无片结果最多缓存 1 分钟，网络错误和超时（`status` 为 0）不缓存。否则一次超时让可用站点在整个页面会话里显示 ✕。
+- **PLAY-CHECK-STRICT-MATCH**：片源可用性解析不得凭通用页面容器或 `<script>` 内文判断有片；以 Jable 为例，须通过 `evaluateJableHtml` 先剥离 `<script>`/`<style>`/`<noscript>` 后排除明确无片与 404 提示，再校验卡片标题/链接或详情页主标题精确命中目标番号（`strictCodeRegex`）。否则空搜索页、侧栏关联影片或脚本文案会导致假阳性 ✓。
 
 ### Rails 会话、登出与 CSRF/Referer
 
@@ -259,19 +261,21 @@
 
 ### LTX 专区
 
-- **LTX-LIST-ONLY**：`LtxIndexManager` 只请求 `TAG_PATH`（`/tags?c7=390`）的分页列表，不请求 `/v/` 详情页或其他页面（分页循环中同时检查 `enabled` 开关）。否则后台巡检会写进用户的浏览历史，污染账号。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
-- **LTX-SKIN-GATED**：`ensureFresh` 和它的延迟回调开头都检查皮肤开启与 `ltxFeature`，任一不满足就不请求；`LtxViewManager.teardown` 在关闭皮肤或停用插件时调用（停用 `ltxFeature` 同步 `WaterfallEngine.refresh()`）。否则首次安装、皮肤默认关闭或停用插件时仍残余样式、过滤类或后台请求。
+- **LTX-LIST-ONLY**：`LtxIndexManager` 只请求 `TAG_PATH`（`/tags?c7=390`）的分页列表，不请求 `/v/` 详情页或其他页面（`sync` 入口及翻页循环中同时检查 `enabled && isPluginEnabled('ltxFeature')`）。否则后台巡检会写进用户的浏览历史，或在停用插件后继续发出翻页请求。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
+- **LTX-SKIN-GATED**：`ensureFresh` 及其延迟 `idleTimer` / `requestIdleCallback` 回调、`updateNativeFilterButton` 与 `FAVUI.syncLtxPluginUI` 都须检查皮肤开启与 `ltxFeature`（`sync` 与 `ensureFresh(true)` 启动前先取消排队中的 `idleTimer`）；`LtxViewManager.teardown` 与 `FAVUI.syncLtxPluginUI` 在关闭皮肤或停用 `ltxFeature` 时清理样式、筛选态与 `#efav-ltx-btn`，并刷新瀑布流。否则首次安装、皮肤默认关闭或停用插件时仍残余样式、按钮、过滤类或迟到同步请求。
 - **LTX-BG-NO-FORCE**：后台巡检只调用 `sync(false)`，`sync(true)` 只留给滑轨的 `.jhs-ltx-refresh-btn`。否则每 6 小时都重爬全部分页，请求从 1 次涨到几十次。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-INCR-CAP**：增量巡检保持「当前页出现已收录 ID 即停」和 15 页上限。否则要么漏收新片，要么每次巡检翻完全部分页。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-SEED-TS-ZERO**：首次建库时第 1 页写入的种子索引必须带 `ts = 0`。否则下一次巡检把种子当成完整索引只做增量，第 1 页以后的作品永远不会入库。
 - **LTX-FORCE-NO-EARLY-WRITE**：强制刷新且已有旧索引时，第 1 页只与旧索引合并后交给界面预览，不写存储，全部分页拉完后才写入。否则拉取期间存储和界面上的收录数会从上千跳回几十。
-- **LTX-FAIL-COOLDOWN**：同步失败（第 1 页为空、`NEED_AUTH` 或其他异常）都记录 `lastFailAt`，`ensureFresh` 在 `FAIL_COOLDOWN` 内不再请求。否则未登录用户每次路由变化都会请求一次标签页并被重定向到登录页。
+- **LTX-FAIL-COOLDOWN**：同步失败（第 1 页为空、`NEED_AUTH` 或其他异常）都持久化记录 `lastFailAt`，`ensureFresh` 及其延迟回调均在 `FAIL_COOLDOWN` 内不再请求。否则未登录用户每次路由变化或定时器触发都会请求一次标签页并被重定向到登录页。
 - **LTX-NEED-AUTH-ABORT**：`fetchTagPage` 识别到登录或会员重定向时抛出 `code = 'NEED_AUTH'` 的错误，`sync` 遇到它中止整次同步、不写最终索引。否则登录页解析出的空结果或残缺结果会覆盖已有索引。
 - **LTX-SYNC-SINGLETON**：所有同步都经 `syncPromise` 单例，同步进行中再调用 `sync` 直接返回同一个 Promise。否则并发的全量同步重复请求，结果互相覆盖。
 - **LTX-VFT6-PASSTHROUGH**：`reviewListInfinite` 关闭时，`initClickGuards` 对 `vft=6` 链接的点击直接返回，不调用 `preventDefault`。否则会员也进不了官方 LTX 页面，用户原本的操作被改写。
 - **LTX-FILTER-SCOPE**：`toggleFilter` 切换 `jhs-ltx-only` 时跳过 `#emby-favorites-panel`、`#emby-top250-panel` 内的列表和 `#recommend-container`。否则这些独立渲染的区域被一起过滤成空面板。
 - **LTX-FILTER-MASONRY**：切换 `jhs-ltx-only` 后调用 `WaterfallEngine.refresh()`，`WaterfallEngine` 的 `visibleItems` 保持排除非命中卡片，隐藏规则保持覆盖 `.emby-masonry` 选择器。否则瀑布流留下被隐藏卡片的空位，或隐藏不生效。
 - **LTXLIB-LINK-ONLY**：ltxlib 只以新标签外链（`rel="noopener noreferrer"`）和番号信息站点模板的形式出现，脚本不向它发任何请求。否则引入未审计的第三方依赖，并可能把用户信息发给第三方。
+- **LTX-SPA-FILTER-RESET**：`checkRouteChange` 在站内换页时必须调用 `LtxViewManager.resetFilter()` 清除 `filterActive`、`.movie-list.jhs-ltx-only` 与按钮激活态。否则上一页开启「只看 LTX」后切换路由，过滤隐藏态会跨页面残留。
+- **LTX-DETAIL-INDEX-ONLY**：`LtxViewManager.enhanceDetailPage` 必须先经 `LtxIndexManager.isLtx(slug, code)` 确认当前作品已收录于 LTX 索引，再高亮精确 LTX 标签或给磁力行加 `.jhs-ltx-magnet-badge`；未命中时清理既有残留类与徽章。否则普通有码影片的「破解」磁力或普通标题子串会被误标为 LTX 破解。
 
 ## 四、皮肤生命周期与原生页面
 
@@ -462,13 +466,16 @@
 - **AVATAR-URL-ENCODE-PARTS**：`buildUrl` 必须对目录名和文件名分别 `encodeURIComponent` 并保留文件名后的查询串，不能对整条地址用 `encodeURI`。否则文件名里的 `#`、`?`、`&` 不被转义，CDN 返回 404。
 - **AVATAR-LOOKUP-SYNC-LOCAL**：`getAvatarUrl` 和 `ActressService.getAliases` 必须保持同步、只读内存和本地存储，不得为单个演员发网络请求；索引未就绪时只能调用由 `loadPromise` 合并的 `ensureLoaded`。它们在每次渲染头像和判断收藏时都会被调用，一旦按演员发请求，列表渲染就会形成请求风暴。
 - **AVATAR-IMG-DATA-ATTRS**：脚本生成的演员头像 `<img>` 必须带 `data-gfriends-actress`（演员名）和 `data-official-avatar`（官方头像地址），不写内联 `onerror`。缺前者时 `refreshAllAvatarsUI` 刷新不到这张图；缺后者时 Gfriends 地址失败会直接隐藏；内联 `onerror` 在严格 CSP 下被拦截。
-- **AVATAR-GF-FAILED-STICKY**：`refreshAllAvatarsUI` 不得对带 `data-gf-failed` 的图片重新使用 Gfriends 地址。否则每次刷新都重新请求已知失败的地址，头像在裂图和官方头像之间闪烁。
+- **AVATAR-GF-FAILED-STICKY**：`refreshAllAvatarsUI` 不得对带 `data-gf-failed` 的图片重新使用 Gfriends 地址，也不得对带 `data-official-failed`（或同地址已自然宽为 0）的图片重新显示官方头像；`handleImgFallback` 在 `data-official-failed` 已置位时不再回退至已失效官方地址。否则每次刷新或切换开关都会反复请求或露出破图并盖住首字徽章。
 - **WIKI-ACTION-API-ORIGIN**：维基百科查询的主路径必须是 MediaWiki Action API（`/w/api.php`）并带 `origin=*`，抓取条目 HTML 只能作为 API 失败后的退路。否则 `GM_xmlhttpRequest` 不可用、请求退回原生 `fetch` 时被 CORS 拦截，资料卡整体失效。（[ADR-0004](docs/adr/0004-actress-profiles-via-wikipedia-api.md)）
 - **ACTRESS-MISS-TTL**：`_miss` 负缓存的有效期不得超过 10 分钟，并且必须带 `_v4Safe` 标记。时间太长会让一次失败锁住演员资料；不带标记的记录会被 `getLocalCache` 立即删除，悬停时反复请求。
 - **ACTRESS-INFO-GATE**：调用 `ActressService.getActressData` 前必须检查 `isPluginEnabled('actressInfo')`。`getActressData` 自身不检查开关，漏查时用户关掉「女优信息与收藏标记」后仍会向维基百科发请求。
 - **ACTRESS-PREFETCH-SERIAL**：详情页预取演员资料必须逐个 `await` `getActressData`，不得并发发起。每位演员最多要经过日文直查、中文桥接、中文与日文搜索多次请求，并发预取会在页面打开时向维基百科集中发出大量请求，容易被限流。
 - **ACTOR-TIP-SYNC-RENDER**：`showNoteTip` 必须先同步渲染 `#emby-note-tip`（名字、状态、收藏按钮、备注区和「资料获取中…」），再异步补资料；`getActressData` 的回调写入前必须核对 `noteTipEl._actorTarget === target.el` 且卡片仍有 `show` 类。否则等待网络期间悬停没有反应、鼠标一动卡片就关闭，或者把上一位演员的资料写进当前卡片。
-- **ALIAS-SAME-PERSON-ONLY**：只有确认属于同一人物的维基词条才能经 `recordAliasGroup` 写入别名组；按 `opensearch` 搜索结果取得的词条，必须先通过正文关键词之类的同一人物校验。别名组同时用于 `getAvatarUrl` 和 `FavoriteActressManager.isFavorite`，分错组会把别人的头像和收藏红心显示到这位演员身上。
+- **ALIAS-SAME-PERSON-ONLY**：只有确认属于同一人物的维基词条才能经 `recordAliasGroup` 写入别名组；无论是日文还是中文 `opensearch` 搜索候选，均须先经 `_searchWikiTitles` 与 `_isWikiTitleCandidateMatch`（去除消歧义括号并折叠简繁与异体字后比对基础词条名）再通过 `_isActressWikiBody` 正文关键词校验，才采纳结果或写入别名组。别名组同时用于 `getAvatarUrl` 和 `FavoriteActressManager.isFavorite`，分错组会把别人的头像和收藏红心显示到这位演员身上。
+- **AVATAR-CSS-URL-SAFE**：将头像 URL 写入 `.ava` / `.efav-actor-ava-wrap` 等元素内联 `backgroundImage` 前必须经 `formatCssBgUrl` 校验网络或相对路径协议并转义 `\`、引号、括号与空白。否则含特殊字符或伪协议的地址会破坏 CSS 上下文或引发样式注入。
+- **AVATAR-FAIL-COOLDOWN**：Gfriends 索引拉取失败时必须把 15 分钟冷却时间戳写入持久存储（`jhs_gfriends_last_fail_at`），冷却期内跳过 CDN 请求；CDN 不可用但 IndexedDB 仍有已过期的非空索引 `staleMap` 时降级使用 `staleMap`。否则每次刷新都会重复下载大体积索引，且网络波动时全站高清头像退化。
+- **WIKI-MISS-VS-ERROR**：维基查询 `_fetchWikiDoc` / `_fetchJson` / `tryJaPage` / `tryZhPage` 必须分离明确缺失（`missingtitle`、`invalidtitle`、HTTP 404、`#noarticletext`，返回 `null`）与网络/限流/服务端错误（HTTP 429/5xx、超时、异常响应，向上抛错）；`getActressData` 仅在零请求错误时写入 `_miss`，发生错误时保留已过期的非空正面缓存。否则临时限流或断网会被写成 10 分钟 `_miss` 并抹掉原有生平缓存。
 
 ### 图床、相对路径、无水印封面与图片降级
 
@@ -477,8 +484,8 @@
 - **IMG-HOST-DETECTED-ONLY**：`FAV.ensureImgHost` 只能在 `imgHostDetected` 为真时改库（同步治愈遗留的完整地址、`/rhe951l4q` 或 `/small_covers/` 记录且只在确有改动时提示）并写入 `lastImgHost`。否则会以未经验证的默认域名为准剥离地址并记下 `lastImgHost`，记录被拼到可能不可用的域名上。（[ADR-0023](docs/adr/0023-relative-image-paths.md)）
 - **IMG-PATH-REWRITES-KEEP**：`FAV.stripHost`、`FAV.resolveImg`、`Top250ViewManager.updateImgServer` 与顶层纯函数 `normalizeFallbackImgUrl`（遵循 TOPLEVEL-NO-TDZ，不引用 `FAV`）必须保持同一契约：`/small_covers/` 改 `/thumbs/`、去掉 `/rhe951l4q` 前缀或映射为可用图床域名、旧镜像域名改当前图床域名。否则移动端接口、旧备份与 `data-official-avatar` 回退路径会返回 403 或破图。
 - **APP-COVER-ORIG-READ**：从页面 DOM 读封面地址去入库、建索引或探测图床时，必须先读 `data-javdb-app-cover-orig` 再回退 `src`，复制封面节点时一并复制该属性。否则无水印模式下拿到的是 `blob:`，入库后为空或无效，画廊收藏会存下空封面。
-- **APP-COVER-ORIG-ONCE**：`data-javdb-app-cover-orig` 只在首次替换时写入，后续替换不得覆盖已有值。否则备份值变成 `blob:`，`stop()` 无法还原原图，读取方也拿不到原地址。
-- **APP-COVER-RESTORE**：无水印替换只在皮肤与 `javdbAppCover` 都开启时运行，`JavdbAppCoverService.stop()` 必须还原所有原图和详情背景，并对缓存的全部 blob 调用 `URL.revokeObjectURL`。否则关闭皮肤后原生页面残留 `blob:` 地址无法复原，blob 占用的内存也不释放。
+- **APP-COVER-ORIG-ONCE**：`data-javdb-app-cover-orig` 只记录非 `blob:` 原图地址且首次替换写入后不被 `blob:` 覆盖；`buildDetailRoot`、`ensureCompactBar`、`syncDetailHeroMirrors` 与 `upgradePopupImg` 严禁把 `blob:` 写入原图属性，悬停切换卡片时 `dfPopupShow` / `dfPopupHide` 须重置 `dfExpectedCover`、`javdbAppCover`、`javdbAppCoverPending` 与 `imgFbTries` 并刷新 `javdbAppCoverOrig`。否则备份值退化为已回收的 `blob:`，紧凑条或悬停大图切换后保留上一张卡片的旧图或破图。
+- **APP-COVER-RESTORE**：无水印替换只在皮肤与 `javdbAppCover` 都开启时运行，`JavdbAppCoverService.stop()`（`restoreAll`）必须按 `detailOrig` / `javdbAppCoverOrig` 还原全部卡片、详情背景、`#emby-compact-bar .ecb-poster img` 与 `#emby-df-preview img`，随后再对缓存的全部 blob 调用 `URL.revokeObjectURL`。否则关闭皮肤或停用插件后页面、紧凑条或悬停大图残留失效的 `blob:` 地址，blob 占用的内存也不释放。
 - **APP-COVER-VERIFY**：解码结果必须通过 `isCompleteImage` 才能生成 blob，带防缓存参数重拉后仍不通过就保留网页端原图。否则 CDN 截断的封面以半截灰块显示，并在整个会话内被 `blobCache` 复用。
 - **APP-COVER-SKIP-BLOB**：`toAppCoverUrl` 不得识别 `blob:`、`data:` 地址。否则服务观察器会把自己写入的 `blob:` 当作新封面再次替换，属性写入反复触发观察器。
 - **APP-COVER-PAUSE-PAIRED**：每次调用 `JavdbAppCoverService.pause()`，对应的关闭路径上都要调用一次 `resume()`。否则引用计数不归零，替换队列停止出队，本次会话之后的封面一直显示带水印原图。
@@ -524,6 +531,7 @@
 - **TRAILER-PROBE-RANGE**：`probeUrl` 对 MP4 保持 `Range: bytes=0-0`，收到 200/206 响应头立即 `abort()`。否则每次打开弹窗都在后台完整下载多条预告。
 - **TRAILER-DMM-REFERER-SCOPE**：`Referer: https://www.dmm.co.jp/` 只加在 URL 属于 `dmm.com` / `dmm.co.jp` 的请求上，`GMHlsLoader`、`downloadRouteMedia`、`probeUrl` 都按同一判断。否则其他源站收到伪造的来源，可能拒绝请求。（[ADR-0037](docs/adr/0037-trailer-hls-via-gm-loader.md)）
 - **TRAILER-CACHE-VERIFIED**：`resolveCache` 记录解析结果时要区分各来源的完成状态，JAVDB 原生预告或其他线路成功不能证明 DMM 解析成功。否则 DMM 的一次临时失败会随其他已验证线路进入缓存，十分钟内不再重试。
+- **TRAILER-DMM-OPTIONAL-CRED**：`searchDmmContentIds` 默认使用随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID`、`DEFAULT_DMM_AFFILIATE_ID`）；仅当用户在设置中心「外部网站」填入成对非空的 `javdb_dmm_api_id` 与 `javdb_dmm_affiliate_id`（经 `secretGet` 读取）时优先使用用户配置，只填单侧时回退默认值。否则单侧覆盖会导致 DMM API 鉴权失配或使无配置用户无法检索 DMM 预告片。
 - **HLS-CDN-PINNED**：`HLS_CDN_URL` 保持固定版本号，不改为 `latest` 或版本范围。否则新版本改变接口会让 HLS 线路失效，并在用户不知情时执行未经审查的代码。（[ADR-0044](docs/adr/0044-hlsjs-runtime-from-jsdelivr.md)）
 - **TRAILER-ROUTE-FAIL-CAP**：`handleRouteFailure` 对带 `alt` 的线路只换备用域名重试一次，累计失败次数超过线路数加一时停止自动换线。否则失效线路之间会循环重试。
 - **TRAILER-STALE-GUARD**：异步回调（hls.js 加载、清单解析、探活结果）恢复执行时先检查 `closed`、`attachSeq`、`probeToken`。否则迟到的结果会改动已关闭或已换线的播放器。

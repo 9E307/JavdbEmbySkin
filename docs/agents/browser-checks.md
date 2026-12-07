@@ -129,6 +129,7 @@
 9. **[CRED-09]** 同「拦截墙改道与播放站」第 7 步。
 10. **[CRED-10]** 给一部作品写备注 `<img src=x onerror=alert(1)>`，在详情页和收藏夹查看。预期：备注按原文显示，不弹窗。
 11. **[CRED-11]** 导入含多余白名单外键及 `concur` 并发设置项的备份后打开设置中心与详情页。预期：`CONCURRENCY` 与详情页外部播放按钮同步生效，未列在 `getBackupSettingKeys()` 的键不写入 `localStorage`；若在提供 GM 存储的环境里模拟 `GM_setValue` 抛错后通过 `#top250-login-modal` 提交登录，`secretSet` 弹出失败提示、登录弹窗保持打开并展示行内错误，且同源 `localStorage` 不残留令牌明文；切换到 `StatisticsCenter` 统计面板正常渲染无报错。
+12. **[CRED-12]** 验证 `#147` 选填 DMM API 自定义凭据：打开设置中心「外部网站」查看 `#dmm-api-id`（`-webkit-text-security` 掩码显示）与 `#dmm-affiliate-id`（明文输入，三套视觉风格下可读性与简介对比度正常）；仅填一项点击「保存 DMM 凭据」时提示成对填写，两项成对保存后关闭面板检查两者 DOM 值已清空并带 `data-purged="1"`、重开面板可回填；关闭「备份时同时备份登录凭证与API信息」（或「数据管理」中的「导出时包含登录凭证与API信息」）导出时 `__config` 不含 `dmmApi`，导入空 `dmmApi` 备份不清空已存 DMM 凭据；点「清空并恢复默认」后恢复使用内置默认常量。
 
 ## 三、JAVDB 账号、同步与榜单
 
@@ -183,6 +184,7 @@
 9. **[SITE-09]** 在控制台执行 `localStorage.setItem('javdb_play_sites', JSON.stringify([{ id: 'missav', name: 'MissAV', template: 'https://missav.ws/search/{code}', group: '主流', enabled: true }]))` 后刷新详情页。预期：播放菜单里所有预设站点重新出现，「外部网站」页里 MissAV 的模板已变为 `missav.live`。
 10. **[SITE-10]** 在「插件管理」关闭「外部播放站点」。预期：有官方播放源的番号只显示一个官方播放按钮，没有下拉箭头；没有官方播放源的番号仍显示外部站点的分体按钮和菜单。
 11. **[SITE-11]** 在详情页检查外部播放主按钮 `#emby-play-btn` 与信息站链接的 `rel` 属性；另外在控制台往 `javdb_play_sites` 写入包含 `null`、非字符串模板的混合数组，或导入带全无效站点数组的备份文件。预期：所有站外 `target="_blank"` 链接（含外部 `#emby-play-btn` 与 `buildInfoSitesHtml` 生成链接）均带 `rel="noopener noreferrer"`；畸形配置项被 `sanitizeSiteConfigs` 剔除而不破坏详情页和设置中心渲染，全无效备份数组不会清空本机站点列表，同时 `[SITE-07]` 的 `javascript:` 模板行为保持不变。
+12. **[SITE-12]** 验证 `#108`、`#153`、`#154`：（a）以非会员账号访问首页后经站内 SPA 链接或 `onPlansIntentClick` 触发 `/plans`（以及关闭 `reviewListInfinite` 或切换为 VIP 账号后进入 `/plans`），确认通过 `resolvePlansRedirectTarget` 按 `prevHref` 与单次点击意图精准改道且不读滞后 `document.referrer`、点击普通链接后遗留意图被清除、关闭「绕过限制」或 VIP 状态下 `hookNativePage` 与守卫均放行原生会员页；（b）在开启 Jable 探测的详情页检查无片番与热播推荐页/侧栏关联片响应，预期 `evaluateJableHtml` 在三套风格下拉菜单中准确显示 `✕` 而不把空搜索页回显或关联卡片误标为 `✓`。
 
 ### Rails 会话、登出与 CSRF/Referer
 
@@ -215,6 +217,7 @@
 13. **[LTX-13]** 「番号信息站点」开启时，在详情页点击番号旁的 LTXlib 图标。预期：打开 `https://ltxlib.dpdns.org/?q=` 加当前番号。
 14. **[LTX-14]** 在首页按通用说明第 3 条关闭皮肤。预期：LTX 滑轨消失。
 15. **[LTX-15]** 模拟 `/tags?c7=390` 第 2 页起返回 HTTP 429/403 或网络失败：首次建库不完整时，确认索引仍保持 `ts = 0`（下次可继续补全）并写入冷却时间戳（`jhs_ltx_rate_limit_at` / `jhs_ltx_last_fail_at`），冷却窗口内刷新不重发请求；已有超过百部的完整索引时，强制刷新（`.jhs-ltx-refresh-btn`）返回少于原数 50% 的残缺结果时，预期保留既有索引不被截断覆盖。
+16. **[LTX-16]** 验证 `#130`、`#131`、`#133`、`#134`、`#171`：（a）在首页点击「LTX破解」开启页内过滤（`.movie-list.jhs-ltx-only`）后经 SPA 链接切到下一页/分类页再切回，确认 `resetFilter` 清除了过滤态与按钮选中态；（b）在设置「插件管理」关闭 `ltxFeature`（随后再开启），确认收藏夹工具栏 `#efav-ltx-btn` 同步隐藏并复位 `state.ltxOnly`、原生筛选按钮不标选中、已排队的 `idleTimer` / `sync` 均不触发 `/tags` 请求；（c）打开非 LTX 索引收录的作品（但磁力列表含「无码破解」字样或标题含 `ltx` 子串）的详情页，确认不误高亮且不渲染 `.jhs-ltx-magnet-badge`。
 
 ## 四、皮肤生命周期与原生页面
 
@@ -396,15 +399,16 @@
 
 ### 演员头像与实体悬浮卡
 
-1. **[AVATAR-01]** 在设置中心「插件管理」开启「演员头像高清替换」，打开一部有男演员、且该男演员被 Gfriends 收录的详情页。预期：男演员 chip 的 `<img>` 地址以 `https://testingcf.jsdelivr.net/gh/gfriends/gfriends@master/Content/` 开头，图片正常显示，`<img>` 上没有 `data-gf-failed`。（已知问题：#106）
-2. **[AVATAR-02]** 按通用说明第 5 条打开收藏库的 `meta` 表，删除值里带 `time` 和 `map` 字段的 Gfriends 索引记录，然后刷新详情页。预期：首屏显示官方头像，Network 面板出现 `Filetree.json` 请求，下载完成后页面不刷新，头像即换成高清地址。再刷新一次。预期：Network 面板没有 `Filetree.json` 请求，演员 chip 直接显示高清头像，`<img>` 上没有 `data-gf-failed`。（已知问题：#106）
-3. **[AVATAR-03]** 在 Network 面板屏蔽 `testingcf.jsdelivr.net` 后刷新详情页和收藏夹页。预期：头像退回官方头像，对应 `<img>` 带 `data-gf-failed="1"`。再屏蔽官方头像所在的图床域名（`<img>` 的 `data-official-avatar` 里的域名）后刷新。预期：收藏夹卡片、共演折叠徽章和详情页演员 chip 都显示按名字配色的首字徽章（前两者分别是 `efav-actor-ava-fallback`、`efav-stack-circle-fallback`），控制台没有持续刷屏的图片加载错误。（已知问题：#175）
-4. **[AVATAR-04]** 在设置中心「插件管理」关闭再开启「演员头像高清替换」。预期：页面不刷新，详情页和收藏夹里的头像在官方头像与高清头像之间切换；已带 `data-gf-failed` 的图片始终保持官方头像。（已知问题：#168）
+1. **[AVATAR-01]** 在设置中心「插件管理」开启「演员头像高清替换」，打开一部有男演员、且该男演员被 Gfriends 收录的详情页。预期：男演员 chip 的 `<img>` 地址以 `https://testingcf.jsdelivr.net/gh/gfriends/gfriends@master/Content/` 开头，图片正常显示，`<img>` 上没有 `data-gf-failed`。
+2. **[AVATAR-02]** 按通用说明第 5 条打开收藏库的 `meta` 表，删除值里带 `time` 和 `map` 字段的 Gfriends 索引记录，然后刷新详情页。预期：首屏显示官方头像，Network 面板出现 `Filetree.json` 请求，下载完成后页面不刷新，头像即换成高清地址。再刷新一次。预期：Network 面板没有 `Filetree.json` 请求，演员 chip 直接显示高清头像，`<img>` 上没有 `data-gf-failed`。
+3. **[AVATAR-03]** 在 Network 面板屏蔽 `testingcf.jsdelivr.net` 后刷新详情页和收藏夹页。预期：头像退回官方头像，对应 `<img>` 带 `data-gf-failed="1"`。再屏蔽官方头像所在的图床域名（`<img>` 的 `data-official-avatar` 里的域名）后刷新。预期：收藏夹卡片、共演折叠徽章和详情页演员 chip 都显示按名字配色的首字徽章（分别是 `efav-actor-ava-fallback`、`efav-stack-circle-fallback`、`emby-actor-ava-fallback`），控制台没有持续刷屏的图片加载错误。
+4. **[AVATAR-04]** 在设置中心「插件管理」关闭再开启「演员头像高清替换」。预期：页面不刷新，详情页和收藏夹里的头像在官方头像与高清头像之间切换；已带 `data-gf-failed` 的图片始终保持官方头像。
 5. **[AVATAR-05]** 开启「女优信息与收藏标记」，在 localStorage `jhs_actress_info_v3` 里删掉某位女优的记录，在详情页悬停她的 `.emby-actor-chip`。预期：`#emby-note-tip` 立即出现名字、收藏按钮和「资料获取中…」，资料返回后补上年龄、身高、三围，卡片位置随高度变化重新调整。在资料返回前快速移到另一位演员。预期：新卡片里不出现前一位演员的资料。
 6. **[AVATAR-06]** 悬停一位维基百科上没有词条的演员，10 分钟后再次悬停。预期：卡片显示「暂无生平资料」，localStorage `jhs_actress_info_v3` 里该名字的记录是 `{ _miss: true, _v4Safe: true, _ts }`；10 分钟后再次悬停时，Network 面板重新出现 `wikipedia.org` 请求。
 7. **[AVATAR-07]** 悬停一位不在 `_seedAliasGroups` 里、JAVDB 显示名是中文写法的女优。预期：能取到资料；资料经中文维基桥接取得时，localStorage `jhs_actress_aliases_v1` 里出现以该显示名为键的记录，值里包含她的中文词条名和日文词条名。
 8. **[AVATAR-08]** 在设置中心「插件管理」关闭「女优信息与收藏标记」，刷新详情页后悬停演员 chip。预期：卡片显示「暂无生平资料」，Network 面板没有 `wikipedia.org` 请求。
 9. **[AVATAR-09]** 关闭皮肤，在 Network 面板屏蔽原生演员头像所在的图床域名，然后浏览原生演员列表或详情页。预期：加载失败的原生头像不被脚本改写或隐藏，`<img>` 上没有 `data-img-fb-tries`（`imgFbTries`）属性，也没有被设为 `display: none`。
+10. **[AVATAR-10]** 验证维基限流保护、候选词条校验与头像降级细节（`#99`、`#100`、`#101`、`#102`、`#105`、`#106`、`#107`、`#168`、`#175`）：（a）拦截 `wikipedia.org` API 返回 HTTP 429 或断网后悬停曾缓存但已过期的女优 chip，预期不写入 `_miss` 负缓存且仍可保留过期正面缓存，悬停同名非女优条目（如普通地理/虚构词条）时经中文/日文 `opensearch` 正文与基础标题校验后被拒绝且 `jhs_actress_aliases_v1` 不记录错误别名；（b）拦截 Gfriends CDN 返回失败后刷新多次，确认 `jhs_gfriends_last_fail_at` 写盘并在 15 分钟内不重发请求，且 IndexedDB 中存在已过期非空索引时降级保留 `staleMap` 高清头像；（c）测试含单引号/括号/空格的头像 URL 经 `formatCssBgUrl` 正确转义于 `.ava` 背景，悬停头像与详情演员编辑弹窗 `#actor-search-popover` 在三套风格下分别在图床失败时隐藏 `<img>`、清空 `.ava` 背景并显示居中白色首字圆形徽章（保留已收藏红心与已排除斜红线叠层，且收藏夹筛选弹窗 `.efav-opt-name` 不受影响）；当 Gfriends 与官方头像双双失败（`data-official-failed="1"`）后反复切换「演员头像高清替换」开关时，破损 `<img>` 始终保持隐藏、首字圆形徽章不被盖住。
 
 ### 图床、相对路径、无水印封面与图片降级
 
@@ -420,6 +424,7 @@
 10. **[IMG-10]** 「JAVDB 无水印封面」关闭时，在收藏夹的 Elements 里把一张卡片封面 `img` 的 `src` 改成不存在的 jdbstatic 地址。预期：图片换成 `data-large` 指向的大图。把 `data-large` 也改成不存在的地址，再改一次 `src`。预期：图片最终隐藏，Network 里没有对同一地址的循环请求，`data-img-fb-tries` 不超过 5。
 11. **[IMG-11]** 关闭皮肤，在原生列表页的 Elements 里把某张封面的 `src` 改成不存在的地址。预期：图片保持浏览器原生的裂图表现，不被隐藏，也没有 `data-img-fb-tries` 属性。
 12. **[IMG-12]** 验证图床规范化与自定义演员头像：在库中写入含 `/rhe951l4q`、`small_covers/`、`blob:` 或 `https://` 旧域名的测试记录（含 `customMeta.actors.added[].avatar`）与备份文件后导入并打开收藏夹，再于无水印封面开启的列表页执行快捷标记建库；同时使 `data-official-avatar` 指向 `c0.jdbstatic.com/.../rhe951l4q/...` 触发 `handleImgFallback`。预期：导出不含 `lastImgHost`、导入后清除旧 `lastImgHost` 并统一剥离规范化路径；`ensureImgHost` 修复脏记录且全库已规范化时不弹窗提示；无水印封面下的快捷标记不入 `blob:`；添加自定义演员保存相对路径并在详情页 chip 正确拼上当前图床域名；`handleImgFallback` 回退自动抹除 `/rhe951l4q` 且将 `/small_covers/` 改为 `/thumbs/`。
+13. **[IMG-13]** 在开启「JAVDB 无水印封面」与「完整全封面」模式下打开详情页并滚动呼出 `#emby-compact-bar`（分别在 `classic`、`glass`、`liquid` 风格下检查）：控制台检查 `#emby-compact-bar .ecb-poster img` 的 `data-javdb-app-cover-orig` 为非 `blob:` 原地址，且关闭无水印开关或皮肤时随 `restoreAll` 立即复原而不残破图；随后在主页/列表页开启「悬停封面大图」与「JAVDB 无水印封面」，快速连续悬停卡片 A 后立即移至卡片 B。预期：`#emby-df-preview img` 只展示卡片 B 的无水印图而不保留卡片 A 图像、`dfExpectedCover` 或 `blob:` 原图属性（`#163`、`#165`）。
 
 ### 剧照嗅探
 

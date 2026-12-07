@@ -26,9 +26,10 @@
 - 新线路渐进到达时保留当前 URL 与运行期状态；尚未开始播放且当前是猜测或 embed 时，出现存活的已验证直连可触发升级。开始播放后不因更高分线路迟到而自动换线。用户始终可显式选择 embed。
 - embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
 - `resolveCache` 当前以“整组中任意一条 `!unverified`”作为十分钟缓存门槛，并保留同组猜测线路；命中后本次不会重新解析 DMM。这与分来源记录完成状态的 `[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)` 要求存在差异，不能把原生成功解释为 DMM 成功。
+- DMM ItemList 检索（`searchDmmContentIds`）默认回退随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID` / `DEFAULT_DMM_AFFILIATE_ID`）；用户在设置中心「外部网站」填入成对非空个人凭据（`javdb_dmm_api_id`、`javdb_dmm_affiliate_id`，存于 GM 沙箱且默认不随备份导出）时优先采用用户配置，只填单侧时退回默认值。
 - HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 均经 `isDmmMediaUrl` 按域名设置 DMM 的 `Referer`；`<video>` 节点不再写入无效的 `referrerpolicy`/`referrerPolicy`，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
 
-规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
+规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-OPTIONAL-CRED](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
 
 ## 预览画廊：发现一次，打开期间持续同步
 
@@ -41,6 +42,11 @@
 这组细化行为属于设计说明，不再另立独立 ADR：实例挂载方式和激活选择器会随 Fancybox 实现变化，替换 `fancySrc` 或 `poll` 的适配实现不改变预览画廊的 `vid|相对路径` 身份，也不需要收藏库迁移。
 
 规则与验证：[GALLERY-KEEP-OBSERVER](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-POLL-GATED](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-NONIMAGE-EMPTY](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-SYNC-SET](../../CODING_STANDARDS.md#预览画廊收藏)、[GALLERY-STATE-TRISTATE](../../CODING_STANDARDS.md#预览画廊收藏)；浏览器 checks「[预览画廊收藏](../agents/browser-checks.md#预览画廊收藏)」。
+
+## 播放站可用性探测：严格番号匹配与空页过滤
+
+- 外部播放站片源检测仅发只读 `GET`（经 `sendProbe` 与 `runCheckQueue` 有界队列），结果只驱动菜单项 `.emby-site-status` 徽标（✓ / ✕），不修改跳转 URL。
+- 对 Jable 探测返回的页面由 `evaluateJableHtml(html, strictRe, finalUrl)` 先剥离 `<script>`/`<style>`/`<noscript>`，防止内联脚本埋点文案误触发空页判定，随后显式拒绝含 404 或「找不到任何影片」提示的响应，并区分列表搜索页（需命中 `.video-img-box` 卡片标题/链接中的完整 `strictCodeRegex`）与影片详情页（`finalUrl` 为 `/videos/...` 或含 `<video>`，且主标题 `<title>`/`h4`/`h1` 命中 `strictCodeRegex`），避免空搜索页回显搜索词或详情侧栏推荐卡片引发假阳性。
 
 ## 失败矩阵：允许的界面结果
 
