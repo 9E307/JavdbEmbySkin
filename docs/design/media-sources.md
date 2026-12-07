@@ -2,21 +2,21 @@
 
 本文只还原短视频预览、高清预告片与预览画廊的现有跨模块状态及失败表现。决策边界见 [ADR-0028](../adr/0028-short-preview-fetch-as-blob.md)、[ADR-0037](../adr/0037-trailer-hls-via-gm-loader.md)、[ADR-0044](../adr/0044-hlsjs-runtime-from-jsdelivr.md) 与 [ADR-0045](../adr/0045-javspyl-embed-public-page.md)。
 
-## 短视频预览：并发竞速而非顺序回退
+## 短视频预览：并发竞速、在途合流与分层负缓存
 
 - `fetchPreviewBlob` 同时启动 123AV 与 fourhoi；首个合格 Blob 即胜出，另一个请求不会因落败而取消。收益是慢源不阻塞快源，成本是每次未命中缓存最多下载两份完整片段，落败响应也已消耗流量。
-- 123AV 由页面 `fetch` 取回后重包为 `video/mp4`；fourhoi 经 `GM_xmlhttpRequest` 以 `arraybuffer` 取回，并由调用方附带 `Referer: https://missav.ai/`。两路都把小于 1000 字节的响应视为失败，字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL。
+- 123AV 与 fourhoi 均优先经匿名 `GM_xmlhttpRequest`（`anonymous: true`）以 `arraybuffer` 取回后重包为 `video/mp4`（仅在无 `GM_xmlhttpRequest` 时回退 `credentials: 'omit'` 的页面 `fetch`），其中 123AV 借此规避响应缺失 `Access-Control-Allow-Origin` 导致的 CORS 拦截并保留真实 HTTP 状态码，fourhoi 额外附带 `Referer: https://missav.ai/`。两路各自携带 3500ms 超时与底层中止（`AbortController` / GM `abort()`），并把小于 1000 字节的响应视为 `miss`；字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL。
 - 卡片有两道独立带宽闸门：`dfPreviewDelayMs` 到时且光标仍在封面才打开悬停大图，`dfVideoDelayMs` 再等待后才取流；当前缺省分别为 0.8 秒与 0.6 秒。任一阶段移开都不会启动新的双源下载，但不取消已经启动的请求。
 - 悬停视频默认关闭，需悬停大图与 `dfVideoPreviewOn` 同时开启；详情页视频按钮不受这个默认开关约束，但只在用户悬停或点击后取流，不在详情页加载时预取。
-- `dfVideoCache` 只在本页内存保存小写番号到 Blob 条目或 `false` 的映射。成功与失败共用 FIFO 上限，`trimVideoCache` 淘汰最早插入项，并且只有它回收被淘汰的 Blob URL；命中缓存不改变顺序，调用方不自行 `revokeObjectURL`。
-- 两路都失败才写入 `false`，避免后续悬停反复请求两个来源；代价是超时、网络错误和明确无源在缓存里没有区别，直到该条目被淘汰或页面刷新。入口也没有番号级在途 Promise，完成前的再次调用可再开一组竞速。
-- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效，`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时）则调用 `DetailVideoPreview.destroy` 停止播放、解绑窗口 `scroll` / `keydown` 监听并移除 `#emby-detail-video-pop`。它们阻止迟到结果切入新界面与跨页/关闭态残留，不代表底层 `fetch` 或 GM 请求已中止。网络方面，fourhoi 的同键二进制请求可在调度层做在途合并，但不进五分钟 memo；123AV 页面请求不经过该层。
+- `dfVideoInFlight` 按小写番号合流并发在途 Promise，避免同一番号加载未完成时移开再回悬停发起重复竞速与 Blob URL 泄漏；写入成功 Blob 或负缓存前均先检查是否已有 `blob` 条目。`dfVideoCache` 只在本页内存保存小写番号到 `{ type: 'blob'|'direct', url }`、`{ type: 'soft-miss', expires }` 或 `false` 的映射；成功与失败共用 FIFO 上限，`trimVideoCache` 用 `while` 淘汰最早插入项并统一回收 Blob URL。
+- 失败按双源结果分类：两路均为 404/410 或空响应（`miss`）才写持久会话 `false`；403 类暂拒写 60 秒 `DF_VIDEO_SOFT_MISS_TTL` 软负缓存；任一路出现超时、网络错误、429 或 5xx 均属于瞬时失败（`transient`），不写负缓存，由下次手动悬停再试而不做自动循环重试。
+- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效，`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时）则调用 `DetailVideoPreview.destroy` 停止播放、解绑窗口 `scroll` / `keydown` 监听并移除 `#emby-detail-video-pop`。网络方面，123AV 与 fourhoi 走 `GM_xmlhttpRequest` 时其同键二进制请求可在调度层做在途合并，但不进五分钟 memo。
 
-规则与验证：[DFV-SINGLE-ENTRY](../../CODING_STANDARDS.md#短视频预览)、[DFV-DEFAULT-OFF](../../CODING_STANDARDS.md#短视频预览)、[DFV-TOKEN-CHECK](../../CODING_STANDARDS.md#短视频预览)、[DFV-REVOKE-TRIM-ONLY](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRIM-AFTER-WRITE](../../CODING_STANDARDS.md#短视频预览)；浏览器 checks「[短视频预览](../agents/browser-checks.md#短视频预览)」。
+规则与验证：[DFV-SINGLE-ENTRY](../../CODING_STANDARDS.md#短视频预览)、[DFV-INFLIGHT-DEDUP](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRANSIENT-NO-PERM-MISS](../../CODING_STANDARDS.md#短视频预览)、[DFV-DEFAULT-OFF](../../CODING_STANDARDS.md#短视频预览)、[DFV-TOKEN-CHECK](../../CODING_STANDARDS.md#短视频预览)、[DFV-REVOKE-TRIM-ONLY](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRIM-AFTER-WRITE](../../CODING_STANDARDS.md#短视频预览)；浏览器 checks「[短视频预览](../agents/browser-checks.md#短视频预览)」。
 
-## 高清预告片：渐进解析、探测与选线
+## 高清预告片：渐进解析、分源缓存与诊断横幅
 
-- 解析路线依次发布 JAVDB 原生预告、厂商 CDN 直链、按番号构造的猜测 DMM 线路，再从 DMM `html5_player` 的 bitrates 增添已解析线路；`resolve` 的 `inFlightMap` 合并同番号解析任务，并向多个监听者渐进通知。javspyl 只由播放器附在列表末尾，不属于直连解析结果。
+- 解析路线依次发布 JAVDB 原生预告、厂商 CDN 直链、按番号构造的猜测 DMM 线路，再从 DMM `html5_player` 的 bitrates 增添已解析线路；`resolve` 的 `inFlightMap` 合并同番号解析任务（并保留最近快照供迟到监听回放），渐进通知所有订阅者。javspyl 只由播放器附在列表末尾，不属于直连解析结果。
 - `unverified` 标识猜测地址；DMM 从 bitrates 取得的地址清除此标记。界面所谓“已验证”实际是 `!unverified && !embed`，JAVDB 原生与厂商直链也计入，因此它不等于后台探活或实际播放已经成功。
 - 后台探测把结果另存为 `_probe`：`true`、`false` 只改变线路圆点，`false` 还会把非当前的 `unverified` 线路标为 `_dead`；结果为 `null` 时恢复未决，不能据此判死。探测成功不会把猜测地址升级为已验证地址。
 
@@ -24,12 +24,12 @@
 
 - 播放失败先尝试一次 `alt` 备用域名，再标记当前 `_dead` 并增加本会话级 `failCount`，自动寻找下一条未失效线路；累计次数超过当前线路数加一后停止自动切换。手动选择会清除所选线路的 `_dead`、重置 `failCount` 并保存线路标签，之后打开时优先找同名直连线路。
 - 新线路渐进到达时保留当前 URL 与运行期状态；尚未开始播放且当前是猜测或 embed 时，出现存活的已验证直连可触发升级。开始播放后不因更高分线路迟到而自动换线。用户始终可显式选择 embed。
-- embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
-- `resolveCache` 当前以“整组中任意一条 `!unverified`”作为十分钟缓存门槛，并保留同组猜测线路；命中后本次不会重新解析 DMM。这与分来源记录完成状态的 `[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)` 要求存在差异，不能把原生成功解释为 DMM 成功。
+- embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；`TrailerDiag` 按归一化番号分别记录（`byKey`，上限 40 个）并在 `#jhsTrDiagBar` 展示来自 `getDiagInfo` 的原因横幅（覆盖频率限制、受限地区、网络异常及无收录提示，适配三套视觉风格并支持关闭；切回直连视频时自动收起，有存活直连且手动选择 `javspyl` 时不显示）。DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
+- `resolveCache` 按 `{ official, direct, dmm }` 分来源存储十分钟缓存桶；对于适用 DMM 的番号（`isDmmEligibleCode`），只有当 `dmm` 桶存在未过期且含 `!unverified` 的线路时才允许整体命中返回，否则仍触发 DMM 重新解析并保留/刷新原生或厂商来源。命中 `inFlightMap` 后也不会用原生预告的成功掩盖 DMM 的临时失败。
 - DMM ItemList 检索（`searchDmmContentIds`）默认回退随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID` / `DEFAULT_DMM_AFFILIATE_ID`）；用户在设置中心「外部网站」填入成对非空个人凭据（`javdb_dmm_api_id`、`javdb_dmm_affiliate_id`，存于 GM 沙箱且默认不随备份导出）时优先采用用户配置，只填单侧时退回默认值。
 - HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 均经 `isDmmMediaUrl` 按域名设置 DMM 的 `Referer`；`<video>` 节点不再写入无效的 `referrerpolicy`/`referrerPolicy`，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
 
-规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-OPTIONAL-CRED](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
+规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-EMBED-DIAG-BANNER](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-OPTIONAL-CRED](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
 
 ## 预览画廊：发现一次，打开期间持续同步
 
@@ -52,14 +52,13 @@
 
 | 情形 | 短视频预览 | 高清预告片 |
 |---|---|---|
-| 超时 | 一路超时仍等待另一路；两路最终都失败时，悬停大图保留静态封面，详情页弹窗显示“暂无可用预览视频” | 解析超时可只留下已到达线路；探测超时是未决而非判死。播放或下载各自进入现有换线或下载失败提示，不共享一个统一超时状态 |
-| 部分来源失败 | 已胜出来源正常播放，不显示落败源错误；落败请求仍可耗流量 | 备用域名或其他线路可接续，线路圆点分别表达探测结果；DMM 失败不妨碍原生或厂商线路播放 |
-| 全部失败 | 写入会话 `false`，悬停保持静态封面，详情页显示无可用片段 | 可自动落到 javspyl；没有下一条可换或超过换线上限且解析已结束时显示播放失败诊断，embed 本身不证明直连可用 |
-| 迟到回包 | token 失效后不得切入新卡片或新弹窗，但旧求值仍可写本番号缓存 | `closed`、`attachSeq`、`probeToken` 使旧回调不能修改已关闭或已换线播放器；解析任务本身仍可完成 |
+| 超时 | 一路超时仍等待另一路并中止超时请求；两路均失败且含超时则不写负缓存，悬停保持静态封面，下次主动悬停可重测 | 解析超时可只留下已到达线路；探测超时是未决而非判死。播放或下载各自进入现有换线或下载失败提示，不共享一个统一超时状态 |
+| 部分来源失败 | 已胜出来源正常播放，不显示落败源错误；落败请求仍可耗流量 | 备用域名或其他线路可接续，线路圆点分别表达探测结果；DMM 失败不妨碍原生或厂商线路播放，且原生/厂商缓存桶不掩盖 DMM 失败 |
+| 全部失败 | 两路均为明确无源写入会话 `false`，403 写入 60 秒 `soft-miss`，瞬时错误不写负缓存；悬停保持静态封面，详情页显示无可用片段 | 自动落到 javspyl 并在 `#jhsTrDiagBar` 展示对应直连失败诊断与出口建议；无任何可切线且解析已结束时在中央态显示完整诊断，embed 本身不证明直连可用 |
+| 迟到回包 | token 失效后不得切入新卡片或新弹窗；并发合流使重复调用共用同一结果，已有 Blob 不被后续结果覆盖泄漏 | `closed`、`attachSeq`、`probeToken` 使旧回调不能修改已关闭或已换线播放器；解析任务本身仍可完成并写入对应来源桶 |
 | 用户关闭或换页 | 隐藏弹窗、停止旧视频，已完成缓存保留；不承诺撤销已启动下载 | `closeModal` 移除弹窗、销毁 HLS、清空视频与 iframe、取消下载并恢复封面队列；换页复用同一关闭边界 |
-| 缓存歧义 | `false` 不区分明确无源与暂时失败；成功 URL 也只保证尚未被淘汰 | 整条缓存命中期间不重跑来源解析；任一路已验证即可使混合结果入缓存，不能由缓存中的标签推断各来源本轮均成功 |
+| 缓存歧义 | 严格区分 `false`（明确无源）、`soft-miss`（60 秒暂拒）与未缓存（瞬时异常）；成功 URL 只保证尚未被淘汰 | 分 `{ official, direct, dmm }` 桶缓存，DMM 适用番号仅在 `dmm` 桶含已验证线路时跳过重试；原生预告存在不能推断 DMM 成功 |
 
 ## 已知问题指针
 
-- 短视频预览：[#123](https://github.com/9E307/JavdbEmbySkin/issues/123)、[#124](https://github.com/9E307/JavdbEmbySkin/issues/124)。
-- 高清预告片：[#144](https://github.com/9E307/JavdbEmbySkin/issues/144)、[#145](https://github.com/9E307/JavdbEmbySkin/issues/145)、[#146](https://github.com/9E307/JavdbEmbySkin/issues/146)、[#174](https://github.com/9E307/JavdbEmbySkin/issues/174)。
+- 高清预告片：[#144](https://github.com/9E307/JavdbEmbySkin/issues/144)、[#146](https://github.com/9E307/JavdbEmbySkin/issues/146)。

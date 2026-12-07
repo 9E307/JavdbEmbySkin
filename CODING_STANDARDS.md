@@ -494,18 +494,22 @@
 
 - **PREVIEW-CLICK-ONLY**：`PreviewSys.fetch` 与 `PreviewSys.fetchFromSite` 只在用户点击嗅探按钮或弹窗里的来源按钮时调用，不加悬停预取或后台批量嗅探。否则 `local` 源会在用户不知情时访问 JAVDB 搜索页和 `/v/{slug}`，并向第三方站点发出成批请求。（[ADR-0022](docs/adr/0022-preview-sniff-on-click-only.md)）
 - **PREVIEW-SEQUENTIAL-SOURCES**：`PreviewSys.fetch` 按 `getPreviewSiteConfigs` 的顺序逐个尝试已启用的源，拿到图片就返回，不并发请求全部源。否则用户拖拽设定的优先级失效，每次点击都同时打到所有第三方站点，更容易触发 429/403 风控。
-- **PREVIEW-MATCH-OR-NULL**：内置第三方解析器（`_fetchJavfree`、`_fetchJavstore`、`_fetchBlogjav`、`_fetchProjectjav`）在候选里找不到含目标番号的条目时返回 `null`，不回退到搜索结果第一条。否则第三方模糊搜索排在首位的热门作品或推广内容会被当成当前番号的剧照显示，并写进 7 天缓存。
-- **PREVIEW-CODE-NORM**：内置解析器比对番号时，输入和候选文本都用 `/[\s\-_]/g` 去掉空白、连字符和下划线后转大写，各解析器保持同一写法。否则同一番号在不同源上的命中结果不一致，切换来源时有的源找得到、有的找不到。
-- **PREVIEW-CACHE-SUCCESS-ONLY**：只有 `status === 'success'` 的结果能经 `_saveDbCache` 写入 `jhs_prev_` 缓存，`_getDbCache` 也只返回 `success` 且未超过 `TTL_MS` 的记录。否则一次网络波动、超时或风控产生的 `no-data` 会让该番号 7 天内无法再嗅探。
+- **PREVIEW-MATCH-OR-NULL**：内置解析器（`_fetchJavfree`、`_fetchJavstore`、`_fetchBlogjav`、`_fetchProjectjav`）、`_fetchLocal` 远端搜索分支与自定义模板解析 `_fetchCustom` 必须按目标番号校验候选条目或页面标题，找不到匹配项时返回 `null`，不得盲目回退到搜索结果第一条或抓取搜索页整页任意图片；`_fetchLocal` 读取 `.preview-images .tile-item` 时须通过 `collectJavdbPreviewGallery` 显式排除 `.preview-video-container` 与非图片/登录链接，`_fetchCustom` 收集到的相对图片路径须以实际请求页 URL 为基准传入 `toAbsUrl`。否则第三方模糊搜索或无剧照页会把别的作品封面、原生预告入口或失效相对地址当成当前番号剧照写入 7 天缓存。
+- **PREVIEW-CODE-NORM**：全部解析器比对番号时必须经 `matchPreviewCode` / `buildPreviewCodeRegex` 使用边界正则校验（容忍字母与数字间空白、连字符与下划线，支持 `FC2-1234567` 与 `FC2-PPV-1234567` 互认，并禁止前接字母数字、后接数字或无边界子串命中）；`_fetchLocal` 当前页直读对比 `currentPageCode()` 时须忽略大小写。否则 `ABP-100` 会误拿 `ABP-1001`、小写番号无法命中当前页直读捷径。
+- **PREVIEW-CACHE-SUCCESS-ONLY**：只有 `status === 'success'` 的结果能经 `_saveDbCache` 写入 IndexedDB 的 `jhs_prev_` 持久缓存，`_getDbCache` 也只返回 `success` 且未超过 `TTL_MS` 的记录；`no-data` 仅允许以 `NO_DATA_TTL_MS`（60 秒）短期保存在 L1 内存 `PreviewSys.cache` 中，且只有在未发生超时或请求异常（含 HTTP 404/410 与确认无结果）时写入，修改配置或站点模板时通过 `clearNegativeCache` / `clearSiteCache` 清理。否则一次网络波动或风控会让该番号长期无法再嗅探，而无短效 L1 负缓存又会在连续点击无图番号时反复冲击第三方站点。
 - **PREVIEW-PENDING-FINALLY**：`PreviewSys.pending` 的在途条目在 `finally` 中删除，删除前先确认条目仍是本次的 Promise。否则同一番号之后的点击一直拿到上一次的结果，失败后本会话内无法重试。
-- **PREVIEW-TIMEOUT-ABORT**：`fetch` 与 `fetchFromSite` 的总时限（`netTimeoutRace`）到期时调用 `AbortController.abort()`，并且每个 `gmHttp.request` 都传入同一个 `signal`。否则已超时的 GM 请求仍在后台跑完，继续占用网络和第三方站点的请求配额。
+- **PREVIEW-TIMEOUT-ABORT**：`fetch` 与 `fetchFromSite` 的总时限（`netTimeoutRace`）及单站点预算（`computePreviewSiteBudget` 按剩余总时限和剩余启用品数量动态切分并钳位单步请求 `timeout`）到期时均须调用对应 `AbortController.abort()`，并移除外层信号转发监听、将 `signal` 传入每个 `gmHttp.request`。否则慢源耗尽总时限使后续站点毫无机会尝试，且已超时的 GM 请求仍在后台继续占用配额。
 - **PREVIEW-URL-PARAM-DELETE**：去掉图片地址里的尺寸参数时，只用 `URLSearchParams.delete` 删除 `width`、`height`，URL 解析失败时的正则兜底也只删这两个参数。否则整段查询串被删掉，依赖 `v=` 等签名参数的 CDN 返回 403。
 - **PREVIEW-SITES-MERGE**：新增内置源只能在 `getPreviewSiteConfigs` 里按 id 差集插入 `local` 之前，不得清空或覆盖 `javdb_preview_sites`。否则用户的排序、启停和自定义源会丢失。
+- **PREVIEW-BUILTIN-TEMPLATE-CONTRACT**：四个内置第三方解析器通过 `buildPreviewSearchUrl` 读取用户配置的含 `{code}` 的 `http(s)` 网址模板（留空或无效时回退默认模板），设置列表 `renderFullPreviewSiteList` 对其开放镜像域名修改（保留 `{code}` 与留空恢复默认），并将仅服务当前站点的 `local` 模板框锁定为只读；否则内置源改域名无法配置或修改模板被静默忽略。
+- **PREVIEW-MODAL-CLEANUP-SEQ**：`ModalView` 统一追踪 `mouseMoveHandler`、`mouseUpHandler`、`keyHandler` 与 `_sessionSeq`，关闭路径（点击遮罩/关闭键、`Esc`、`syncQuickStatusPreviewUI`、`removeEmbyDOM`、`checkRouteChange`）统一调用 `ModalView.close()` 幂等注销全部 `window` 监听并移除节点，且 `#jdbe-preview-modal` 须登记在 `SKIN_CHROME_SEL` 中；弹窗内点击切换预览源时须比对递增的切换代数与会话代数，过时或已关闭弹窗的回包直接丢弃。否则直接删除 DOM 会永久泄漏全局监听，慢源迟到回包也会覆盖新选择的来源与画廊。
 - **PREVIEW-CUSTOM-ID-PREFIX**：新建的自定义源 id 用 `custom_preview_` 加时间戳，删除按钮只给 id 以 `custom_` 开头的源。否则用了内置 id 的自定义源会被 `_fetchBySiteConfig` 分派到内置解析器、模板被忽略，被删掉的内置源也会在下次 `getPreviewSiteConfigs` 合并时重新插回 `local` 之前。
 
 ### 短视频预览
 
-- **DFV-SINGLE-ENTRY**：悬停大图和 `DetailVideoPreview` 取短视频只调用 `getPreviewVideoBlobUrl`，不直接调用 `fetchPreviewBlob` 或自己拼 CDN 地址。否则会绕过 `dfVideoCache` 和番号归一化，同一番号重复下载，负缓存也不起作用。
+- **DFV-SINGLE-ENTRY**：悬停大图和 `DetailVideoPreview` 取短视频只调用 `getPreviewVideoBlobUrl`，不直接调用 `fetchPreviewBlob` 或自己拼 CDN 地址。否则会绕过 `dfVideoCache`、在途请求合流和番号归一化，同一番号重复下载，负缓存也不起作用。
+- **DFV-INFLIGHT-DEDUP**：`getPreviewVideoBlobUrl` 必须在 `dfVideoInFlight` 上按小写归一化番号合并并发在途 Promise，写回 `dfVideoCache` 成功 Blob 前与失败写入负缓存前都先复查当前是否已存在有效 Blob 条目，绝不覆盖已有 Blob 或重复调用 `URL.createObjectURL`。否则加载未完成时移开再回悬停会触发重复整段下载、覆盖泄漏旧 Blob URL，甚至用后续失败覆写成功条目。
+- **DFV-TRANSIENT-NO-PERM-MISS**：`fetch123AvBlob` 与 `fetchMissAvBlob` 均优先通过匿名 `GM_xmlhttpRequest` 拉取（避免缺省 CORS 响应头把 404/403 掩盖成页面 `fetch` 的不透明网络错误，回退 `fetch` 时带 `credentials: 'omit'`），并与 `fetchPreviewBlob` 共同区分明确无源（HTTP 404/410 或响应小于 1000 字节，`definite`）、403 类暂拒（`soft`，写 60 秒 `DF_VIDEO_SOFT_MISS_TTL` 短期负缓存）以及超时/网络错误/429/5xx（`transient`，超时时同时中止底层 `fetch` 或 GM 请求句柄），仅 `definite` 可写入持久会话 `false`，`transient` 不得写入负缓存，交由用户下次主动悬停再试而非自动后台循环重试。否则缺少 CORS 头的 404 会导致无片段卡片反复请求，而偶发网络超时又会把有片段的作品在本会话内锁死。
 - **DFV-CODE-LOWERCASE**：番号在拼 CDN 地址、算 `coreMd5` 前缀、作 `dfVideoCache` 键之前一律 `trim().toLowerCase()`。否则详情页 DOM 里的大写番号会算出错误的哈希前缀，123AV 返回 404，大小写不同的缓存键也互不命中。
 - **DFV-MISSAV-REFERER**：`fetchMissAvBlob` 经 `GM_xmlhttpRequest` 发出并带 `Referer: https://missav.ai/`，不改成页面 `fetch`，也不省掉这个请求头。否则 fourhoi 按防盗链返回 403，这一路整体失效。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
 - **DFV-MIN-SIZE**：`fetch123AvBlob` 与 `fetchMissAvBlob` 把小于 1000 字节的响应当作失败。否则状态码 200 的空文件或错误页会被当成片段写进缓存，这个番号在当前页面里一直播不出来，也不会再请求。
@@ -515,8 +519,8 @@
 - **DFV-DELAY-SYNC**：`dfVideoDelayMs`、`#full-dfvideodelay` 滑块、`input` 回调与 `syncSettingsControls` 的回填必须使用同一份延迟配置。缺省值和可调范围属于产品参数，调整时同步这几处即可，不在播放路径另写独立常量。否则界面显示的延迟与实际触发时机不同。
 - **DFV-TOKEN-CHECK**：悬停气泡的每个异步步骤（计时器、取流返回、`canplay` / `loadeddata` / `playing` 事件、`play()` 的 Promise）恢复后都检查 `dfPopup.hidden` 与 `dfVideoToken`，`DetailVideoPreview.show` 在取流返回后检查 `currentToken`。否则上一张卡片迟到的视频会在下一张卡片的气泡里播放，上一次打开的取流结果也会写进新弹窗。
 - **DFV-AUTOPLAY-MUTED**：由悬停触发的 `play()`（`tryPlayDirectSource` 与 `DetailVideoPreview.show`）调用前先设 `muted`、`defaultMuted` 和 `volume = 0`。否则没有用户手势时浏览器按自动播放策略拒绝播放，视频不出现。
-- **DFV-REVOKE-TRIM-ONLY**：`dfVideoCache` 里的 Blob URL 只由 `trimVideoCache` 回收，调用方不自行 `revokeObjectURL`。否则其他调用方之后命中缓存会拿到失效地址，视频黑屏。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
-- **DFV-TRIM-AFTER-WRITE**：任何写入 `dfVideoCache` 的路径（包括写入负缓存 `false`）写完都调用 `trimVideoCache`。否则 Blob 会随浏览时长无上限地累积在内存里。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
+- **DFV-REVOKE-TRIM-ONLY**：`dfVideoCache` 里的 Blob URL 只由 `trimVideoCache` 回收（以 `while` 保证不超过上限），调用方不自行 `revokeObjectURL`。否则其他调用方之后命中缓存会拿到失效地址，视频黑屏。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
+- **DFV-TRIM-AFTER-WRITE**：任何写入 `dfVideoCache` 的路径（包括写入负缓存 `false` 或 `soft-miss`）写完都调用 `trimVideoCache`。否则条目会随浏览时长无上限地累积在内存里。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
 - **DFV-VIDEO-OVERLAY**：`.dfp-video` 保持绝对定位叠在 `.dfp-media-wrap` 里的 `img` 上，由 `img` 决定气泡尺寸。否则视频就绪时气泡尺寸跳变，`dfPopupSize` 与 `dfPopupReposition` 按图片比例算出的位置失效。
 
 ### 高清预告片与 javspyl
@@ -528,9 +532,10 @@
 - **TRAILER-EMBED-LAST**：javspyl 线路的 `scoreOf` 保持最低，`onReceiveSources` 在解析未结束时不自动选中它，`pickPreferredIdx` 只在没有可用直连线路时才落到它。否则能下载、能画中画的直连线路被嵌入页抢先，第三方页面被不必要地加载。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-SANDBOX**：`#jhsTrEmbed` 保留 `sandbox` 且不加 `allow-top-navigation`，并保留 `referrerpolicy="no-referrer"`。否则第三方页面能把 JAVDB 整页跳走，或得知用户正在看的详情页地址。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-CONTROLS**：嵌入线路下保持下载按钮禁用、画中画按钮隐藏，`onKeyDown` 除 Esc 外不处理按键。否则下载拿到的是 HTML 页面，快捷键操作的是已隐藏的 `video`。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
+- **TRAILER-EMBED-DIAG-BANNER**：所有直连线路失败或无可用直连而自动切入 `javspyl` 时，必须在 `#jhsTrDiagBar`（三套视觉风格适配且可关闭）展示基于按番号隔离的 `TrailerDiag` / `getDiagInfo` 失败原因（含频率限制、受限地区、网络异常等），并在切回视频模式时立即隐藏；若直连线路仍存活而用户手动点选 `javspyl`，保持横幅隐藏。否则用户切到嵌入页后看不到直连失效与切换网络出口的诊断提示。
 - **TRAILER-PROBE-RANGE**：`probeUrl` 对 MP4 保持 `Range: bytes=0-0`，收到 200/206 响应头立即 `abort()`。否则每次打开弹窗都在后台完整下载多条预告。
 - **TRAILER-DMM-REFERER-SCOPE**：`Referer: https://www.dmm.co.jp/` 只加在 URL 属于 `dmm.com` / `dmm.co.jp` 的请求上，`GMHlsLoader`、`downloadRouteMedia`、`probeUrl` 都按同一判断。否则其他源站收到伪造的来源，可能拒绝请求。（[ADR-0037](docs/adr/0037-trailer-hls-via-gm-loader.md)）
-- **TRAILER-CACHE-VERIFIED**：`resolveCache` 记录解析结果时要区分各来源的完成状态，JAVDB 原生预告或其他线路成功不能证明 DMM 解析成功。否则 DMM 的一次临时失败会随其他已验证线路进入缓存，十分钟内不再重试。
+- **TRAILER-CACHE-VERIFIED**：`resolveCache` 按 `official`、`direct`、`dmm` 分来源记录缓存桶与过期时间；对于适用 DMM 的番号（`isDmmEligibleCode`），只有 DMM 本次确有已验证线路（`!unverified`）时才写入 `dmm` 桶，读取缓存时也仅当 `dmm` 桶有效才视为完整命中。否则 JAVDB 原生预告或厂商直链的成功会掩盖 DMM 临时失败，让同一作品十分钟内不再重试 DMM。
 - **TRAILER-DMM-OPTIONAL-CRED**：`searchDmmContentIds` 默认使用随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID`、`DEFAULT_DMM_AFFILIATE_ID`）；仅当用户在设置中心「外部网站」填入成对非空的 `javdb_dmm_api_id` 与 `javdb_dmm_affiliate_id`（经 `secretGet` 读取）时优先使用用户配置，只填单侧时回退默认值。否则单侧覆盖会导致 DMM API 鉴权失配或使无配置用户无法检索 DMM 预告片。
 - **HLS-CDN-PINNED**：`HLS_CDN_URL` 保持固定版本号，不改为 `latest` 或版本范围。否则新版本改变接口会让 HLS 线路失效，并在用户不知情时执行未经审查的代码。（[ADR-0044](docs/adr/0044-hlsjs-runtime-from-jsdelivr.md)）
 - **TRAILER-ROUTE-FAIL-CAP**：`handleRouteFailure` 对带 `alt` 的线路只换备用域名重试一次，累计失败次数超过线路数加一时停止自动换线。否则失效线路之间会循环重试。
@@ -541,7 +546,8 @@
 ### 磁力验车
 
 - **MAGNET-VERIFY-ON-CLICK**：只在用户点击「在线验证」时由 `WhatslinkVerifier.query` 查询这一行的磁力，不在页面加载、悬停或后台预取。否则整页磁力会被发往第三方，并可能触发对方限流。（[ADR-0033](docs/adr/0033-whatslink-query-on-click.md)）
-- **MAGNET-VERIFY-ANON**：`WhatslinkVerifier.query` 的请求保持只读 `GET` 与 `anonymous: true`。否则请求会携带并保存 whatslink.info 的 Cookie，第三方能把用户的多次查询关联起来。
+- **MAGNET-VERIFY-ANON**：`WhatslinkVerifier.query` 的请求保持只读 `GET` 与 `anonymous: true`（`fetch` 回退保持 `credentials: 'omit'`）。否则请求会携带并保存 whatslink.info 的 Cookie，第三方能把用户的多次查询关联起来。
+- **MAGNET-ERROR-READABLE**：`WhatslinkVerifier.query` 在 `GM_xmlhttpRequest.onerror` 与 `fetch` 回退失败分支必须包装并返回可读的 `Error` 实例，不得直接 reject 原始响应对象；`injectMagnetVerifyButtons` 提示失败时仅提取字符串消息。否则网络异常或被拦截时页面弹出 `Whatslink 验车失败: [object Object]`。
 - **MAGNET-SHOT-NOREFERRER**：Whatslink 弹窗的大图 `.jhs-whatslink-hero` 和每张缩略图都在 HTML 模板里直接写 `referrerpolicy="no-referrer"`，不依赖 `ensureImageNoReferrer` 事后补属性。否则缩略图在挂入文档前就开始加载，第一次请求带着 JAVDB 的 Referer，截图可能被图床防盗链拒绝。
 - **MAGNET-BTN-DEDUP**：`injectMagnetVerifyButtons` 处理每一行前先检查行内是否已有 `.jhs-verify-btn`，有就跳过。否则按钮插入触发的详情页增量重建会再次插按钮，观察器自触发循环。
 - **MAGNET-BTN-BULMA**：`injectMagnetVerifyButtons` 仅在皮肤开启时注入「在线验证」按钮并仍沿用 JAVDB 原生 Bulma 类 `button is-info is-small is-outlined`，关闭皮肤时经 `removeEmbyDOM` 清理 `.jhs-verify-btn` 并调用 `WhatslinkVerifier.close()` 关闭弹窗。否则关闭态侵入原生磁力行，或关闭皮肤后弹窗及按键监听残留。

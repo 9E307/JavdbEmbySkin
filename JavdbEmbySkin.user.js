@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.8.4
+// @version      7.8.5
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -273,7 +273,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.4';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.5';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -3624,6 +3624,41 @@ html.emby-native-overlay-open .dropdown-menu { z-index:2147483600 !important; }
   font-size: 10px; padding: 1px 5px; border-radius: 4px;
   background: rgba(255, 255, 255, 0.09); color: #94a3b8;
 }
+html.emby-skin .emby-hd-trailer-diag-bar {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 8px 16px; font-size: 12px; line-height: 1.45;
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.28);
+  color: #fde68a;
+  flex-shrink: 0;
+}
+html.emby-skin .emby-hd-trailer-diag-main { min-width: 0; flex: 1; }
+html.emby-skin .emby-hd-trailer-diag-title { font-weight: 700; color: #fef3c7; }
+html.emby-skin .emby-hd-trailer-diag-desc { color: #e2e8f0; margin-left: 6px; }
+html.emby-skin .emby-hd-trailer-diag-tip { color: #7dd3fc; margin-left: 6px; }
+html.emby-skin .emby-hd-trailer-diag-close {
+  flex-shrink: 0; width: 22px; height: 22px; padding: 0; border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc; font-size: 14px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+html.emby-skin .emby-hd-trailer-diag-close:hover {
+  background: rgba(239, 68, 68, 0.28); border-color: rgba(248, 113, 113, 0.45); color: #fff;
+}
+html.emby-skin.emby-style-glass .emby-hd-trailer-diag-bar {
+  background: rgba(30, 41, 59, 0.74);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom-color: rgba(251, 191, 36, 0.34);
+  color: #fef3c7;
+}
+html.emby-skin.emby-style-liquid .emby-hd-trailer-diag-bar {
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom-color: rgba(125, 211, 252, 0.34);
+  color: #f8fafc;
+}
+html.emby-skin.emby-style-glass .emby-hd-trailer-diag-desc,
+html.emby-skin.emby-style-liquid .emby-hd-trailer-diag-desc { color: #f1f5f9; }
 .emby-hd-trailer-stage {
   position: relative; width: 100%; aspect-ratio: 16 / 9;
   max-height: calc(92vh - 150px);
@@ -3633,6 +3668,10 @@ html.emby-native-overlay-open .dropdown-menu { z-index:2147483600 !important; }
 .emby-hd-trailer-video {
   width: 100%; height: 100%; max-height: calc(92vh - 150px);
   object-fit: contain; background: #000; outline: none;
+}
+html.emby-skin .emby-hd-trailer-card.has-diag-bar .emby-hd-trailer-stage,
+html.emby-skin .emby-hd-trailer-card.has-diag-bar .emby-hd-trailer-video {
+  max-height: calc(92vh - 210px);
 }
 .emby-hd-trailer-embed {
   position: absolute; inset: 0; width: 100%; height: 100%;
@@ -12496,14 +12535,25 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
                 reject(new Error('HTTP ' + resp.status));
               }
             },
-            onerror: function (err) { reject(err || new Error('网络请求异常')); },
+            onerror: function (err) {
+              const detail = (err && (err.message || err.error || err.statusText))
+                || (err && typeof err.status === 'number' && err.status > 0 ? ('HTTP ' + err.status) : '');
+              reject(new Error(detail ? ('网络请求异常 (' + detail + ')') : '网络请求异常'));
+            },
             ontimeout: function () { reject(new Error('请求超时')); }
           });
         } else {
-          fetch(url, { headers: { 'Accept': 'application/json' } })
-            .then(function (r) { return r.json(); })
+          fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'omit' })
+            .then(function (r) {
+              if (r.status === 404) return { name: '未收录资源', count: 0, size: 0, screenshots: [] };
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              return r.json().catch(function () { return null; });
+            })
             .then(resolve)
-            .catch(reject);
+            .catch(function (err) {
+              if (err instanceof Error && err.message) reject(err);
+              else reject(new Error((err && typeof err === 'string') ? err : '网络请求异常'));
+            });
         }
       });
     }
@@ -12695,7 +12745,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             verifyBtn.classList.remove('is-loading');
             if (!enabled) return;
             if (typeof showToast === 'function') {
-              showToast('Whatslink 验车失败: ' + (err && err.message ? err.message : err));
+              const errMsg = (err && typeof err.message === 'string' && err.message)
+                ? err.message
+                : (typeof err === 'string' && err ? err : '网络请求异常');
+              showToast('Whatslink 验车失败: ' + errMsg);
             }
           }
         });
@@ -17632,6 +17685,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
   function savePreviewSiteConfigs(configs) {
     try { localStorage.setItem('javdb_preview_sites', JSON.stringify(configs)); } catch (e) {}
+    if (typeof PreviewSys !== 'undefined' && PreviewSys.clearNegativeCache) {
+      try { PreviewSys.clearNegativeCache(); } catch (e) {}
+    }
   }
 
   function getSiteInitial(name, id) {
@@ -18892,10 +18948,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
                 '</div>' +
                 '<div><input type="checkbox" id="full-toggle-preview-sites" class="mini-switch" title="开启/关闭状态快捷标记和预览图"></div>' +
               '</div>' +
-              '<div style="font-size:12px;color:#888;margin-bottom:12px;">用于卡片封面快捷抓取预览大图与剧照画廊。按顺序逐个嗅探抓取，支持拖拽调整检索优先级、添加自定义新站点或单独启闭。</div>' +
+              '<div style="font-size:12px;color:#888;margin-bottom:12px;">用于卡片封面快捷抓取预览大图与剧照画廊。按顺序逐个嗅探抓取，支持拖拽调整优先级、修改内置第三方站点镜像域名（须保留 {code} 占位符），或添加自定义直达页/搜索页模板（将自动核对番号）。</div>' +
               '<div id="full-preview-site-list"></div>' +
               '<div style="margin-top:14px;padding:12px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.12);border-radius:8px;">' +
-                '<div style="font-size:12.5px;font-weight:700;margin-bottom:8px;">添加自定义预览图抓取站点</div>' +
+                '<div style="font-size:12.5px;font-weight:700;margin-bottom:4px;">添加自定义预览图抓取站点</div>' +
+                '<div class="jhs-item-desc" style="font-size:11.5px;margin-bottom:8px;">支持直达作品详情页或站内搜索页模板（须包含 {code} 占位符），脚本会自动核对番号并按目标站点解析相对图片路径。</div>' +
                 '<div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
                   '<input type="text" id="add-preview-site-name" class="jhs-input-text" placeholder="站点名称（如：JavStore）" style="flex:1;min-width:130px;">' +
                   '<input type="text" id="add-preview-site-tpl" class="jhs-input-text" placeholder="网址模板（如：https://javstore.net/search?q={code}）" style="flex:2;min-width:200px;">' +
@@ -20179,9 +20236,17 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     sites.forEach(function (s, idx) {
       if (!s || typeof s !== 'object') return;
       const isCustom = typeof s.id === 'string' && s.id.startsWith('custom_');
+      const isLocalBuiltin = s.id === 'local';
       const sName = typeof s.name === 'string' ? s.name : String(s.id || '');
       const sIcon = typeof s.icon === 'string' ? s.icon : '';
       const sTpl = typeof s.template === 'string' ? s.template : '';
+      const tplPlaceholder = isCustom
+        ? '网址模板，如 https://.../{code}'
+        : (isLocalBuiltin ? '/v/{videoId}（内置引擎自动跟随当前域名）' : '支持修改镜像域名，须保留 {code} 占位符；留空恢复默认');
+      const tplTitle = isLocalBuiltin
+        ? ' title="内置当前站点解析引擎，自动跟随当前 JAVDB 域名"'
+        : (!isCustom ? ' title="支持修改镜像域名，须保留 {code} 占位符；留空保存将恢复默认"' : '');
+      const tplDisabled = (!isEn || isLocalBuiltin) ? (isLocalBuiltin ? ' readonly disabled' : ' disabled') : '';
       html +=
         '<div class="jhs-item-row site-sortable-row preview-site-sortable-row" draggable="' + (isEn ? 'true' : 'false') + '" data-idx="' + idx + '" style="align-items:flex-start;padding:10px 14px;cursor:default;opacity:' + (isEn ? '1' : '0.5') + ';">' +
           '<div style="display:flex;align-items:center;margin-top:4px;margin-right:10px;">' +
@@ -20196,7 +20261,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             '<div style="display:flex;flex-direction:column;gap:6px;">' +
               '<div style="display:flex;align-items:center;gap:6px;">' +
                 '<span style="font-size:11px;color:#888;width:55px;flex-shrink:0;">网址模板:</span>' +
-                '<input type="text" class="jhs-input-text preview-site-tpl-input" data-idx="' + idx + '" value="' + escapeAttr(sTpl) + '" placeholder="网址模板，如 https://.../{code}"' + (isEn ? '' : ' disabled') + ' style="font-size:12px;">' +
+                '<input type="text" class="jhs-input-text preview-site-tpl-input" data-idx="' + idx + '" value="' + escapeAttr(sTpl) + '" placeholder="' + escapeAttr(tplPlaceholder) + '"' + tplTitle + tplDisabled + ' style="font-size:12px;' + (isLocalBuiltin ? 'opacity:0.7;cursor:not-allowed;' : '') + '">' +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px;">' +
                 '<span style="font-size:11px;color:#888;width:55px;flex-shrink:0;">Logo链接:</span>' +
@@ -20215,8 +20280,40 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     box.querySelectorAll('.preview-site-tpl-input').forEach(function (inp) {
       inp.addEventListener('change', function () {
         const idx = parseInt(inp.getAttribute('data-idx'), 10);
-        sites[idx].template = inp.value.trim();
+        const curSite = sites[idx];
+        if (!curSite || curSite.id === 'local') return;
+        const nextVal = inp.value.trim();
+        const defSite = DEFAULT_PREVIEW_SITES.find(function (d) { return d.id === curSite.id; });
+        if (!nextVal) {
+          if (defSite) {
+            curSite.template = defSite.template;
+            inp.value = defSite.template;
+            savePreviewSiteConfigs(sites);
+            if (typeof PreviewSys !== 'undefined' && PreviewSys.clearSiteCache) PreviewSys.clearSiteCache(curSite.id);
+            if (typeof showToast === 'function') showToast('已恢复 ' + curSite.name + ' 默认网址模板');
+          } else {
+            inp.value = curSite.template || '';
+            if (typeof showToast === 'function') showToast('自定义预览站点网址模板不能为空');
+          }
+          return;
+        }
+        let isValid = nextVal.indexOf('{code}') !== -1;
+        if (isValid) {
+          try {
+            const u = new URL(nextVal.replace(/\{code\}/g, 'TEST'));
+            isValid = (u.protocol === 'http:' || u.protocol === 'https:');
+          } catch (e) {
+            isValid = false;
+          }
+        }
+        if (!isValid) {
+          inp.value = curSite.template || '';
+          if (typeof showToast === 'function') showToast('网址模板须为 http(s):// 且包含 {code} 占位符');
+          return;
+        }
+        curSite.template = nextVal;
         savePreviewSiteConfigs(sites);
+        if (typeof PreviewSys !== 'undefined' && PreviewSys.clearSiteCache) PreviewSys.clearSiteCache(curSite.id);
       });
     });
 
@@ -21494,7 +21591,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   /* =======================================================================
    * 封面大图短视频预览控制器（123AV 与 MissAV 两源同时请求，先成功者使用）
    * ===================================================================== */
-  const dfVideoCache = new Map(); // cleanCode -> { type: 'direct'|'blob', url } | false
+  const dfVideoCache = new Map(); // cleanCode -> { type: 'direct'|'blob', url } | { type: 'soft-miss', expires } | false
+  const dfVideoInFlight = new Map(); // cleanCode -> Promise<string|null>
+  const DF_VIDEO_SOFT_MISS_TTL = 60 * 1000;
   let dfVideoToken = 0;
 
   function dfVideoPreviewOn() {
@@ -21509,57 +21608,36 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   }
 
   function trimVideoCache() {
-    if (dfVideoCache.size <= 40) return;
-    const firstKey = dfVideoCache.keys().next().value;
-    const item = dfVideoCache.get(firstKey);
-    if (item && item.type === 'blob' && item.url) {
-      try { URL.revokeObjectURL(item.url); } catch (e) {}
+    while (dfVideoCache.size > 40) {
+      const firstKey = dfVideoCache.keys().next().value;
+      const item = dfVideoCache.get(firstKey);
+      if (item && item.type === 'blob' && item.url) {
+        try { URL.revokeObjectURL(item.url); } catch (e) {}
+      }
+      dfVideoCache.delete(firstKey);
     }
-    dfVideoCache.delete(firstKey);
   }
 
-  // 123AV 原生 fetch 直连：自带 Access-Control-Allow-Origin: *，原生 fetch 最快、零权限拦截、零 TM 扩展 IPC 序列化开销
+  function makeVideoFetchErr(message, kind, status) {
+    const err = new Error(message);
+    err.kind = kind || 'transient';
+    if (status != null) err.status = status;
+    return err;
+  }
+
+  function classifyVideoHttpStatus(status) {
+    if (status === 404 || status === 410) return 'miss';
+    if (status === 403) return 'http-403';
+    return 'transient-http';
+  }
+
+  // 123AV 优先经 GM_xmlhttpRequest 匿名拉取（目标 CDN 部分响应未带 CORS 头，页面 fetch 会被浏览器拦截并丢弃真实 HTTP 状态码），无油猴接口时回退原生 fetch
   function fetch123AvBlob(url, timeoutMs) {
     return new Promise(function (resolve, reject) {
       const tmLimit = timeoutMs || 3500;
       let finished = false;
-      const timer = setTimeout(function () {
-        if (!finished) {
-          finished = true;
-          reject(new Error('123AV Timeout'));
-        }
-      }, tmLimit);
-
-      fetch(url, { referrerPolicy: 'no-referrer' })
-        .then(function (res) {
-          if (finished) return;
-          if (!res.ok) throw new Error('123AV Status ' + res.status);
-          return res.blob();
-        })
-        .then(function (blob) {
-          if (finished) return;
-          finished = true;
-          clearTimeout(timer);
-          if (!blob || blob.size < 1000) {
-            reject(new Error('123AV Invalid size: ' + (blob ? blob.size : 0)));
-            return;
-          }
-          resolve(new Blob([blob], { type: 'video/mp4' }));
-        })
-        .catch(function (err) {
-          if (finished) return;
-          finished = true;
-          clearTimeout(timer);
-          reject(err);
-        });
-    });
-  }
-
-  // MissAV / NjavTV (fourhoi)：必须经 GM_xmlhttpRequest 带 Referer: https://missav.ai/
-  function fetchMissAvBlob(url, timeoutMs) {
-    return new Promise(function (resolve, reject) {
-      const tmLimit = timeoutMs || 3500;
-      let finished = false;
+      let gmReqHandle = null;
+      let fallbackAc = null;
 
       function done(err, res) {
         if (finished) return;
@@ -21570,15 +21648,92 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
 
       let timer = setTimeout(function () {
-        done(new Error('MissAV Timeout'));
+        try { if (gmReqHandle && gmReqHandle.abort) gmReqHandle.abort(); } catch (e) {}
+        try { if (fallbackAc) fallbackAc.abort(); } catch (e) {}
+        done(makeVideoFetchErr('123AV Timeout', 'timeout', 0));
       }, tmLimit);
 
       if (typeof GM_xmlhttpRequest === 'function') {
         try {
-          GM_xmlhttpRequest({
+          gmReqHandle = GM_xmlhttpRequest({
             method: 'GET',
             url: url,
             responseType: 'arraybuffer',
+            anonymous: true,
+            timeout: tmLimit,
+            onload: function (res) {
+              if (res.status >= 200 && res.status < 300 && res.response) {
+                const blob = new Blob([res.response], { type: 'video/mp4' });
+                if (blob.size < 1000) {
+                  done(makeVideoFetchErr('123AV Invalid size: ' + blob.size, 'miss', res.status));
+                  return;
+                }
+                done(null, blob);
+              } else {
+                done(makeVideoFetchErr('123AV Status ' + res.status, classifyVideoHttpStatus(res.status), res.status));
+              }
+            },
+            onerror: function (err) {
+              const detail = (err && (err.message || err.error || err.statusText)) || '123AV Network error';
+              done(makeVideoFetchErr(detail, 'network', (err && err.status) || 0));
+            },
+            ontimeout: function () { done(makeVideoFetchErr('123AV Timeout', 'timeout', 0)); }
+          });
+          return;
+        } catch (e) {}
+      }
+
+      fallbackAc = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const fetchOpts = { referrerPolicy: 'no-referrer', credentials: 'omit' };
+      if (fallbackAc) fetchOpts.signal = fallbackAc.signal;
+
+      fetch(url, fetchOpts)
+        .then(function (res) {
+          if (!res.ok) throw makeVideoFetchErr('123AV Status ' + res.status, classifyVideoHttpStatus(res.status), res.status);
+          return res.blob();
+        })
+        .then(function (blob) {
+          if (!blob || blob.size < 1000) {
+            throw makeVideoFetchErr('123AV Invalid size: ' + (blob ? blob.size : 0), 'miss', 200);
+          }
+          done(null, new Blob([blob], { type: 'video/mp4' }));
+        })
+        .catch(function (err) {
+          if (err && err.kind) done(err);
+          else done(makeVideoFetchErr((err && err.message) ? err.message : '123AV Network error', 'network', 0));
+        });
+    });
+  }
+
+  // MissAV / NjavTV (fourhoi)：必须经 GM_xmlhttpRequest 带 Referer: https://missav.ai/
+  function fetchMissAvBlob(url, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      const tmLimit = timeoutMs || 3500;
+      let finished = false;
+      let gmReqHandle = null;
+      let fallbackAc = null;
+
+      function done(err, res) {
+        if (finished) return;
+        finished = true;
+        if (timer) { clearTimeout(timer); timer = 0; }
+        if (err) reject(err);
+        else resolve(res);
+      }
+
+      let timer = setTimeout(function () {
+        try { if (gmReqHandle && gmReqHandle.abort) gmReqHandle.abort(); } catch (e) {}
+        try { if (fallbackAc) fallbackAc.abort(); } catch (e) {}
+        done(makeVideoFetchErr('MissAV Timeout', 'timeout', 0));
+      }, tmLimit);
+
+      if (typeof GM_xmlhttpRequest === 'function') {
+        try {
+          gmReqHandle = GM_xmlhttpRequest({
+            method: 'GET',
+            url: url,
+            responseType: 'arraybuffer',
+            anonymous: true,
             headers: {
               'Referer': 'https://missav.ai/'
             },
@@ -21587,31 +21742,40 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
               if (res.status >= 200 && res.status < 300 && res.response) {
                 const blob = new Blob([res.response], { type: 'video/mp4' });
                 if (blob.size < 1000) {
-                  done(new Error('MissAV Invalid size: ' + blob.size));
+                  done(makeVideoFetchErr('MissAV Invalid size: ' + blob.size, 'miss', res.status));
                   return;
                 }
                 done(null, blob);
               } else {
-                done(new Error('MissAV Status ' + res.status));
+                done(makeVideoFetchErr('MissAV Status ' + res.status, classifyVideoHttpStatus(res.status), res.status));
               }
             },
-            onerror: function (err) { done(err || new Error('MissAV Network error')); },
-            ontimeout: function () { done(new Error('MissAV Timeout')); }
+            onerror: function (err) {
+              const detail = (err && (err.message || err.error || err.statusText)) || 'MissAV Network error';
+              done(makeVideoFetchErr(detail, 'network', (err && err.status) || 0));
+            },
+            ontimeout: function () { done(makeVideoFetchErr('MissAV Timeout', 'timeout', 0)); }
           });
           return;
         } catch (e) {}
       }
 
-      fetch(url, { referrerPolicy: 'no-referrer' })
+      fallbackAc = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const fbOpts = { referrerPolicy: 'no-referrer', credentials: 'omit' };
+      if (fallbackAc) fbOpts.signal = fallbackAc.signal;
+      fetch(url, fbOpts)
         .then(function (res) {
-          if (!res.ok) throw new Error('MissAV Status ' + res.status);
+          if (!res.ok) throw makeVideoFetchErr('MissAV Status ' + res.status, classifyVideoHttpStatus(res.status), res.status);
           return res.arrayBuffer();
         })
         .then(function (buf) {
-          if (buf.byteLength < 1000) throw new Error('MissAV Invalid size: ' + buf.byteLength);
+          if (buf.byteLength < 1000) throw makeVideoFetchErr('MissAV Invalid size: ' + buf.byteLength, 'miss', 200);
           done(null, new Blob([buf], { type: 'video/mp4' }));
         })
-        .catch(function (err) { done(err); });
+        .catch(function (err) {
+          if (err && err.kind) done(err);
+          else done(makeVideoFetchErr((err && err.message) ? err.message : 'MissAV Network error', 'network', 0));
+        });
     });
   }
 
@@ -21624,6 +21788,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     return new Promise(function (resolve, reject) {
       let resolved = false;
       let settled = 0;
+      const errors = [];
 
       function onBlob(blob, srcName) {
         if (resolved) return;
@@ -21632,13 +21797,25 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
 
       function onError(err, srcName) {
+        errors.push(err || makeVideoFetchErr(srcName + ' unavailable', 'transient', 0));
         settled++;
         if (settled >= 2 && !resolved) {
-          reject(new Error('All preview sources unavailable'));
+          let missType = 'soft';
+          if (errors.length >= 2 && errors.every(function (e) { return e && e.kind === 'miss'; })) {
+            missType = 'definite';
+          } else if (errors.some(function (e) {
+            return !e || !e.kind || e.kind === 'timeout' || e.kind === 'network' || e.kind === 'transient-http' || e.kind === 'transient';
+          })) {
+            missType = 'transient';
+          }
+          const outErr = new Error('All preview sources unavailable');
+          outErr.missType = missType;
+          outErr.errors = errors;
+          reject(outErr);
         }
       }
 
-      // 源1：123AV 原生 fetch 直连（CORS *，极速 Cloudflare CDN）
+      // 源1：123AV 优先经 GM_xmlhttpRequest 匿名拉取（规避缺少 CORS 头拦截并保留真实状态码），无油猴接口时回退原生 fetch
       fetch123AvBlob(u123av, 3500)
         .then(function (b) { onBlob(b, '123AV'); })
         .catch(function (err) { onError(err, '123AV'); });
@@ -21650,7 +21827,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     });
   }
 
-  // 统一的预览视频拉取器（全局单例缓存共享 + 双源极速并发竞速）
+  // 统一的预览视频拉取器（全局单例缓存共享 + 在途请求合并 + 双源极速并发竞速）
   async function getPreviewVideoBlobUrl(rawCode) {
     const code = (rawCode || '').trim().toLowerCase();
     if (!code) return null;
@@ -21663,22 +21840,54 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         return entry.url;
       }
       if (entry === false) return null; // 明确无视频源
+      if (entry && entry.type === 'soft-miss') {
+        if (entry.expires && Date.now() < entry.expires) return null;
+        dfVideoCache.delete(code);
+      }
     }
 
-    // 2. 双源并发极速竞速：123AV 与 MissAV 并行拉取
-    console.log('[JAVDB→Emby Video] Concurrently requesting preview video for:', code);
+    // 2. 合并同番号在途竞速请求，防止重复下载与 Blob URL 覆盖泄漏
+    if (dfVideoInFlight.has(code)) {
+      return await dfVideoInFlight.get(code);
+    }
+
+    // 3. 双源并发极速竞速：123AV 与 MissAV 并行拉取
+    const task = (async function () {
+      console.log('[JAVDB→Emby Video] Concurrently requesting preview video for:', code);
+      try {
+        const res = await fetchPreviewBlob(code);
+        const prev = dfVideoCache.get(code);
+        if (prev && prev.type === 'blob' && prev.url) {
+          return prev.url;
+        }
+        const blobUrl = URL.createObjectURL(res.blob);
+        dfVideoCache.set(code, { type: 'blob', url: blobUrl });
+        trimVideoCache();
+        console.log('[JAVDB→Emby Video] ' + res.source + ' preview fetched successfully for:', code);
+        return blobUrl;
+      } catch (err) {
+        const prev = dfVideoCache.get(code);
+        if (prev && prev.type === 'blob' && prev.url) {
+          return prev.url;
+        }
+        console.log('[JAVDB→Emby Video] No preview video available for:', code, err && err.message ? err.message : '');
+        const missType = err && err.missType;
+        if (missType === 'definite') {
+          dfVideoCache.set(code, false);
+          trimVideoCache();
+        } else if (missType === 'soft') {
+          dfVideoCache.set(code, { type: 'soft-miss', expires: Date.now() + DF_VIDEO_SOFT_MISS_TTL });
+          trimVideoCache();
+        }
+        return null;
+      }
+    })();
+
+    dfVideoInFlight.set(code, task);
     try {
-      const res = await fetchPreviewBlob(code);
-      const blobUrl = URL.createObjectURL(res.blob);
-      dfVideoCache.set(code, { type: 'blob', url: blobUrl });
-      trimVideoCache();
-      console.log('[JAVDB→Emby Video] ' + res.source + ' preview fetched successfully for:', code);
-      return blobUrl;
-    } catch (err) {
-      console.log('[JAVDB→Emby Video] No preview video available for:', code, err && err.message ? err.message : '');
-      dfVideoCache.set(code, false);
-      trimVideoCache();
-      return null;
+      return await task;
+    } finally {
+      if (dfVideoInFlight.get(code) === task) dfVideoInFlight.delete(code);
     }
   }
 
@@ -29588,23 +29797,43 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const QUALITY_RANK = new Map(DMM_QUALITIES.map(function (i) { return [i.quality, i.rank]; }));
 
     const TrailerDiag = {
-      items: [],
-      reset: function () { this.items.length = 0; },
-      note: function (stage, source, status, detail) {
-        this.items.push({ stage: stage, source: source || '', status: status || 0, detail: detail || '' });
-        if (this.items.length > 40) this.items.shift();
+      byKey: new Map(),
+      lastKey: '',
+      reset: function (key) {
+        const k = String(key || '').toUpperCase();
+        this.lastKey = k;
+        this.byKey.set(k, []);
+        while (this.byKey.size > 40) this.byKey.delete(this.byKey.keys().next().value);
       },
-      summary: function () {
+      note: function (key, stage, source, status, detail) {
+        if (arguments.length <= 4 && (key === 'dmm-search' || key === 'dmm-cid')) {
+          detail = status; status = source; source = stage; stage = key; key = this.lastKey;
+        }
+        const k = String(key || this.lastKey || '').toUpperCase();
+        this.lastKey = k;
+        let list = this.byKey.get(k);
+        if (!list) {
+          list = [];
+          this.byKey.set(k, list);
+          while (this.byKey.size > 40) this.byKey.delete(this.byKey.keys().next().value);
+        }
+        list.push({ stage: stage, source: source || '', status: status || 0, detail: detail || '' });
+        if (list.length > 40) list.shift();
+      },
+      summary: function (key) {
+        const k = String(key || this.lastKey || '').toUpperCase();
+        const list = this.byKey.get(k) || [];
         const c = { rate: 0, nosrc: 0, geo: 0, net: 0, cidEmpty: 0 };
-        this.items.forEach(function (it) {
+        list.forEach(function (it) {
           if (it.stage === 'dmm-search') {
             if (it.status === 403 || it.status === 429 || it.status === 503) c.rate++;
             else if (it.status === 0) c.net++;
             else if (it.detail === 'no-match') c.nosrc++;
           } else if (it.stage === 'dmm-cid') {
             if (it.detail === 'geo') c.geo++;
-            else if (it.status === 403 || it.status === 429) c.cidEmpty++;
+            else if (it.status === 403 || it.status === 429 || it.status === 503) c.rate++;
             else if (it.status === 0) c.net++;
+            else if (it.detail === 'cid-empty') c.cidEmpty++;
           }
         });
         return c;
@@ -29750,7 +29979,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return out;
     }
 
-    async function extractDmmTrailerLinks(hit, signal, timeoutMs) {
+    async function extractDmmTrailerLinks(hit, signal, timeoutMs, diagKey, isConfirmedHit) {
       if (!hit || !hit.contentId) return null;
       const playerUrl = (hit.serviceCode && hit.floorCode)
         ? ('https://www.dmm.co.jp/service/digitalapi/-/html5_player/=/cid=' + hit.contentId +
@@ -29766,17 +29995,25 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           headers: { 'Accept-Language': 'ja-JP,ja;q=0.9', 'Cookie': 'age_check_done=1' }
         });
       } catch (e) {
-        TrailerDiag.note('dmm-cid', hit.contentId, 0, 'network');
+        TrailerDiag.note(diagKey, 'dmm-cid', hit.contentId, 0, 'network');
         return null;
       }
       const txt = (r && r.responseText) || '';
       if (txt.indexOf('このサービスはお住まいの地域からは') >= 0) {
-        TrailerDiag.note('dmm-cid', hit.contentId, r.status || 0, 'geo');
+        TrailerDiag.note(diagKey, 'dmm-cid', hit.contentId, r.status || 0, 'geo');
+        return null;
+      }
+      if (!r || r.status === 403 || r.status === 429 || r.status === 503 || r.status >= 500 || r.status === 0) {
+        TrailerDiag.note(diagKey, 'dmm-cid', hit.contentId, (r && r.status) || 0, 'http-fail');
         return null;
       }
       const argsMatch = txt.match(/const\s+args\s*=\s*({[\s\S]*?});/);
       if (!argsMatch) {
-        TrailerDiag.note('dmm-cid', hit.contentId, r.status || 0, 'no-bitrates');
+        if (isConfirmedHit && r.status === 200) {
+          TrailerDiag.note(diagKey, 'dmm-cid', hit.contentId, 200, 'cid-empty');
+        } else {
+          TrailerDiag.note(diagKey, 'dmm-cid', hit.contentId, r.status || 0, 'no-bitrates');
+        }
         return null;
       }
       let args = null;
@@ -29794,7 +30031,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         u = u.replace(/^http:/i, 'https:');
         qMap[m[1]] = u;
       });
-      return Object.keys(qMap).length ? qMap : null;
+      if (!Object.keys(qMap).length) {
+        if (isConfirmedHit && r.status === 200) {
+          TrailerDiag.note(diagKey, 'dmm-cid', hit.contentId, 200, 'cid-empty');
+        }
+        return null;
+      }
+      return qMap;
     }
 
     // 历史移植（v7.8.0）内置的 DMM Affiliate 默认检索参数；归属权与公开授权未独立考证，
@@ -29802,7 +30045,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     const DEFAULT_DMM_API_ID = 'UrwskPfkqQ0DuVry2gYL';
     const DEFAULT_DMM_AFFILIATE_ID = '10278-996';
 
-    async function searchDmmContentIds(code, signal) {
+    async function searchDmmContentIds(code, signal, diagKey) {
       const idLower = code.toLowerCase();
       const idNoHyphen = code.replace(/-/g, '').toLowerCase();
       let userApiId = '', userAffId = '';
@@ -29833,13 +30076,17 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             timeout: 4200,
             signal: signal
           });
+          if (!r || r.status < 200 || r.status >= 300) {
+            TrailerDiag.note(diagKey, 'dmm-search', 'DMM ItemList', r ? r.status : 0, 'http-error');
+            return [];
+          }
           let data = null;
           try { data = JSON.parse(r.responseText || ''); } catch (e) {
-            TrailerDiag.note('dmm-search', 'DMM ItemList', r ? r.status : 0, 'not-json');
+            TrailerDiag.note(diagKey, 'dmm-search', 'DMM ItemList', r ? r.status : 0, 'not-json');
             return [];
           }
           const items = (data && data.result && data.result.items) || [];
-          if (!items.length) TrailerDiag.note('dmm-search', 'DMM ItemList', r ? r.status : 0, 'no-match');
+          if (!items.length) TrailerDiag.note(diagKey, 'dmm-search', 'DMM ItemList', r ? r.status : 0, 'no-match');
           const out = [];
           for (let i = 0; i < items.length && out.length < 3; i++) {
             const it = items[i];
@@ -29850,7 +30097,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           }
           return out;
         } catch (e) {
-          TrailerDiag.note('dmm-search', 'DMM ItemList', 0, 'network');
+          TrailerDiag.note(diagKey, 'dmm-search', 'DMM ItemList', 0, 'network');
           return [];
         }
       }));
@@ -29871,14 +30118,32 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         const pageC = (typeof currentPageCode === 'function' ? currentPageCode() : '') || '';
         if (pageC && normalizeTrailerCode(pageC) !== normalizeTrailerCode(code)) return '';
         const box = document.querySelector('.preview-video-container');
-        if (!box) return '';
-        const a = box.querySelector('a[href*=".mp4"], a[href*=".m3u8"]');
-        if (a && a.href) return a.href;
-        const v = box.querySelector('video');
-        if (v) {
-          if (v.src && /^https?:/i.test(v.src)) return v.src;
-          const s = v.querySelector('source[src]');
-          if (s && s.src) return s.src;
+        const candidates = [];
+        const addCand = function (el) {
+          if (el && candidates.indexOf(el) === -1) candidates.push(el);
+        };
+        if (box) {
+          addCand(box);
+          const rawHref = (box.getAttribute && box.getAttribute('href')) || '';
+          if (rawHref && rawHref.charAt(0) === '#' && rawHref.length > 1) {
+            addCand(document.getElementById(rawHref.slice(1)));
+          }
+        }
+        addCand(document.getElementById('preview-video-box'));
+        addCand(document.getElementById('preview-video'));
+
+        for (let i = 0; i < candidates.length; i++) {
+          const cont = candidates[i];
+          const a = cont.querySelector ? cont.querySelector('a[href*=".mp4"], a[href*=".m3u8"]') : null;
+          if (a && a.href && /^https?:/i.test(a.href)) return a.href;
+          const v = (cont.tagName === 'VIDEO') ? cont : (cont.querySelector ? cont.querySelector('video') : null);
+          if (v) {
+            const vSrc = (v.getAttribute && v.getAttribute('src')) || v.src || '';
+            if (vSrc && /^https?:/i.test(vSrc)) return vSrc;
+            const s = v.querySelector ? v.querySelector('source[src]') : null;
+            const sSrc = s ? ((s.getAttribute && s.getAttribute('src')) || s.src || '') : '';
+            if (sSrc && /^https?:/i.test(sSrc)) return sSrc;
+          }
         }
       } catch (e) {}
       return '';
@@ -29933,9 +30198,46 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return hit ? hit.text : q;
     }
 
+    function isDmmEligibleCode(code) {
+      return /^\d*[A-Z]{2,10}-\d{2,6}$/i.test(code) && !/^FC2-/i.test(code) && code.indexOf('VR-') === -1;
+    }
+
+    function readFreshBucket(bucket, now) {
+      if (!bucket || !bucket.expires || bucket.expires <= now || !Array.isArray(bucket.sources)) return null;
+      return bucket.sources.map(cleanSource);
+    }
+
+    function combineCachedBuckets(officialList, directList, dmmList, rawCode) {
+      const seen = new Set();
+      const out = [];
+      const addAll = function (arr) {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(function (item) {
+          if (!item || !item.url || seen.has(item.url)) return;
+          seen.add(item.url);
+          out.push(cleanSource(item));
+        });
+      };
+      const liveOfficial = getOfficialJavdbTrailerUrl(rawCode);
+      if (liveOfficial) {
+        addAll([{ url: liveOfficial, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' }]);
+      } else {
+        addAll(officialList);
+      }
+      addAll(directList);
+      addAll(dmmList);
+      return out;
+    }
+
     async function doResolve(rawCode, cacheKey, notify) {
-      TrailerDiag.reset();
+      TrailerDiag.reset(cacheKey);
       const code = normalizeTrailerCode(rawCode);
+      const needsDmm = isDmmEligibleCode(code);
+      const existingEntry = resolveCache.get(cacheKey);
+      const now = Date.now();
+      const cachedOfficial = existingEntry ? readFreshBucket(existingEntry.official, now) : null;
+      const cachedDirect = existingEntry ? readFreshBucket(existingEntry.direct, now) : null;
+
       const sources = [];
       const seen = new Set();
       const push = function (item) {
@@ -29949,14 +30251,23 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (officialUrl) {
         push({ url: officialUrl, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
         notify(sources);
+      } else if (cachedOfficial && cachedOfficial.length) {
+        cachedOfficial.forEach(push);
+        notify(sources);
       }
 
       // 2. 无码厂商官方直链
-      buildStudioDirectSources(rawCode).forEach(push);
+      const studioDirect = buildStudioDirectSources(rawCode);
+      if (studioDirect.length) {
+        studioDirect.forEach(push);
+      } else if (cachedDirect && cachedDirect.length) {
+        cachedDirect.forEach(push);
+      }
       if (sources.length) notify(sources);
 
       // 3. DMM / FANZA 高清多码率直连 + HLS
-      if (/^\d*[A-Z]{2,10}-\d{2,6}$/i.test(code) && !/^FC2-/i.test(code) && code.indexOf('VR-') === -1) {
+      let dmmResolvedVerified = false;
+      if (needsDmm) {
         try {
           const inferredHits = inferDmmHitsFromCode(code);
           if (inferredHits.length) {
@@ -29966,14 +30277,14 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           let qualityMaps = [];
           if (inferredHits.length) {
             const maps = await Promise.all(inferredHits.map(function (h) {
-              return extractDmmTrailerLinks(h, null, 2800);
+              return extractDmmTrailerLinks(h, null, 2800, cacheKey, false);
             }));
             maps.forEach(function (m) { if (m) qualityMaps.push(m); });
           }
           if (!qualityMaps.length) {
-            const searchedHits = await searchDmmContentIds(code, null);
+            const searchedHits = await searchDmmContentIds(code, null, cacheKey);
             const maps2 = await Promise.all(searchedHits.slice(0, 3).map(function (h) {
-              return extractDmmTrailerLinks(h, null, 3500);
+              return extractDmmTrailerLinks(h, null, 3500, cacheKey, true);
             }));
             maps2.forEach(function (m) { if (m) qualityMaps.push(m); });
           }
@@ -29996,17 +30307,38 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           dmmVerified.sort(function (a, b) {
             return (QUALITY_RANK.get(b.quality) || 0) - (QUALITY_RANK.get(a.quality) || 0);
           });
-          dmmVerified.forEach(push);
-          if (dmmVerified.length) notify(sources);
+          if (dmmVerified.length) {
+            dmmResolvedVerified = true;
+            dmmVerified.forEach(push);
+            notify(sources);
+          }
         } catch (e) {}
       }
 
       const finalOut = sources.map(cleanSource);
-      // 仅在包含已验证线路时写 10 分钟缓存
+      // 分来源缓存：只有对应来源自身取得已验证线路时才缓存；绝不用原生预告的成功掩盖 DMM 失败 (#174)
       const cacheable = finalOut.filter(function (s) { return s.url.indexOf('blob:') !== 0; });
-      if (cacheable.length && cacheable.some(function (s) { return !s.unverified; })) {
-        resolveCache.set(cacheKey, { sources: cacheable, expires: Date.now() + CACHE_TTL });
+      const officialBucketSources = cacheable.filter(function (s) { return s.source === 'official' && !s.unverified; });
+      const directBucketSources = cacheable.filter(function (s) { return s.source === 'direct' && !s.unverified; });
+      const dmmBucketSources = dmmResolvedVerified ? cacheable.filter(function (s) { return s.source === 'dmm'; }) : [];
+      const writeNow = Date.now();
+      const prevEntry = resolveCache.get(cacheKey);
+      const nextEntry = {
+        official: officialBucketSources.length
+          ? { sources: officialBucketSources, expires: writeNow + CACHE_TTL }
+          : (prevEntry && prevEntry.official && prevEntry.official.expires > writeNow ? prevEntry.official : null),
+        direct: directBucketSources.length
+          ? { sources: directBucketSources, expires: writeNow + CACHE_TTL }
+          : (prevEntry && prevEntry.direct && prevEntry.direct.expires > writeNow ? prevEntry.direct : null),
+        dmm: (dmmBucketSources.length && dmmBucketSources.some(function (s) { return !s.unverified; }))
+          ? { sources: dmmBucketSources, expires: writeNow + CACHE_TTL }
+          : null
+      };
+      if (nextEntry.official || nextEntry.direct || nextEntry.dmm) {
+        resolveCache.set(cacheKey, nextEntry);
         if (resolveCache.size > 80) resolveCache.delete(resolveCache.keys().next().value);
+      } else {
+        resolveCache.delete(cacheKey);
       }
       if (finalOut.length) notify(finalOut);
       return finalOut;
@@ -30015,26 +30347,41 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     function resolve(rawCode, onUpdate) {
       const key = normalizeTrailerCode(rawCode) || String(rawCode || '').trim().toUpperCase();
       if (!key) return Promise.resolve([]);
+      const needsDmm = isDmmEligibleCode(key);
       const cached = resolveCache.get(key);
-      if (cached && cached.expires > Date.now()) {
-        const copy = cached.sources.map(cleanSource);
-        if (onUpdate && copy.length) onUpdate(copy);
-        return Promise.resolve(copy);
+      if (cached) {
+        const now = Date.now();
+        const freshOfficial = readFreshBucket(cached.official, now);
+        const freshDirect = readFreshBucket(cached.direct, now);
+        const freshDmm = readFreshBucket(cached.dmm, now);
+        const dmmSatisfied = !needsDmm || !!(freshDmm && freshDmm.length && freshDmm.some(function (s) { return !s.unverified; }));
+        const hasAnyFresh = !!((freshOfficial && freshOfficial.length) || (freshDirect && freshDirect.length) || (freshDmm && freshDmm.length));
+        if (hasAnyFresh && dmmSatisfied) {
+          const copy = combineCachedBuckets(freshOfficial, freshDirect, freshDmm, rawCode);
+          if (onUpdate && copy.length) onUpdate(copy);
+          return Promise.resolve(copy);
+        }
       }
       const existing = inFlightMap.get(key);
       if (existing) {
+        if (onUpdate && existing._lastSnapshot && existing._lastSnapshot.length) {
+          try { onUpdate(existing._lastSnapshot.map(cleanSource)); } catch (e) {}
+        }
         if (onUpdate && existing._addListener) existing._addListener(onUpdate);
         return existing.then(function (list) { return list.map(cleanSource); });
       }
       const listeners = [];
       if (onUpdate) listeners.push(onUpdate);
+      let task = null;
       const notify = function (list) {
         const snap = list.map(cleanSource);
+        if (task) task._lastSnapshot = snap;
         listeners.forEach(function (fn) { try { fn(snap); } catch (e) {} });
       };
-      const task = doResolve(rawCode, key, notify).finally(function () {
-        inFlightMap.delete(key);
+      task = doResolve(rawCode, key, notify).finally(function () {
+        if (inFlightMap.get(key) === task) inFlightMap.delete(key);
       });
+      task._lastSnapshot = null;
       task._addListener = function (fn) { if (typeof fn === 'function') listeners.push(fn); };
       inFlightMap.set(key, task);
       return task;
@@ -30233,8 +30580,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       };
     }
 
-    function renderDiagHtml(kind, srcList) {
-      const s = TrailerDiag.summary();
+    function getDiagInfo(kind, diagKey) {
+      const s = TrailerDiag.summary(diagKey);
       let title = '未找到可用预告片源';
       let desc = '已尝试：JAVDB 原生预告 / DMM 高清画质与 HLS / 无码厂商直链。可在上方选择「javspyl 在线解析」线路继续观看。';
       let tip = '';
@@ -30249,6 +30596,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         title = 'DMM 判定当前网络为受限地区';
         desc = '该作品在 DMM 限制仅日本地区可获取预览流。';
         tip = '建议切换日本出口代理再试，或直接使用右侧外部播放站点。';
+      } else if (s.net > 0) {
+        title = '无法连接 DMM/源站接口（网络超时或连接异常）';
+        desc = '直连请求未能到达 DMM 或片源服务器，并非该番号一定没有预告片。';
+        tip = '建议检查网络连接、脚本代理放行或切换代理节点后再试。';
       } else if (s.nosrc > 0) {
         title = '该番号在 DMM/FANZA 未收录对应商品';
         desc = '商品检索正常返回，但未匹配到该番号的官方预告片。';
@@ -30259,13 +30610,18 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         title = '已解析到片源，但所有线路加载失败';
         desc = '可能由于当前网络环境到源站 CDN 连接中断或防盗链阻断。';
       }
+      return { title: title, desc: desc, tip: tip };
+    }
+
+    function renderDiagHtml(kind, srcList, diagKey) {
+      const info = getDiagInfo(kind, diagKey);
       const triedTxt = (kind === 'play-failed' && srcList && srcList.length)
         ? ('<div style="margin-top:8px;font-size:11.5px;color:#64748b;">已尝试线路：' + srcList.map(function (x) { return escapeHtml(x.label); }).join('、') + '</div>')
         : '';
       return '<div style="max-width:480px;line-height:1.6;">' +
-        '<div style="font-size:15px;font-weight:700;color:#f1f5f9;">' + escapeHtml(title) + '</div>' +
-        '<div style="font-size:12.5px;color:#94a3b8;margin-top:6px;">' + escapeHtml(desc) + '</div>' +
-        (tip ? '<div style="font-size:12px;color:#38bdf8;margin-top:6px;">' + escapeHtml(tip) + '</div>' : '') +
+        '<div style="font-size:15px;font-weight:700;color:#f1f5f9;">' + escapeHtml(info.title) + '</div>' +
+        '<div style="font-size:12.5px;color:#94a3b8;margin-top:6px;">' + escapeHtml(info.desc) + '</div>' +
+        (info.tip ? '<div style="font-size:12px;color:#38bdf8;margin-top:6px;">' + escapeHtml(info.tip) + '</div>' : '') +
         triedTxt +
       '</div>';
     }
@@ -30441,6 +30797,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             '</div>' +
           '</div>' +
           '<div class="emby-hd-trailer-routes" id="jhsTrRoutes"><span style="font-size:12px;color:#64748b;">正在并发探测 DMM 4K / 官方 / 厂商直链线路…</span></div>' +
+          '<div class="emby-hd-trailer-diag-bar" id="jhsTrDiagBar" style="display:none;"></div>' +
           '<div class="emby-hd-trailer-stage" id="jhsTrStage">' +
             // HTMLMediaElement (<video>) 规范忽略 referrerpolicy；按 ADR-0014 不改文档级 Referrer Policy，直连 MP4 保留流式与低内存占用
             '<video class="emby-hd-trailer-video" id="jhsTrVideo" controls playsinline loop preload="auto"></video>' +
@@ -30464,6 +30821,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const stateEl = overlay.querySelector('#jhsTrState');
       const badgeEl = overlay.querySelector('#jhsTrBadge');
       const routesEl = overlay.querySelector('#jhsTrRoutes');
+      const diagBarEl = overlay.querySelector('#jhsTrDiagBar');
       const hintEl = overlay.querySelector('#jhsTrHint');
       const dlBtn = overlay.querySelector('#jhsTrDownload');
       const dlTxt = overlay.querySelector('#jhsTrDlTxt');
@@ -30485,6 +30843,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       let started = false;
       let sourceLoaded = false;
       let resolutionDone = false;
+      let diagDismissed = false;
       let sources = [];
       let curIdx = 0;
       let failCount = 0;
@@ -30493,7 +30852,40 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       let activeHls = null;
       let dlAbort = null;
       let restoredPos = false;
-      const posKey = 'jhs_hd_tr_pos_' + normalizeTrailerCode(code);
+      const diagKey = normalizeTrailerCode(code) || code.toUpperCase();
+      const posKey = 'jhs_hd_tr_pos_' + diagKey;
+
+      const updateDiagBanner = function () {
+        if (!diagBarEl || closed) return;
+        const cur = sources[curIdx];
+        const isOnEmbed = !!(cur && cur.embed);
+        const directList = sources.filter(function (s) { return !s.embed; });
+        const hasAliveDirect = directList.some(function (s) { return !s._dead; });
+        if (!isOnEmbed || hasAliveDirect || diagDismissed) {
+          diagBarEl.style.display = 'none';
+          diagBarEl.innerHTML = '';
+          card.classList.remove('has-diag-bar');
+          return;
+        }
+        const info = getDiagInfo(directList.length ? 'play-failed' : 'no-source', diagKey);
+        diagBarEl.innerHTML =
+          '<div class="emby-hd-trailer-diag-main">' +
+            '<span class="emby-hd-trailer-diag-title">' + escapeHtml(info.title) + '</span>' +
+            '<span class="emby-hd-trailer-diag-desc">' + escapeHtml(info.desc) + '</span>' +
+            (info.tip ? '<span class="emby-hd-trailer-diag-tip">' + escapeHtml(info.tip) + ' 已自动切换至 javspyl 在线解析</span>'
+              : '<span class="emby-hd-trailer-diag-tip">已自动切换至 javspyl 在线解析</span>') +
+          '</div>' +
+          '<button type="button" class="emby-hd-trailer-diag-close" title="收起提示" aria-label="收起提示">×</button>';
+        const closeDiagBtn = diagBarEl.querySelector('.emby-hd-trailer-diag-close');
+        if (closeDiagBtn) {
+          closeDiagBtn.addEventListener('click', function () {
+            diagDismissed = true;
+            updateDiagBanner();
+          });
+        }
+        diagBarEl.style.display = 'flex';
+        card.classList.add('has-diag-bar');
+      };
 
       const destroyHls = function () {
         if (activeHls) {
@@ -30616,7 +31008,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (failCount > sources.length + 1) {
           if (resolutionDone) {
             stateEl.style.display = 'flex';
-            stateEl.innerHTML = renderDiagHtml('play-failed', sources);
+            stateEl.innerHTML = renderDiagHtml('play-failed', sources, diagKey);
           }
           return;
         }
@@ -30629,7 +31021,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           selectRoute(nextIdx, { play: started || autoBox.checked });
         } else if (resolutionDone) {
           stateEl.style.display = 'flex';
-          stateEl.innerHTML = renderDiagHtml('play-failed', sources);
+          stateEl.innerHTML = renderDiagHtml('play-failed', sources, diagKey);
         }
       };
 
@@ -30638,6 +31030,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           embedEl.style.display = 'none';
           embedEl.src = 'about:blank';
         }
+        if (diagBarEl) {
+          diagBarEl.style.display = 'none';
+          diagBarEl.innerHTML = '';
+        }
+        card.classList.remove('has-diag-bar');
         video.style.display = '';
         dlBtn.disabled = false;
         if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') pipBtn.style.display = '';
@@ -30655,6 +31052,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         embedEl.style.display = '';
         if (embedEl.getAttribute('src') !== route.url) embedEl.src = route.url;
         hintEl.innerHTML = '由 javspyl.eu.org 在线解析播放 · <a href="' + escapeAttr(route.url) + '" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">新标签打开</a>';
+        updateDiagBanner();
       };
 
       const attachStreamUrl = function (route, shouldPlay) {
@@ -30935,20 +31333,22 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         onReceiveSources(finalList);
         if (!sources.length) {
           stateEl.style.display = 'flex';
-          stateEl.innerHTML = renderDiagHtml('no-source', []);
+          stateEl.innerHTML = renderDiagHtml('no-source', [], diagKey);
           badgeEl.textContent = '无源';
         } else {
           renderRoutes();
         }
+        updateDiagBanner();
       }).catch(function () {
         if (closed) return;
         resolutionDone = true;
         onReceiveSources([]);
         if (!sources.length) {
           stateEl.style.display = 'flex';
-          stateEl.innerHTML = renderDiagHtml('no-source', []);
+          stateEl.innerHTML = renderDiagHtml('no-source', [], diagKey);
           badgeEl.textContent = '失败';
         }
+        updateDiagBanner();
       });
     }
 
@@ -30978,10 +31378,115 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     list: '<span class="material-symbols-outlined" style="font-size:1.35rem;line-height:1;pointer-events:none;">format_list_bulleted_add</span>'
   };
 
+  function buildPreviewCodeRegex(code) {
+    const raw = String(code || '').trim().toUpperCase();
+    if (!raw) return null;
+    const fc2Match = raw.match(/^FC2(?:[\s\-_]*PPV)?[\s\-_]*(\d+)$/);
+    let corePattern = '';
+    let endsWithDigit = true;
+    if (fc2Match) {
+      corePattern = 'FC2(?:[\\s\\-_]*PPV)?[\\s\\-_]*' + fc2Match[1];
+      endsWithDigit = true;
+    } else {
+      let parts = raw.split(/[\s\-_]+/).filter(Boolean);
+      if (parts.length === 1) {
+        const single = parts[0].match(/^(\d*[A-Z]{2,})(\d+)$/);
+        if (single) parts = [single[1], single[2]];
+      }
+      const esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+      corePattern = parts.map(esc).join('[\\s\\-_]*');
+      endsWithDigit = /[0-9]$/.test(raw);
+    }
+    if (!corePattern) return null;
+    const tail = endsWithDigit ? '(?![0-9])' : '(?![A-Za-z0-9])';
+    return new RegExp('(?:^|[^A-Za-z0-9])' + corePattern + tail, 'i');
+  }
+
+  function matchPreviewCode(text, code) {
+    const rx = buildPreviewCodeRegex(code);
+    if (!rx) return false;
+    return rx.test(String(text || ''));
+  }
+
+  function buildPreviewSearchUrl(siteCfg, defaultTemplate, code) {
+    let tpl = (siteCfg && typeof siteCfg.template === 'string') ? siteCfg.template.trim() : '';
+    let validTpl = false;
+    if (tpl && tpl.indexOf('{code}') !== -1) {
+      try {
+        const testUrl = new URL(tpl.replace(/\{code\}/g, 'TEST'));
+        if (testUrl.protocol === 'http:' || testUrl.protocol === 'https:') validTpl = true;
+      } catch (e) {}
+    }
+    if (!validTpl) tpl = defaultTemplate;
+    const searchUrl = tpl.replace(/\{code\}/g, encodeURIComponent(code));
+    let origin = '';
+    try { origin = new URL(searchUrl).origin; } catch (e) {}
+    return { searchUrl: searchUrl, origin: origin };
+  }
+
+  function computePreviewSiteBudget(remainingTotalMs, remainingSites) {
+    if (remainingSites <= 1) return Math.max(1200, Math.min(remainingTotalMs, 8000));
+    const fairCap = Math.min(5000, Math.max(2200, Math.floor(remainingTotalMs / remainingSites) + 1000));
+    const maxAllowed = remainingTotalMs > remainingSites * 1500
+      ? (remainingTotalMs - (remainingSites - 1) * 1500)
+      : Math.floor(remainingTotalMs / remainingSites);
+    return Math.max(1200, Math.min(fairCap, maxAllowed));
+  }
+
+  function isPreviewHttp404(err) {
+    return !!(err && (err.status === 404 || err.status === 410));
+  }
+
+  function collectJavdbPreviewGallery(rootDoc, baseUrl) {
+    const gallery = [];
+    if (!rootDoc || !rootDoc.querySelectorAll) return gallery;
+    rootDoc.querySelectorAll('.preview-images .tile-item').forEach(function (a) {
+      if (a.classList && a.classList.contains('preview-video-container')) return;
+      if (a.closest && a.closest('.preview-video-container')) return;
+      if (a.querySelector && a.querySelector('video')) return;
+      const rawHref = a.getAttribute('href') || a.getAttribute('data-fancybox-href') || a.getAttribute('data-src') || '';
+      if (!rawHref || rawHref.charAt(0) === '#' || /^\s*javascript:/i.test(rawHref)) return;
+      if (/\/login(?:[/?#]|$)/i.test(rawHref) || /\.(?:mp4|m3u8|webm)(?:[?#]|$)/i.test(rawHref)) return;
+      if (/avatar|logo|icon|banner|(?:^|[^a-z0-9])ads(?=$|[^a-z0-9])/i.test(rawHref)) return;
+      const abs = toAbsUrl(rawHref, baseUrl);
+      if (abs && /^https?:/i.test(abs) && gallery.indexOf(abs) === -1) gallery.push(abs);
+    });
+    return gallery;
+  }
+
   const PreviewSys = {
     cache: new Map(),
     pending: new Map(),
     TTL_MS: 7 * 24 * 60 * 60 * 1000, // 7 天本地持久化缓存，秒开
+    NO_DATA_TTL_MS: 60 * 1000,       // 60 秒内存短期负缓存（仅限明确无剧照，不落 IndexedDB）
+
+    _getL1NoData(key) {
+      if (!this.cache.has(key)) return false;
+      const c = this.cache.get(key);
+      if (c && c.status === 'no-data') {
+        if (c.expires && Date.now() < c.expires) return true;
+        this.cache.delete(key);
+      }
+      return false;
+    },
+
+    clearNegativeCache() {
+      const self = this;
+      this.cache.forEach(function (v, k) {
+        if (v && v.status === 'no-data') self.cache.delete(k);
+      });
+    },
+
+    clearSiteCache(siteId) {
+      if (!siteId) return;
+      const self = this;
+      const suffix = ':' + siteId;
+      this.cache.forEach(function (v, k) {
+        if (k.endsWith(suffix) || (v && (v.siteId === siteId || v.status === 'no-data'))) {
+          self.cache.delete(k);
+        }
+      });
+    },
 
     async _getDbCache(key) {
       if (typeof FAV !== 'undefined' && typeof FAV.dbGetMeta === 'function') {
@@ -31011,6 +31516,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (!force && this.cache.has(normCode)) {
         const c = this.cache.get(normCode);
         if (c && c.status === 'success') return c;
+        if (this._getL1NoData(normCode)) return { status: 'no-data', fromCache: true };
       }
       // 2. L2 IndexedDB 本地持久化缓存 (7天 TTL 毫秒级秒开，零网络)
       if (!force) {
@@ -31031,34 +31537,81 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const sig = ac ? ac.signal : null;
       const work = (async function () {
         const sites = getPreviewSiteConfigs().filter(function (s) { return s.enabled !== false; });
+        let hadError = false;
+        let timedOut = false;
+        const deadline = Date.now() + 15000;
         for (let i = 0; i < sites.length; i++) {
-          if (sig && sig.aborted) break;
+          if (sig && sig.aborted) { timedOut = true; break; }
           const s = sites[i];
-          try {
-            const res = await self._fetchBySiteConfig(s, normCode, sig);
-            if (res && res.img) {
-              const out = { status: 'success', img: res.img, gallery: res.gallery || [res.img], source: s.name, siteId: s.id };
-              memCacheSetCapped(self.cache, normCode, out, 400);
-              memCacheSetCapped(self.cache, normCode + ':' + s.id, out, 400);
-              self._saveDbCache(normCode, out);
-              self._saveDbCache(normCode + ':' + s.id, out);
-              return out;
+          const siteCacheKey = normCode + ':' + s.id;
+          if (!force && self.cache.has(siteCacheKey)) {
+            const sc = self.cache.get(siteCacheKey);
+            if (sc && sc.status === 'success' && sc.img) {
+              memCacheSetCapped(self.cache, normCode, sc, 400);
+              return sc;
             }
+            if (self._getL1NoData(siteCacheKey)) continue;
+          }
+          const remainingTotal = deadline - Date.now();
+          if (remainingTotal <= 600) {
+            timedOut = true;
+            break;
+          }
+          const siteBudget = computePreviewSiteBudget(remainingTotal, sites.length - i);
+          const siteAc = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const siteSig = siteAc ? siteAc.signal : sig;
+          const forwardAbort = function () { try { if (siteAc) siteAc.abort(); } catch (err) {} };
+          if (sig && siteAc) sig.addEventListener('abort', forwardAbort, { once: true });
+          let siteTimedOut = false;
+          let siteErr = null;
+          let res = null;
+          try {
+            res = await netTimeoutRace(self._fetchBySiteConfig(s, normCode, siteSig, siteBudget), siteBudget, 'PreviewSys.site');
           } catch (e) {
-            log('预览图抓取 [' + s.name + '] 异常: ' + e.message);
+            siteErr = e;
+            if (e && /timeout/i.test(String(e.message || ''))) siteTimedOut = true;
+            try { if (siteAc) siteAc.abort(); } catch (err) {}
+            log('预览图抓取 [' + s.name + '] 异常: ' + (e && e.message ? e.message : e));
+          } finally {
+            if (sig && siteAc) sig.removeEventListener('abort', forwardAbort);
+          }
+          if (sig && sig.aborted) {
+            timedOut = true;
+            hadError = true;
+            break;
+          }
+          if (res && res.img) {
+            const out = { status: 'success', img: res.img, gallery: res.gallery || [res.img], source: s.name, siteId: s.id };
+            memCacheSetCapped(self.cache, normCode, out, 400);
+            memCacheSetCapped(self.cache, siteCacheKey, out, 400);
+            self._saveDbCache(normCode, out);
+            self._saveDbCache(siteCacheKey, out);
+            return out;
+          }
+          if (siteErr || siteTimedOut) {
+            hadError = true;
+            const prevSc = self.cache.get(siteCacheKey);
+            if (prevSc && prevSc.status === 'no-data') self.cache.delete(siteCacheKey);
+          } else {
+            memCacheSetCapped(self.cache, siteCacheKey, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
           }
         }
         const noData = { status: 'no-data' };
-        memCacheSetCapped(self.cache, normCode, noData, 400);
+        if (!hadError && !timedOut) {
+          memCacheSetCapped(self.cache, normCode, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
+        } else {
+          const prevAgg = self.cache.get(normCode);
+          if (prevAgg && prevAgg.status === 'no-data') self.cache.delete(normCode);
+        }
         return noData;
       })();
 
       const raced = netTimeoutRace(work, 15000, 'PreviewSys.fetch').catch(function (e) {
         try { if (ac) ac.abort(); } catch (err) {}
         log('预览图拉取总时限或异常: ' + (e && e.message ? e.message : e));
-        const noData = { status: 'no-data' };
-        memCacheSetCapped(self.cache, normCode, noData, 400);
-        return noData;
+        const prevAgg = self.cache.get(normCode);
+        if (prevAgg && prevAgg.status === 'no-data') self.cache.delete(normCode);
+        return { status: 'no-data' };
       });
 
       this.pending.set(pKey, raced);
@@ -31077,6 +31630,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (!force && this.cache.has(cacheKey)) {
         const c = this.cache.get(cacheKey);
         if (c && c.status === 'success') return c;
+        if (this._getL1NoData(cacheKey)) return { status: 'no-data', fromCache: true };
       }
       // 2. L2 IndexedDB 本地持久化缓存
       if (!force) {
@@ -31097,9 +31651,11 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const self = this;
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const sig = ac ? ac.signal : null;
+      const siteBudget = 11000;
       const work = (async function () {
+        let hadError = false;
         try {
-          const res = await self._fetchBySiteConfig(s, normCode, sig);
+          const res = await self._fetchBySiteConfig(s, normCode, sig, siteBudget);
           if (res && res.img) {
             const out = { status: 'success', img: res.img, gallery: res.gallery || [res.img], source: s.name, siteId: s.id };
             memCacheSetCapped(self.cache, cacheKey, out, 400);
@@ -31107,19 +31663,24 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             return out;
           }
         } catch (e) {
-          log('指定站点 [' + s.name + '] 抓取异常: ' + e.message);
+          hadError = true;
+          log('指定站点 [' + s.name + '] 抓取异常: ' + (e && e.message ? e.message : e));
         }
-        const noData = { status: 'no-data' };
-        memCacheSetCapped(self.cache, cacheKey, noData, 400);
-        return noData;
+        if (!hadError && !(sig && sig.aborted)) {
+          memCacheSetCapped(self.cache, cacheKey, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
+        } else {
+          const prev = self.cache.get(cacheKey);
+          if (prev && prev.status === 'no-data') self.cache.delete(cacheKey);
+        }
+        return { status: 'no-data' };
       })();
 
       const raced = netTimeoutRace(work, 12000, 'PreviewSys.fetchFromSite').catch(function (e) {
         try { if (ac) ac.abort(); } catch (err) {}
         log('指定站点预览超时或异常: ' + (e && e.message ? e.message : e));
-        const noData = { status: 'no-data' };
-        memCacheSetCapped(self.cache, cacheKey, noData, 400);
-        return noData;
+        const prev = self.cache.get(cacheKey);
+        if (prev && prev.status === 'no-data') self.cache.delete(cacheKey);
+        return { status: 'no-data' };
       });
 
       this.pending.set(pKey, raced);
@@ -31130,88 +31691,121 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
     },
 
-    async _fetchBySiteConfig(s, normCode, signal) {
+    async _fetchBySiteConfig(s, normCode, signal, budgetMs) {
       if (!s) return null;
       if (s.id === 'javfree') {
-        return await this._fetchJavfree(normCode, signal);
+        return await this._fetchJavfree(normCode, signal, s, budgetMs);
       } else if (s.id === 'javstore') {
-        return await this._fetchJavstore(normCode, signal);
+        return await this._fetchJavstore(normCode, signal, s, budgetMs);
       } else if (s.id === 'blogjav') {
-        return await this._fetchBlogjav(normCode, signal);
+        return await this._fetchBlogjav(normCode, signal, s, budgetMs);
       } else if (s.id === 'projectjav') {
-        return await this._fetchProjectjav(normCode, signal);
+        return await this._fetchProjectjav(normCode, signal, s, budgetMs);
       } else if (s.id === 'local') {
-        return await this._fetchLocal(normCode, signal);
+        return await this._fetchLocal(normCode, signal, s, budgetMs);
       } else if (s.template) {
-        return await this._fetchCustom(s.template, normCode, signal);
+        return await this._fetchCustom(s.template, normCode, signal, budgetMs);
       }
       return null;
     },
 
-    async _fetchJavfree(code, signal) {
-      const searchUrl = 'https://javfree.me/search/' + encodeURIComponent(code);
-      const html = await gmHttp.request({ url: searchUrl, method: 'GET', timeout: 10000, signal: signal });
+    async _fetchJavfree(code, signal, siteCfg, budgetMs) {
+      const siteDeadline = Date.now() + (budgetMs || 10000);
+      const stepTimeout = function (maxMs) { return Math.max(1200, Math.min(maxMs, siteDeadline - Date.now())); };
+      const uInfo = buildPreviewSearchUrl(siteCfg, 'https://javfree.me/search/{code}', code);
+      let html = '';
+      try {
+        html = await gmHttp.request({ url: uInfo.searchUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!html) return null;
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const a = doc.querySelector('.entry-title > a');
-      if (!a) return null;
-      const normInput = code.replace(/[\s\-_]/g, '').toUpperCase();
-      const normTitle = (a.textContent || '').replace(/[\s\-_]/g, '').toUpperCase();
-      if (normTitle.indexOf(normInput) === -1) return null; // 必须匹配番号，防止无关搜索条目
-      let articleUrl = a.getAttribute('href') || '';
-      if (articleUrl.startsWith('/')) articleUrl = 'https://javfree.me' + articleUrl;
-      const artHtml = await gmHttp.request({ url: articleUrl, method: 'GET', timeout: 10000, signal: signal });
+      const candidates = Array.from(doc.querySelectorAll('.entry-title > a'));
+      let matchedLink = null;
+      for (let i = 0; i < candidates.length; i++) {
+        const a = candidates[i];
+        if (matchPreviewCode(a.textContent || '', code)) {
+          matchedLink = a;
+          break;
+        }
+      }
+      if (!matchedLink) return null;
+      const articleUrl = toAbsUrl(matchedLink.getAttribute('href') || '', uInfo.searchUrl);
+      if (!articleUrl) return null;
+      let artHtml = '';
+      try {
+        artHtml = await gmHttp.request({ url: articleUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!artHtml) return null;
       const artDoc = new DOMParser().parseFromString(artHtml, 'text/html');
       const imgs = artDoc.querySelectorAll('p > img, .entry-content img');
-      const imgNode = imgs[1] || imgs[0];
-      const src = imgNode ? imgNode.getAttribute('src') : null;
-      if (!src) return null;
-      const cleanSrc = src.replace(/^http:/, 'https:');
       const gallery = [];
       imgs.forEach(function (im) {
-        const s = im.getAttribute('src');
-        if (s && gallery.indexOf(s) === -1) gallery.push(s.replace(/^http:/, 'https:'));
+        const rawSrc = im.getAttribute('src') || im.getAttribute('data-src');
+        if (rawSrc && !/avatar|logo|icon|banner|(?:^|[^a-z0-9])ads(?=$|[^a-z0-9])/i.test(rawSrc)) {
+          const clean = toAbsUrl(rawSrc, articleUrl).replace(/^http:/, 'https:');
+          if (clean && gallery.indexOf(clean) === -1) gallery.push(clean);
+        }
       });
-      return { img: cleanSrc, gallery: gallery.length ? gallery : [cleanSrc] };
+      if (!gallery.length) return null;
+      const primary = gallery[1] || gallery[0];
+      return { img: primary, gallery: gallery };
     },
 
-    async _fetchJavstore(code, signal) {
-      const searchUrl = 'https://javstore.net/search?q=' + encodeURIComponent(code);
-      const html = await gmHttp.request({ url: searchUrl, method: 'GET', timeout: 10000, signal: signal });
+    async _fetchJavstore(code, signal, siteCfg, budgetMs) {
+      const siteDeadline = Date.now() + (budgetMs || 10000);
+      const stepTimeout = function (maxMs) { return Math.max(1200, Math.min(maxMs, siteDeadline - Date.now())); };
+      const uInfo = buildPreviewSearchUrl(siteCfg, 'https://javstore.net/search?q={code}', code);
+      let html = '';
+      try {
+        html = await gmHttp.request({ url: uInfo.searchUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!html) return null;
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const normInput = code.replace(/[\s\-_]/g, '').toUpperCase();
       const candidates = Array.from(doc.querySelectorAll('div.grid > a, a.group, article h2 a'));
       let targetHref = null;
       for (let i = 0; i < candidates.length; i++) {
         const cand = candidates[i];
         const h3Text = (cand.querySelector('h3') ? cand.querySelector('h3').textContent : '') || cand.textContent || '';
-        const normCand = h3Text.replace(/[\s\-_]/g, '').toUpperCase();
-        if (normCand.indexOf(normInput) !== -1) {
+        if (matchPreviewCode(h3Text, code)) {
           targetHref = cand.getAttribute('href');
           break;
         }
       }
       if (!targetHref) return null; // 未匹配到精确番号则放弃，绝不盲目回退到搜索结果第一条
-      if (targetHref.startsWith('/')) targetHref = 'https://javstore.net' + targetHref;
-      const artHtml = await gmHttp.request({ url: targetHref, method: 'GET', timeout: 10000, signal: signal });
+      targetHref = toAbsUrl(targetHref, uInfo.searchUrl);
+      if (!targetHref) return null;
+      let artHtml = '';
+      try {
+        artHtml = await gmHttp.request({ url: targetHref, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!artHtml) return null;
       const artDoc = new DOMParser().parseFromString(artHtml, 'text/html');
       const gallery = [];
       artDoc.querySelectorAll('.prose a[href*=".jpg"], .prose a[href*=".png"], .prose a[href*="_s.jpg"], .entry-content a[href*=".jpg"]').forEach(function (node) {
         const s = node.getAttribute('href');
         if (s && !/avatar|logo|banner/i.test(s)) {
-          const u = s.replace(/^http:/, 'https:');
-          if (gallery.indexOf(u) === -1) gallery.push(u);
+          const u = toAbsUrl(s, targetHref).replace(/^http:/, 'https:');
+          if (u && gallery.indexOf(u) === -1) gallery.push(u);
         }
       });
       if (!gallery.length) {
         artDoc.querySelectorAll('.prose img, .entry-content img').forEach(function (node) {
           const s = node.getAttribute('src');
           if (s && !/avatar|logo|banner/i.test(s)) {
-            const u = s.replace(/^http:/, 'https:');
-            if (gallery.indexOf(u) === -1) gallery.push(u);
+            const u = toAbsUrl(s, targetHref).replace(/^http:/, 'https:');
+            if (u && gallery.indexOf(u) === -1) gallery.push(u);
           }
         });
       }
@@ -31219,23 +31813,36 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return { img: gallery[0], gallery: gallery };
     },
 
-    async _fetchBlogjav(code, signal) {
-      const searchUrl = 'https://blogjav.net/?s=' + encodeURIComponent(code);
-      const html = await gmHttp.request({ url: searchUrl, method: 'GET', timeout: 10000, signal: signal });
+    async _fetchBlogjav(code, signal, siteCfg, budgetMs) {
+      const siteDeadline = Date.now() + (budgetMs || 10000);
+      const stepTimeout = function (maxMs) { return Math.max(1200, Math.min(maxMs, siteDeadline - Date.now())); };
+      const uInfo = buildPreviewSearchUrl(siteCfg, 'https://blogjav.net/?s={code}', code);
+      let html = '';
+      try {
+        html = await gmHttp.request({ url: uInfo.searchUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!html) return null;
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const normInput = code.replace(/[\s\-_]/g, '').toUpperCase();
       const article = Array.from(doc.querySelectorAll('article')).find(function (a) {
         const titleEl = a.querySelector('.entry-title a') || a.querySelector('h2 a');
         if (!titleEl) return false;
-        const t = (titleEl.textContent || '').replace(/[\s\-_]/g, '').toUpperCase();
-        return t.indexOf(normInput) !== -1;
+        return matchPreviewCode(titleEl.textContent || '', code);
       });
       const link = article ? (article.querySelector('.entry-title a') || article.querySelector('h2 a')) : null;
       if (!link) return null;
-      const href = link.getAttribute('href');
-      if (!href) return null;
-      const artHtml = await gmHttp.request({ url: href, method: 'GET', timeout: 10000, signal: signal });
+      const rawHref = link.getAttribute('href');
+      if (!rawHref) return null;
+      const href = toAbsUrl(rawHref, uInfo.searchUrl);
+      let artHtml = '';
+      try {
+        artHtml = await gmHttp.request({ url: href, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!artHtml) return null;
       const artDoc = new DOMParser().parseFromString(artHtml, 'text/html');
       const imgNodes = Array.from(artDoc.querySelectorAll('.entry-content img'));
@@ -31244,36 +31851,50 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       imgNodes.forEach(function (im) {
         const s = im.getAttribute('src') || '';
         if (s && !/avatar|logo|banner/i.test(s)) {
-          const clean = s.replace(/t(\d+)\.pixhost\.to\/thumbs/, 'img$1.pixhost.to/images').replace(/^http:/, 'https:');
-          if (gallery.indexOf(clean) === -1) gallery.push(clean);
+          const clean = toAbsUrl(s, href).replace(/t(\d+)\.pixhost\.to\/thumbs/, 'img$1.pixhost.to/images').replace(/^http:/, 'https:');
+          if (clean && gallery.indexOf(clean) === -1) gallery.push(clean);
         }
       });
       return gallery.length ? { img: gallery[0], gallery: gallery } : null;
     },
 
-    async _fetchProjectjav(code, signal) {
-      const searchUrl = 'https://projectjav.com/?searchTerm=' + encodeURIComponent(code);
-      const html = await gmHttp.request({ url: searchUrl, method: 'GET', timeout: 10000, signal: signal });
+    async _fetchProjectjav(code, signal, siteCfg, budgetMs) {
+      const siteDeadline = Date.now() + (budgetMs || 10000);
+      const stepTimeout = function (maxMs) { return Math.max(1200, Math.min(maxMs, siteDeadline - Date.now())); };
+      const uInfo = buildPreviewSearchUrl(siteCfg, 'https://projectjav.com/?searchTerm={code}', code);
+      let html = '';
+      try {
+        html = await gmHttp.request({ url: uInfo.searchUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!html) return null;
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const normInput = code.replace(/[\s\-_]/g, '').toUpperCase();
       const candidates = Array.from(doc.querySelectorAll('a[href*="/movie/"]'));
       let targetHref = null;
       for (let i = 0; i < candidates.length; i++) {
         const cand = candidates[i];
         const href = cand.getAttribute('href') || '';
+        let decodedHref = href;
+        try { decodedHref = decodeURIComponent(href); } catch (e) {}
         const img = cand.querySelector('img');
         const title = (img ? (img.getAttribute('alt') || img.getAttribute('title') || '') : '') + ' ' + (cand.textContent || '');
-        const normHref = href.replace(/[\s\-_]/g, '').toUpperCase();
-        const normTitle = title.replace(/[\s\-_]/g, '').toUpperCase();
-        if (normHref.indexOf(normInput) !== -1 || normTitle.indexOf(normInput) !== -1) {
+        if (matchPreviewCode(decodedHref, code) || matchPreviewCode(title, code)) {
           targetHref = href;
           break;
         }
       }
       if (!targetHref) return null;
-      if (targetHref.startsWith('/')) targetHref = 'https://projectjav.com' + targetHref;
-      const artHtml = await gmHttp.request({ url: targetHref, method: 'GET', timeout: 10000, signal: signal });
+      targetHref = toAbsUrl(targetHref, uInfo.searchUrl);
+      if (!targetHref) return null;
+      let artHtml = '';
+      try {
+        artHtml = await gmHttp.request({ url: targetHref, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!artHtml) return null;
       const artDoc = new DOMParser().parseFromString(artHtml, 'text/html');
       const gallery = [];
@@ -31282,8 +31903,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (!u) return;
         let s = String(u).trim();
         s = s.replace(/^https?:\/\/images\.projectjav\.comhttps?:\/\//i, 'https://');
-        if (s.startsWith('//')) s = 'https:' + s;
-        else if (s.startsWith('/')) s = 'https://projectjav.com' + s;
+        s = toAbsUrl(s, targetHref);
+        if (!s || !/^https?:\/\//i.test(s)) return;
         s = s.replace(/^http:/, 'https:');
         try {
           const uObj = new URL(s);
@@ -31317,61 +31938,191 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return { img: gallery[0], gallery: gallery };
     },
 
-    async _fetchLocal(code, signal) {
-      // 优化：若当前正是详情页且存在预览图，直接从页面 DOM 秒提，无需重复发请求
-      if (typeof currentPageCode === 'function' && currentPageCode() === code) {
-        const localGallery = [];
-        document.querySelectorAll('.preview-images .tile-item, .tile-images.preview-images a').forEach(function (a) {
-          const href = a.getAttribute('href') || a.getAttribute('data-fancybox-href') || a.getAttribute('data-src');
-          if (href && !/avatar|logo|icon|banner|ads/i.test(href) && localGallery.indexOf(href) === -1) {
-            localGallery.push(toAbsUrl(href));
-          }
-        });
+    async _fetchLocal(code, signal, siteCfg, budgetMs) {
+      const siteDeadline = Date.now() + (budgetMs || 10000);
+      const stepTimeout = function (maxMs) { return Math.max(1200, Math.min(maxMs, siteDeadline - Date.now())); };
+      // 优化：若当前正是详情页且存在预览图，直接从页面 DOM 秒提，无需重复发请求 (#159, #160)
+      const pageCode = (typeof currentPageCode === 'function' ? currentPageCode() : '') || '';
+      if (pageCode && pageCode.trim().toUpperCase() === String(code || '').trim().toUpperCase()) {
+        const localGallery = collectJavdbPreviewGallery(document, location.href);
         if (localGallery.length) {
           return { img: localGallery[0], gallery: localGallery };
         }
       }
 
       let detailUrl = '';
-      const sHtml = await gmHttp.request({ url: '/search?q=' + encodeURIComponent(code) + '&f=all', method: 'GET', timeout: 8000, signal: signal });
+      let sHtml = '';
+      try {
+        sHtml = await gmHttp.request({ url: '/search?q=' + encodeURIComponent(code) + '&f=all', method: 'GET', timeout: stepTimeout(8000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!sHtml) return null;
       const sDoc = new DOMParser().parseFromString(sHtml, 'text/html');
-      const firstItem = sDoc.querySelector('.movie-list .item a.box');
-      if (firstItem) detailUrl = firstItem.getAttribute('href') || '';
+      const candidates = Array.from(sDoc.querySelectorAll('.movie-list .item a.box'));
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        const itemEl = cand.closest ? cand.closest('.item') : cand;
+        const strongEl = (itemEl && itemEl.querySelector('.video-title strong')) || cand.querySelector('.video-title strong');
+        const titleEl = (itemEl && itemEl.querySelector('.video-title')) || cand.querySelector('.video-title');
+        const candText = (strongEl ? strongEl.textContent : '') || (titleEl ? titleEl.textContent : '') || (cand.textContent || '');
+        if (matchPreviewCode(candText, code)) {
+          detailUrl = cand.getAttribute('href') || '';
+          break;
+        }
+      }
       if (!detailUrl) return null;
       const fullDetailUrl = toAbsUrl(detailUrl);
-      const dHtml = await gmHttp.request({ url: fullDetailUrl, method: 'GET', timeout: 8000, signal: signal });
+      let dHtml = '';
+      try {
+        dHtml = await gmHttp.request({ url: fullDetailUrl, method: 'GET', timeout: stepTimeout(8000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!dHtml) return null;
       const dDoc = new DOMParser().parseFromString(dHtml, 'text/html');
-      const gallery = [];
-      dDoc.querySelectorAll('.preview-images .tile-item').forEach(function (a) {
-        const href = a.getAttribute('href');
-        if (href) gallery.push(toAbsUrl(href));
-      });
+      const gallery = collectJavdbPreviewGallery(dDoc, fullDetailUrl);
       if (!gallery.length) {
         const mainCover = dDoc.querySelector('.video-meta-panel .video-cover, .video-cover img');
         if (mainCover) {
           const src = mainCover.getAttribute('src');
-          if (src) gallery.push(toAbsUrl(src));
+          if (src) gallery.push(toAbsUrl(src, fullDetailUrl));
         }
       }
       return gallery.length ? { img: gallery[0], gallery: gallery } : null;
     },
 
-    async _fetchCustom(tpl, code, signal) {
-      const url = tpl.replace(/\{code\}/g, encodeURIComponent(code));
-      const html = await gmHttp.request({ url: url, method: 'GET', timeout: 10000, signal: signal });
+    async _fetchCustom(tpl, code, signal, budgetMs) {
+      const siteDeadline = Date.now() + (budgetMs || 10000);
+      const stepTimeout = function (maxMs) { return Math.max(1200, Math.min(maxMs, siteDeadline - Date.now())); };
+      const rawUrl = String(tpl || '').trim().replace(/\{code\}/g, encodeURIComponent(code));
+      const url = toAbsUrl(rawUrl);
+      if (!url || !/^https?:\/\//i.test(url)) return null;
+
+      let html = '';
+      try {
+        html = await gmHttp.request({ url: url, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+      } catch (e) {
+        if (isPreviewHttp404(e)) return null;
+        throw e;
+      }
       if (!html) return null;
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const imgs = Array.from(doc.querySelectorAll('.preview-images img, .entry-content img, article img, img'));
-      if (!imgs.length) return null;
-      const gallery = [];
-      imgs.forEach(function (im) {
-        const src = im.getAttribute('data-src') || im.getAttribute('src');
-        if (src && !/avatar|logo|icon|banner|ads/i.test(src) && gallery.indexOf(src) === -1) {
-          gallery.push(toAbsUrl(src));
+
+      const isSearchPage = function (pageUrl, pageDoc) {
+        if (/[?&](?:q|s|search|keyword|searchTerm)=/i.test(pageUrl) || /\/search(?:[/?#]|$)/i.test(pageUrl)) return true;
+        const headEl = pageDoc.querySelector('title, h1, .entry-title');
+        const headText = headEl ? (headEl.textContent || '') : '';
+        return /search\s*results?|搜索结果|搜尋結果|検索結果/i.test(headText);
+      };
+
+      const findMatchingArticleUrl = function (pageDoc, baseUrl) {
+        const linkNodes = pageDoc.querySelectorAll('article a[href], .entry-title a[href], .movie-list a[href], .grid a[href], main a[href], a[href]');
+        const baseNoHash = String(baseUrl || '').split('#')[0];
+        for (let i = 0; i < linkNodes.length; i++) {
+          const a = linkNodes[i];
+          const rawHref = (a.getAttribute('href') || '').trim();
+          if (!rawHref || rawHref.charAt(0) === '#' || /^\s*(?:javascript|mailto|magnet):/i.test(rawHref)) continue;
+          const abs = toAbsUrl(rawHref, baseUrl);
+          if (!abs || !/^https?:\/\//i.test(abs)) continue;
+          if (abs.split('#')[0] === baseNoHash) continue;
+          if (/\.(?:jpg|jpeg|png|webp|gif|bmp|svg|mp4|m3u8)(?:[?#]|$)/i.test(abs)) continue;
+          if (/\/(?:search|tag|tags|category|categories|login|register)(?:[/?#]|$)/i.test(abs)) continue;
+          let pathPart = abs;
+          try { pathPart = decodeURIComponent(new URL(abs).pathname); } catch (e) {}
+          const img = a.querySelector ? a.querySelector('img') : null;
+          const imgText = img ? ((img.getAttribute('alt') || '') + ' ' + (img.getAttribute('title') || '')) : '';
+          const candText = [a.textContent || '', a.getAttribute('title') || '', imgText, pathPart].join(' ');
+          if (matchPreviewCode(candText, code)) return abs;
         }
+        return '';
+      };
+
+      const pageMatchesCode = function (pageDoc, pageUrl) {
+        const parts = [];
+        const titleEl = pageDoc.querySelector('title');
+        if (titleEl) parts.push(titleEl.textContent || '');
+        pageDoc.querySelectorAll('h1, h2, .entry-title').forEach(function (el) {
+          parts.push(el.textContent || '');
+        });
+        if (parts.some(function (t) { return matchPreviewCode(t, code); })) return true;
+        if (pageUrl !== url) {
+          let pathStr = '';
+          try { pathStr = decodeURIComponent(new URL(pageUrl).pathname); } catch (e) { pathStr = String(pageUrl || ''); }
+          if (matchPreviewCode(pathStr, code)) return true;
+        }
+        const mainNode = pageDoc.querySelector('.entry-content, .prose, article, main');
+        return !!(mainNode && matchPreviewCode(mainNode.textContent || '', code));
+      };
+
+      let targetDoc = doc;
+      let targetUrl = url;
+      if (isSearchPage(url, doc)) {
+        const artUrl = findMatchingArticleUrl(doc, url);
+        if (!artUrl) return null;
+        let artHtml = '';
+        try {
+          artHtml = await gmHttp.request({ url: artUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+        } catch (e) {
+          if (isPreviewHttp404(e)) return null;
+          throw e;
+        }
+        if (!artHtml) return null;
+        targetDoc = new DOMParser().parseFromString(artHtml, 'text/html');
+        targetUrl = artUrl;
+      } else if (!pageMatchesCode(doc, url)) {
+        const artUrl = findMatchingArticleUrl(doc, url);
+        if (!artUrl) return null;
+        let artHtml = '';
+        try {
+          artHtml = await gmHttp.request({ url: artUrl, method: 'GET', timeout: stepTimeout(10000), signal: signal });
+        } catch (e) {
+          if (isPreviewHttp404(e)) return null;
+          throw e;
+        }
+        if (!artHtml) return null;
+        targetDoc = new DOMParser().parseFromString(artHtml, 'text/html');
+        targetUrl = artUrl;
+        if (!pageMatchesCode(targetDoc, targetUrl)) return null;
+      }
+
+      const EXCLUDE_ANCESTOR = 'nav, header, footer, aside, .sidebar, .related, .recommend, .recommendations, .widget, .movie-list, .grid, .preview-video-container';
+      const IGNORE_IMG_RE = /avatar|logo|icon|banner|(?:^|[^a-z0-9])ads(?=$|[^a-z0-9])|favicon|emoji|spinner|loading|\.svg(?:[?#]|$)/i;
+      const gallery = [];
+      const pushImg = function (rawSrc) {
+        if (!rawSrc || typeof rawSrc !== 'string') return;
+        const trimmed = rawSrc.trim();
+        if (!trimmed || trimmed.charAt(0) === '#' || /^\s*(?:javascript|data):/i.test(trimmed)) return;
+        const abs = toAbsUrl(trimmed, targetUrl);
+        if (!abs || !/^https?:\/\//i.test(abs)) return;
+        if (IGNORE_IMG_RE.test(abs)) return;
+        if (gallery.indexOf(abs) === -1) gallery.push(abs);
+      };
+
+      targetDoc.querySelectorAll('.preview-images .tile-item[href], .preview-images img').forEach(function (el) {
+        if (el.closest && el.closest('.preview-video-container')) return;
+        const raw = el.tagName === 'IMG'
+          ? (el.getAttribute('data-src') || el.getAttribute('data-original') || el.getAttribute('src'))
+          : (el.getAttribute('href') || el.getAttribute('data-fancybox-href') || el.getAttribute('data-src'));
+        pushImg(raw);
       });
+      if (!gallery.length) {
+        targetDoc.querySelectorAll('.entry-content img, .prose img, article img, main img, .gallery img, .screenshots img').forEach(function (im) {
+          if (im.closest && im.closest(EXCLUDE_ANCESTOR)) return;
+          pushImg(im.getAttribute('data-src') || im.getAttribute('data-original') || im.getAttribute('src'));
+        });
+      }
+      if (!gallery.length && !isSearchPage(targetUrl, targetDoc)) {
+        const heading = targetDoc.querySelector('title, h1, h2, .entry-title');
+        if (heading && matchPreviewCode(heading.textContent || '', code)) {
+          targetDoc.querySelectorAll('img').forEach(function (im) {
+            if (im.closest && im.closest(EXCLUDE_ANCESTOR)) return;
+            pushImg(im.getAttribute('data-src') || im.getAttribute('data-original') || im.getAttribute('src'));
+          });
+        }
+      }
       return gallery.length ? { img: gallery[0], gallery: gallery } : null;
     }
   };
@@ -31379,8 +32130,29 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   const ModalView = {
     modalEl: null,
     keyHandler: null,
+    mouseMoveHandler: null,
+    mouseUpHandler: null,
+    _sessionSeq: 0,
+    _unbindWindowListeners: function () {
+      if (this.mouseMoveHandler) {
+        window.removeEventListener('mousemove', this.mouseMoveHandler);
+        this.mouseMoveHandler = null;
+      }
+      if (this.mouseUpHandler) {
+        window.removeEventListener('mouseup', this.mouseUpHandler);
+        this.mouseUpHandler = null;
+      }
+      if (this.keyHandler) {
+        window.removeEventListener('keydown', this.keyHandler);
+        this.keyHandler = null;
+      }
+    },
     open: function (code, initialImg, gallery, activeSiteId) {
       if (document.getElementById('jdbe-preview-modal')) return;
+      this._unbindWindowListeners();
+      const openSessionSeq = ++this._sessionSeq;
+      let switchSeq = 0;
+
       const m = document.createElement('div');
       m.id = 'jdbe-preview-modal';
       m.className = 'jdbe-modal-v2';
@@ -31513,7 +32285,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
       bindThumbnailClicks();
 
-      // 外部预览站点切换事件
+      // 外部预览站点切换事件（带代数守卫防止慢源迟到回包覆盖最新选择）
       const siteBtns = m.querySelectorAll('.pm-site-btn');
       siteBtns.forEach(function (btn) {
         btn.addEventListener('click', async function (e) {
@@ -31522,12 +32294,16 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           if (!targetSiteId) return;
           if (btn.classList.contains('is-loading')) return;
 
+          const mySwitchSeq = ++switchSeq;
           siteBtns.forEach(function (b) { b.classList.remove('is-loading'); });
           btn.classList.add('is-loading');
 
           try {
             const res = await PreviewSys.fetchFromSite(targetSiteId, code);
             btn.classList.remove('is-loading');
+            if (mySwitchSeq !== switchSeq || ModalView._sessionSeq !== openSessionSeq || ModalView.modalEl !== m || !document.body.contains(m)) {
+              return;
+            }
             if (res && res.status === 'success' && res.img) {
               siteBtns.forEach(function (b) { b.classList.remove('is-active'); });
               btn.classList.add('is-active');
@@ -31556,7 +32332,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             }
           } catch (err) {
             btn.classList.remove('is-loading');
-            log('切换预览站点异常: ' + err.message);
+            if (mySwitchSeq !== switchSeq || ModalView._sessionSeq !== openSessionSeq || ModalView.modalEl !== m || !document.body.contains(m)) {
+              return;
+            }
+            log('切换预览站点异常: ' + (err && err.message ? err.message : err));
           }
         });
       });
@@ -31600,6 +32379,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       });
 
       const onMouseMove = function (e) {
+        if (!document.body.contains(m)) { ModalView.close(); return; }
         if (!isDragging) return;
         e.preventDefault();
         panX = e.clientX - dragStartX;
@@ -31608,12 +32388,15 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       };
 
       const onMouseUp = function () {
+        if (!document.body.contains(m)) { ModalView.close(); return; }
         if (isDragging) {
           isDragging = false;
           updateTransform(false);
         }
       };
 
+      this.mouseMoveHandler = onMouseMove;
+      this.mouseUpHandler = onMouseUp;
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
 
@@ -31624,8 +32407,6 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       btnOriginal.addEventListener('click', function (e) { e.stopPropagation(); scale = 1.0; panX = 0; panY = 0; updateTransform(true); });
 
       const closeHandler = function () {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
         ModalView.close();
       };
 
@@ -31633,6 +32414,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       m.querySelector('.pm-close-btn').addEventListener('click', closeHandler);
 
       const keyHandler = function (e) {
+        if (!document.body.contains(m)) { ModalView.close(); return; }
         if (e.key === 'Escape') {
           closeHandler();
         } else if (e.key === 'ArrowRight') {
@@ -31652,10 +32434,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     },
 
     close: function () {
-      if (this.keyHandler) {
-        window.removeEventListener('keydown', this.keyHandler);
-        this.keyHandler = null;
-      }
+      this._sessionSeq++;
+      this._unbindWindowListeners();
       const el = document.getElementById('jdbe-preview-modal');
       if (el) el.remove();
       this.modalEl = null;
@@ -32604,6 +33384,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   function syncQuickStatusPreviewUI() {
     const isEn = isPluginEnabled('quickStatusPreview') && document.documentElement.classList.contains('emby-skin');
     if (!isEn) {
+      if (typeof ModalView !== 'undefined' && ModalView.close) {
+        try { ModalView.close(); } catch (e) {}
+      }
       document.querySelectorAll('.cover-status-buttons, .cover-modal-base, .jdbe-modal-v2, #jdbe-preview-modal').forEach(function (el) { el.remove(); });
       return;
     }
@@ -35498,6 +36281,10 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
       if (el) el.remove();
     });
 
+    if (typeof ModalView !== 'undefined' && ModalView.close) {
+      try { ModalView.close(); } catch (e) {}
+    }
+
     // 移除所有皮肤弹窗与面板 DOM
     ['emby-topbar','emby-drawer','emby-drawer-scrim',
      'emby-detail-hero','emby-detail-bg','emby-detail-scrim',
@@ -36039,7 +36826,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     '#emby-quick-settings-popover,#jhs-wd-list-modal,#emby-compact-bar,#emby-detail-root,#emby-detail-bg,' +
     '#emby-detail-scrim,#emby-backtop,#emby-toast,#javdb-emby-toggle,.emby-home-tabs,' +
     '.emby-morph-overlay,.efav-modal-mask,.emby-card-shine,.emby-note-tip,#emby-note-mask,#efav-gallery-lb,#efav-gallery-collect,' +
-    '.jhs-whatslink-overlay,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop,#emby-hd-trailer-modal';
+    '.jhs-whatslink-overlay,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop,#emby-hd-trailer-modal,#jdbe-preview-modal';
   function allInsideSkinChrome(muts) {
     for (let i = 0; i < muts.length; i++) {
       const m = muts[i];
@@ -36160,6 +36947,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
           try { if (isDetailPage()) autoBlockJavdbTranslate(); } catch (e) {}
           try { if (typeof HdTrailerService !== 'undefined') HdTrailerService.close(); } catch (e) {}
           try { if (typeof WhatslinkVerifier !== 'undefined' && WhatslinkVerifier.close) WhatslinkVerifier.close(); } catch (e) {}
+          try { if (typeof ModalView !== 'undefined' && ModalView.close) ModalView.close(); } catch (e) {}
           try {
             if (typeof DetailVideoPreview !== 'undefined') {
               if (!isDetailPage() && DetailVideoPreview.destroy) DetailVideoPreview.destroy();
