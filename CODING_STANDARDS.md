@@ -365,13 +365,13 @@
 
 - **STYLE-THREE-STACKS**：新增皮肤界面节点要同时提供三套风格的样式：经典写不带风格类的默认规则，毛玻璃写在 `html.emby-skin.emby-style-glass` 下，液态玻璃写在 `html.emby-skin.emby-style-liquid` 下。否则某套风格下会透出原生底色或文字不可读。
 - **LIQUIDGLASS-REGISTER-TARGET**：需要折射的新组件要加入 `LiquidGlass` 的 `TARGETS`，或在创建后调用 `LiquidGlass.ensureApplied`。否则它在液态玻璃下只有样式表里的基础模糊，没有折射。
-- **LIQUIDGLASS-NO-NESTED**：位于液态玻璃目标内部的元素不得再挂折射滤镜：不加入 `TARGETS`，已匹配的要像 `.emby-topnav` 那样在 `makeEntry` 和 `ensureApplied` 里排除，并在样式表里把 `backdrop-filter` 置为 `none`。否则内层的 `backdrop-filter` 只能采样外层目标内部，透镜里显示的是父元素自身。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
+- **LIQUIDGLASS-NO-NESTED**：位于液态玻璃目标内部的元素不得再挂折射滤镜：`makeEntry` 与 `ensureApplied` 统一通过 `isNestedGlassTarget` 排除 `.emby-topnav` 及任意位于 `TARGETS` 祖先内部的子目标，并在样式表里把嵌套子目标的 `backdrop-filter` 置为 `none`。否则内层的 `backdrop-filter` 只能采样外层目标内部，透镜里显示的是父元素自身。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-NO-CONTAIN-PAINT**：液态玻璃目标不得设置 `contain: paint` 或 `contain: strict`，`#emby-topbar` 在液态玻璃下保持 `contain: none`。否则 `backdrop-filter` 的采样被截断，透镜变成黑色或灰色实底。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-CANVAS-WRITE-ONLY**：`buildMap` 的画布只用 `createImageData` / `putImageData` 写像素再 `toDataURL`，不绘制、不读回任何图片；`getImageData` 只能出现在整体包在 `try` 里的 `sampleDominantRgbFromCanvas` 中。否则跨域海报会污染画布，抛出的 `SecurityError` 中断所在调用链。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-SCROLL-JITTER**：不得删除 `onScrollInvalidate` 对 `#emby-topbar` 和显示中的 `#emby-compact-bar` 的 `saturate()` 微抖动，也不得把这两条栏的内联 `backdrop-filter` 改成固定字符串。否则 Chromium 复用合成缓存，滚动时透镜里的画面停在旧帧。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-AMP-CLAMP**：折射强度只经 `LiquidGlass.setAmp` 写入并钳位到 [0, 0.44]，`updateScale` 计算的 `scale` 必须保留按元素半短边的上限。否则边缘位移超出元素尺寸，采样到元素以外，图像被拉伸并露底。
-- **LIQUIDGLASS-CLEAR-ON-EXIT**：离开液态玻璃时必须调用 `LiquidGlass.clear()`：`applyStyleTheme` 切到经典或毛玻璃时，以及 `removeEmbyDOM` 关闭皮肤时。否则 SVG、观察器和内联 `backdrop-filter` 残留，内联值压过其他风格的样式，关闭皮肤后原生页面不能复原。
-- **LIQUIDGLASS-REBUILD-ON-RESIZE**：`ensureApplied` 对已登记的元素只能在宽高变化时调用 `buildMap` 重建。`updateScale` 写入的内联 `style` 会再次触发 `LiquidGlass` 观察器的 `style` 属性回调，无条件重建会形成无限循环。
+- **LIQUIDGLASS-CLEAR-ON-EXIT**：离开液态玻璃时必须调用 `LiquidGlass.clear()`：`applyStyleTheme` 切到经典或毛玻璃时，以及 `removeEmbyDOM` 关闭皮肤时；宿主脱离文档时由 `pruneDisconnected` 同步清理对应 SVG 与条目。否则 SVG、观察器和内联 `backdrop-filter` 残留，内联值压过其他风格的样式，关闭皮肤后原生页面不能复原。
+- **LIQUIDGLASS-REBUILD-ON-RESIZE**：`ensureApplied` 对已登记的元素只能在宽高变化时调用 `buildMap` 重建；`applyStyleTheme` 在风格未变化且液态玻璃已就绪时不得清空重建或重弹切换遮罩。`updateScale` 写入的内联 `style` 会再次触发 `LiquidGlass` 观察器的 `style` 属性回调，无条件重建会形成无限循环或拖动非风格设置时反复全量重绘。
 
 ### 布局引擎与原生网格恢复
 
@@ -391,12 +391,12 @@
 - **TILT-RAF-WRITE**：`mousemove` 回调只做计算，样式写入放进 `requestAnimationFrame`，并先 `cancelAnimationFrame` 上一帧。否则高回报率鼠标下每帧多次写样式，悬停时掉帧。
 - **TILT-LEAVE-RESET**：`mouseleave` 必须取消挂起的帧并清空内联 `transform`。否则卡片停在倾斜放大态，或挂起的帧在离开后又把倾斜写回去。
 - **TILT-BOX-LAYOUT-ITEM**：倾斜 `transform` 只写在 `.box`（或调用方传入的卡片元素）上，瀑布流位移和动态聚焦缩放留在 `.item`。否则倾斜覆盖 `WaterfallEngine` 的 `translate3d` 或 `is-focus` / `is-near` 缩放，卡片错位。
-- **TILT-STABLE-LOCAL-COORDS**：同一悬停会话中，光标的位置与高光必须基于稳定的未变换局部几何，不能由上一帧倾斜后的 BCR 重新归一化；保持当前中心原点，上方对应正 rotateX、右侧对应正 rotateY。否则同一光标点会随上一帧变换得到不同角度和高光位置。当前缺口见 [#87](https://github.com/9E307/JavdbEmbySkin/issues/87)。
+- **TILT-STABLE-LOCAL-COORDS**：同一悬停会话中，光标的位置与高光必须基于 `mouseenter` 缓存的稳定未变换局部几何与滚动增量，不能由上一帧倾斜后的 BCR 重新归一化；保持当前中心原点，上方对应正 rotateX、右侧对应正 rotateY。否则同一光标点会随上一帧变换得到不同角度和高光位置。
 - **TILT-NOPREVIEW**：不需要悬停大图的卡片（详情页荣誉卡 `.emby-trophy-card`、`buildRow` 生成的相关影片行）调用 `attachCard3D` 时传 `{ noPreview: true }`。否则悬停会弹出封面大图，挡住详情页内容。
 - **TILT-BOX-IN-ITEM**：调用 `attachCard3D` 前，`.box` 必须已经挂在它的 `.item` 下。否则 `cell` 退化为 `.box` 本身，悬停大图和快捷标记按钮拿到的不是卡片单元。
 - **TILT-SHINE-CHROME**：高光层保持 `.emby-card-shine` 类名，且该类名留在 `SKIN_CHROME_SEL` 中。否则向原生 `.box` 注入高光层会被全局 MutationObserver 当成页面变化，触发多余的重构。
 - **TILT-COMPACT-HITBOX**：紧凑条小封面保持 `transform-origin: left top`，命中区宽高按 `offsetWidth`、`offsetHeight` 乘以 `HOVER_SCALE` 计算，光标坐标钳位到 [0, 1]。否则放大后缓存的左上角失效，倾斜和高光偏离光标，光标在放大后的右下区域时坐标超过 1，倾斜越界翻转。
-- **TILT-COMPACT-CLEANUP**：小封面的命中缓存和 resize 监听必须按当前 poster 成对建立和解除，不能只依赖 `dataset.cpTilt` 去重；详情页销毁、模式切换与关闭皮肤也要释放旧 poster 的监听器。否则新实例增加而旧节点及闭包被匿名监听器长期持有。当前缺口见 [#82](https://github.com/9E307/JavdbEmbySkin/issues/82)。
+- **TILT-COMPACT-CLEANUP**：小封面的命中缓存和 `window.resize` 监听按单次悬停成对建立和解除，并在 `poster._cpCleanup` 中提供统一清理，由 `removeCompactBar` / `detachFullCoverBar` / `removeDetailDom` / `removeEmbyDOM` 释放旧 poster 的监听器。否则新实例增加而旧节点及闭包被匿名监听器长期持有。
 
 ### 动态聚焦与悬停大图
 
@@ -416,30 +416,30 @@
 ### 封面模式
 
 - **COVER-MODE-VIA-APPLYSETTINGS**：封面模式只经 `applySettings` 切换，新增的模式专属监听、`<html>` 类名或内联变量要在对应的 `detachFusionScroll` / `detachFullCoverBar` 与 `removeEmbyDOM` 里清理。否则旧模式的滚动监听继续改写 `<html>` 类名，模式之间样式串扰，关闭皮肤后监听仍在空转。
-- **COVER-BUILD-REEVAL**：`buildDetailRoot` 结尾必须按当前模式调用 `arrangeHero`，并在融合模式补一次 `fusionOnScroll`、全封面模式补一次 `ensureCompactBar` 与 `compactBarOnScroll`。否则 `applySettings` 运行时 hero 还不存在，首次进入混合模式时按钮留在中栏，首屏的折叠或紧凑条状态也不会被评估。
+- **COVER-BUILD-REEVAL**：`buildDetailRoot` 结尾必须按当前模式调用 `arrangeHero`，并在融合模式先经 `resetFusionMetrics` 清空缓存与折叠态再补一次 `fusionOnScroll`、全封面模式补一次 `ensureCompactBar` 与 `compactBarOnScroll`。否则 `applySettings` 运行时 hero 还不存在，首次进入混合模式时按钮留在中栏，首屏的折叠或紧凑条状态也不会被评估。
 - **FUSION-NO-MEASURE-COLLAPSED**：根节点带 `cover-fusion-collapsed` 时不得测量或写入 `fusionCachedTitleTop` / `fusionCachedShift`，`measureFusionMetrics` 在折叠态返回 `null`，封面 `load` 与窗口 `resize` 回调也先判断折叠态。否则缓存的标题位置可能小于 80，展开边界变成 0 或负数，滚回顶部也恢复不了大图。
-- **FUSION-CACHE-PER-DETAIL**：新详情页的 hero 接管页面时，先清除旧页几何缓存及 collapsed/shift 状态，再从新的展开态建立缓存，不能只复用融合滚动监听。否则两页上方内容高度不同时，新页沿用上页的折叠点。当前缺口见 [#81](https://github.com/9E307/JavdbEmbySkin/issues/81)。
+- **FUSION-CACHE-PER-DETAIL**：新详情页的 hero 接管页面或离开详情页时，先经 `resetFusionMetrics` 清除旧页几何缓存及 collapsed/shift 状态，再从新的展开态建立缓存，不能只复用融合滚动监听。否则两页上方内容高度不同时，新页沿用上页的折叠点。
 - **FUSION-TOP-GUARD**：`fusionOnScroll` 里 `y <= 30` 时无条件移除 `cover-fusion-collapsed` 与 `--fusion-shift` 的守卫必须先于阈值判断，且不依赖缓存。否则缓存一旦失真，页面顶部留下大片空白，大图再也回不来。
 - **FUSION-TITLETOP-FLOOR**：`measureFusionMetrics` 算出的 `titleTop` 必须保留 `Math.max(450, …)` 下限。否则异常测量值会让展开边界 `titleTop − 80` 落到顶部守卫范围以下，重现大图丢失。
 - **FUSION-HYSTERESIS**：融合折叠边界 `titleTop − 10` 与展开边界 `titleTop − 80` 之间必须保留间隔。否则布局切换本身就会在临界位置反复触发折叠与展开，画面闪烁。
 - **FUSION-SHIFT-PAIRED**：添加 `cover-fusion-collapsed` 时同时写入 `--fusion-shift`，移除时一并移除。否则内容在折叠瞬间上跳，或展开态留下多余的上边距。
 - **FUSION-NO-MEASURE-ON-SCROLL**：融合模式的滚动回调里不得测量几何，测量只在缓存为空、封面 `load`、窗口 `resize` 时进行。否则每帧 `getBoundingClientRect` 在液态玻璃风格下造成强制回流和卡顿。
 - **FUSION-NO-ASYNC-HEIGHT**：融合模式下不得异步改变 hero 上方或标题上方区域的高度；新增节点要预留固定高度，或在非折叠态插入后重新测量。否则缓存不会自动失效，折叠点偏离标题。
-- **COMPACT-BAR-CHROME**：`#emby-compact-bar` 必须留在 `SKIN_CHROME_SEL` 中，并由 `removeDetailDom` / `removeEmbyDOM` 移除。否则紧凑条重建会触发全局 MutationObserver 的详情页重构，关闭皮肤后还会残留固定条。
-- **COMPACT-BAR-REBUILD-GATE**：`ensureCompactBar` 无参调用且页面上没有 `#emby-detail-hero` 时直接返回，并且只在番号与 `bar.dataset.code` 不同时重建内容。否则列表页会生成空紧凑条；`compactBarOnScroll` 每帧都调用它，不比较番号就会每帧重写紧凑条并重新绑定小封面。
-- **COMPACT-BAR-DETAIL-OWNERSHIP**：紧凑条的可见性必须归属于当前详情页；离开详情页或无当前 hero 时，要移除或隐藏已有条，后续滚动也不能让它重新出现。body 挂载不随 hero 删除而自动清理，当前缺口见 [#182](https://github.com/9E307/JavdbEmbySkin/issues/182)。
+- **COMPACT-BAR-CHROME**：`#emby-compact-bar` 必须留在 `SKIN_CHROME_SEL` 中，并由 `removeCompactBar`（经 `removeDetailDom` / `detachFullCoverBar` / `removeEmbyDOM`）移除。否则紧凑条重建会触发全局 MutationObserver 的详情页重构，关闭皮肤后还会残留固定条。
+- **COMPACT-BAR-REBUILD-GATE**：`ensureCompactBar` 无参调用且页面上没有 `#emby-detail-hero` 时移除残留紧凑条并返回，并且只在番号与 `bar.dataset.code` 不同时重建内容（重建前先清理旧小封面监听）。否则列表页会残留旧紧凑条；`compactBarOnScroll` 每帧都调用它，不比较番号就会每帧重写紧凑条并重新绑定小封面。
+- **COMPACT-BAR-DETAIL-OWNERSHIP**：紧凑条的可见性必须归属于当前详情页；离开详情页或无当前 hero 时，`ensureCompactBar`、`compactBarOnScroll` 与 `removeDetailDom` 统一经 `removeCompactBar` 移除已有条并清理小封面监听，后续滚动也不会让它重新出现。
 
 ### 筛选浮窗
 
-- **FILTER-DRAFT-COMMIT**：维度选项的勾选和评分滑块只改深拷贝出的 `tmp`，只在「确定」里写回数据域。否则取消后主列表已经被改，用户回不到打开前的状态。
+- **FILTER-DRAFT-COMMIT**：维度选项的勾选、评分滑块以及共演/头像/尺寸/常浏览排序/隐藏男优/金标/备注等开关均写入弹窗草稿局部变量，只在「确定」里写回数据域。否则取消后主列表或状态开关已经被改，用户回不到打开前的状态。
 - **FILTER-NOTED-ENTITY-SCOPE**：「只看有备注」下，演员、片商、系列的维度选项只统计有实际备注的实体自身在当前候选集中的作品数。否则同片其他演员或实体会借一部有备注的作品进入选项，候选条件与备注实体筛选的真实含义不符。
 - **FILTER-DOMAIN-CONSISTENT**：`cur`、草稿来源和提交目标必须按 `galleryMode` 从同一个数据域取（收藏夹 `state` / `state.filters`，画廊 `galleryFilter`，TOP250 `Top250ViewManager.getFilter` / `setFilter`）。串用会让收藏夹、画廊、TOP250 的筛选互相覆盖。
 - **FILTER-MODE-EXPLICIT-ARG**：调用 `openFilterModal` 必须显式传 `false`、`true` 或 `'top250'`，不能把函数引用直接交给 `addEventListener`。否则事件对象让三种模式判定全为假，草稿从 `galleryFilter` 拷贝却提交到 `state.filters`。
 - **FILTER-OPTIONAL-CB-GUARD**：仅部分模式创建的开关元素（`freqCb`、`onlyAwardCb`、`incompleteCb`、`notesCb`、`wantedCb`、`watchedCb`）读写前必须判空。否则在其他模式下 `openFilterModal` 中途抛错，筛选弹窗不出现。
 - **FILTER-GENDER-CATCH**：`FAV.dbAllActorGenders()` 的失败必须就地捕获，只让「隐藏男优」降级。否则 await 抛错，筛选弹窗不出现。
 - **FILTER-VIDS-INIT**：`vids` 必须在 `modalVids` 定义之后、首次 `computeDimOpts` 与 `draw` 之前初始化，并在 `refreshModalDims` 里同步。否则开启演员头像时 `draw` 读到未初始化的 `vids` 抛错，演员维度整体消失。
-- **FILTER-RECOMPUTE-DIMS**：改变候选集的操作（只看有备注、只看未补全、想看、看過、只看金标、共演开关、共演模式下点选演员）之后，必须对全部维度重算 `opts` 并调用 `allDraws` 重绘。否则计数和选项停留在旧候选集，出现点下去没有作品的选项。
-- **FILTER-HIDEMALE-PRUNE**：「隐藏男优」生效时必须同步从 `tmp.actors` 剔除已选男优。否则已选男优不再渲染、无法取消，结果却仍被它限定。
+- **FILTER-RECOMPUTE-DIMS**：改变候选集的操作（只看有备注、只看未补全、想看、看過、只看金标、共演开关、共演模式下点选演员）之后，必须对全部维度重算 `opts` 并调用 `allDraws` 重绘；所有维度均创建区块并按当前可渲染列表动态切换显隐，候选收窄后不在 `opts` 中的已选值以 `0` 计数项保留供点击取消。否则打开时为空的维度放宽条件后不出现，或隐藏的已选项无法取消却继续生效。
+- **FILTER-HIDEMALE-PRUNE**：仅在「隐藏男优」变为勾选开启时从 `tmp.actors` 剔除已选男优，并同步刷新演员维度角标（共演模式下同时重算全部维度）；取消勾选时不得误删已选男优。否则勾选后角标不同步，或取消勾选反把已选男优清掉。
 - **FILTER-ACTOR-NORM**：收藏夹（`applyAndRender`、`coactVids`）与画廊（`matchGalleryFilter`）比较演员名时两侧都经 `normActorName`。否则带「(無碼)」等后缀的同一演员被当成两个人，共演交集和「去收藏夹筛选」漏掉作品。
 
 ### 每周推荐与手气不错

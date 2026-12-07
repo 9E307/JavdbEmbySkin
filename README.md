@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat%20%7C%20Violentmonkey-orange.svg?style=flat-square)](https://www.tampermonkey.net/)
 [![Style](https://img.shields.io/badge/theme-Emby%20%7C%20Glass%20%7C%20Liquid-purple.svg?style=flat-square)](https://github.com/)
 [![License](https://img.shields.io/badge/license-BSD-green.svg?style=flat-square)](https://opensource.org/licenses/BSD-3-Clause)
-[![Changelog](https://img.shields.io/badge/changelog-v7.8.5-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-v7.8.6-blue.svg?style=flat-square)](CHANGELOG.md)
 
 **`JavdbEmbySkin` 是一个运行在浏览器里的Javdb前端重构脚本。将 JAVDB 原来的老式网页界面替换成一套美观优雅的界面现代化样式结构与高级数据收藏管理脚本——风格参考了大家熟悉的影音服务器 Emby。**
 
@@ -179,6 +179,10 @@
   - 如果不是会员或需要更多线路，脚本自动在详情页提供**各大主流在线播放站点（如 MissAV 等）的快捷跳转按钮**。
   - 自动提取站点 LOGO 主色调，按钮精致美观。
   - **完全开放自由**：可以在设置里任意拖拽调整播放站点顺序，修改网址规则，甚至添加您自己的私藏播放站点。
+- **多源高清预告片与跨域 HLS 播放**：
+  - 详情页预览栏提供「高清预告片」弹窗，按需聚合以下公开线路：JAVDB 详情页原生预告片、无码厂商公开直链（`1pondo`、`caribbeancom`、`pacopacomama`、`10musume`、`heyzo`、`tokyo-hot`）、DMM 公开检索与媒体节点（`api.dmm.com`、`www.dmm.co.jp`、`cc3001.dmm.com` / `cc3001.dmm.co.jp`），直连线路均不可用时嵌入公开解析页 [javspyl](https://javspyl.eu.org/)。
+  - 请求外部线路仅发送作品番号等公开标识，不携带 JAVDB Cookie 或用户凭据。
+  - 当所选线路为 HLS (`.m3u8`) 流且浏览器无原生支持时，脚本会在播放时按需从 `cdn.jsdelivr.net` 加载固定版本的 [`hls.js`](https://github.com/video-dev/hls.js)（`hls.js@1.5.17`）用于浏览器内解码；加载失败不影响 MP4 直链及页面其他功能。
 - **各大番号数据库一键核对**：
   - 详情页番号后方自动陈列各大权威情报站（JAVBUS、JAVLibrary、FANZA、JAVtxt 等）小图标，点击即可直达对比磁链、查看更多网友评论。
 
@@ -808,6 +812,7 @@ TOP250 面板里的 **"筛选"** 按钮，用的就是收藏夹那套高级筛�
 | **[jav视频预览](https://greasyfork.org/scripts/598773)** | 高清预告片的 javspyl 在线解析线路 |
 | **[gfriends媒体服务器演员头像仓库](https://github.com/gfriends/gfriends)** | 用以替换JAVDB官方头像 |
 | **[javspyl](https://javspyl.eu.org/)** | 公开的番号预告解析站，直连线路都不可用时在预告片播放器中嵌入播放 |
+| **[hls.js](https://github.com/video-dev/hls.js)** | 播放 HLS 高清预告片时按需从 `cdn.jsdelivr.net` 加载固定版本（`v1.5.17`）用于浏览器内解码 |
 | **[液态玻璃](https://github.com/childrentime/liquid-glass)** | 核心实现 |
 | **[液态玻璃](https://kube.io/blog/liquid-glass-css-svg/)** | 原理参考 |
 

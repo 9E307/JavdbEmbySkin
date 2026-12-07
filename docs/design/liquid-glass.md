@@ -45,18 +45,16 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 
 | 事件 | 当前行为与维护边界 |
 |---|---|
-| 创建 | `apply`、新增节点观察器或业务调用 `ensureApplied` 进入 `makeEntry`；SVG 与 registry 先建立，`buildMap` 失败后若 W/H 仍为零，还会在下一帧重试一次。 |
-| 同一宿主再次命中 | `ensureApplied` 仅以 `e.el === el` 去重；直接反复调用公开的 `makeEntry` 没有这层去重。 |
+| 创建 | `apply`、新增节点观察器或业务调用 `ensureApplied` 进入 `makeEntry`；SVG 与 registry 先建立，`buildMap` 失败后若 W/H 仍为零，会在下一帧校验宿主仍在文档中后重试一次。 |
+| 同一宿主再次命中 | `makeEntry` 与 `ensureApplied` 均以 `e.el === el` 去重，避免重复建 SVG。 |
 | 尺寸变化 | 已有身份仅在取整后的 W/H 均大于 10 且有变化时重建。观察器的 class/style 回调与 150ms resize 防抖都走这一原则，避免内联 style 反向触发无限重建。 |
-| 宿主被移除 | 观察器没有 removedNodes 清理逻辑，registry 仍强引用宿主，独立 SVG 也不会随宿主自动移除；这是实际资源累积边界。 |
-| 列表或详情局部重建 | 新宿主会得到新身份与新 SVG；被替换的旧宿主不等于已注销。保留原节点可去重，替换节点不能复用旧 entry。 |
-| 全量 `applySettings` | 末尾固定调用 `applyStyleTheme`，液态风格下继而 `apply`：先清全部条目，再为所有命中目标重建，不要求本次设置与玻璃有关。 |
-| 切出液态风格 | `applyStyleTheme` 显式调用 `clear`：断开观察器、取消滚动工作、删除条目 SVG、清内联滤镜并清空 registry。宿主 DOM 被移除不会自行触发它。 |
-| 关闭皮肤 | `removeEmbyDOM` 先显式 `clear` 再移除注入节点。IIFE 注册的 window scroll/resize 监听没有解绑，只在非液态 class 下提前返回。 |
+| 宿主被移除 | 观察器的 `childList` 分支在检测到 `removedNodes` 时触发 `pruneDisconnected`，`setAmp` / `onScrollInvalidate` / `resize` / `refresh` 也先清理脱离文档的条目，成对移除独立 SVG、清理内联滤镜并移出 `registry`。 |
+| 列表或详情局部重建 | 新宿主会得到新身份与新 SVG；被替换的旧宿主随 `removedNodes` 触发回收，不再累积僵尸条目。 |
+| 全量 `applySettings` | 末尾调用 `applyStyleTheme`；风格未变化且液态玻璃已就绪（`LiquidGlass.isActive()`）时仅同步折射振幅，不弹风格遮罩、不触发全量清空重建。 |
+| 切出液态风格 | `applyStyleTheme` 显式调用 `clear`：断开观察器、取消滚动工作、删除条目 SVG、清内联滤镜并清空 registry。 |
+| 关闭皮肤 | `removeEmbyDOM` 显式调用 `clear` 并重置 `appliedStyleTheme = null`，再移除注入节点。IIFE 注册的 window scroll/resize 监听保持轻量且在非液态 class 下提前返回。 |
 
-运行时嵌套身份排除只有 `el.closest('.emby-topnav')` 这一特判；样式表另有少数具体容器的 `backdrop-filter:none`，但 `makeEntry` 和 `ensureApplied` 都没有通用的“祖先是否也是折射目标”检查。
-例如 `.efav-lists-menu` 可被直接插入 `.efav-modal`，两者又都在 `TARGETS`，当前会各建一份滤镜。
-`LIQUIDGLASS-NO-NESTED` 是修改时必须满足的约束，不是已普遍落实的运行时保证；这项缺口登记为 [#180](https://github.com/9E307/JavdbEmbySkin/issues/180)。后续修复须同步注册入口与 CSS，并以真实嵌套界面验证，不能宣称现有结构天然正确。
+运行时嵌套排除统一经 `isNestedGlassTarget` 检查：既保留 `el.closest('.emby-topnav')` 特判，也通过 `el.parentElement.closest(TARGETS)` 阻止位于任意液态玻璃父目标内部的子目标再建第二层折射滤镜；`makeEntry` / `ensureApplied` 命中嵌套时会清理该节点的内联 `backdrop-filter`，液态玻璃 CSS 也对 `.efav-modal .efav-lists-menu` 与 `.jhs-ltx-rail-header` 内按钮显式设置 `backdrop-filter: none`。
 
 ## 五、样式归属与滚动序列
 
@@ -64,7 +62,7 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 `isHeavyPanel` 当前覆盖 `.emby-play-menu`、`.jhs-settings-dialog`、`#emby-settings-panel`、`.efav-modal`、`.efav-panel`、`.efav-scope-menu` 和 `.efav-lists-menu`，写 `blur(14px)` 服务重文字场景。三档是背景处理目的，不是所有海报、主题和浏览器下的可读性保证。
 这些内联值会覆盖样式表里同类基础 blur/saturate；静态渐变底色、半透明衬底、inset 高光、顶部亮条和局部高对比 `text-shadow` 不会被它替代。
 特别是 `.jhs-item-name`、`.jhs-item-desc`、`.jhs-qs-*` 等文本阴影只作用于既有选择器，不能外推为全局文字对比度机制。
-滚动事件先重置 120ms 停止计时器，再用单个 `requestAnimationFrame` 合帧；回调内部另有 50ms 门槛，只遍历 registry 并处理 `#emby-topbar` 与带 `show` 的 `#emby-compact-bar`。
+滚动事件先重置 120ms 停止计时器，再用单个 `requestAnimationFrame` 合帧；回调内部另有 50ms 门槛，先清理离线条目再遍历 registry，只处理 `#emby-topbar` 与带 `show` 的 `#emby-compact-bar`。
 若条目尚无 W/H，该路径会补 `buildMap`；否则只重写内联滤镜，正常滚动不会为所有目标重建位移图。
 其中的 tick 来自 `Date.now()%2`，最终只有 `saturate(1.0800)` 与 `saturate(1.0805)` 两态；时间奇偶可能重复，rAF 与 50ms 门槛也会跳过写入，所以“每帧字符串必变”并不成立。
 停止后仅 topbar 在 120ms 计时器里回到 `saturate(1.08)`；compactbar 没有对应复原，会保留最后一次滚动写入值。此序列是当前规避合成缓存的拓扑，不应改写成理想化的统一状态机。
@@ -86,17 +84,14 @@ resize 以 150ms 防抖限制测量和变化条目重建，style/class 观察器
 - 左右方向：在宽固定盒、圆角为零的左右直边中点检查 R，左缘应大于 128、右缘应小于 128；采到 `d=0` 时分别为 255 / 0，G/B/A 仍应为 128/0/255。不要用角点混淆 X/Y 法线。
 - 尺寸、圆角与 Alpha：核对 Canvas 采样尺寸公式，以及 `filter` / `feImage` / `feDisp` 的 `0/0/W/H` 和 `feImage.preserveAspectRatio=none`；抽查全图 B=0、A=255。分别用对称、非对称和椭圆圆角记录实际结果，后两者不得预设已被正确表达。
 - 参数与极小尺寸：对 0/50/100 检查内部 amp 为 0/0.22/0.44；未触发半短边限幅时，普通 scale 为 6/14/21，面板为 12/26/41。再制造限幅平台区及 W/H 不大于 10 的宿主，确认没有把零折射或建图成功当成预期。
-- 嵌套：打开收藏的清单浏览器，逐层检查 `.efav-modal` 与 `.efav-lists-menu` 的内联 URL 和对应 SVG；修复目标是父子 target 不同时各自引用 `lg-*`，被排除的内层节点计算后 `backdrop-filter` 为 `none`。当前实现会暴露双重滤镜，此项应记录缺陷而非写成已通过。
-- 生命周期：临时统计 registry 总数、其中 `document.body.contains(entry.el)` 的活跃数及 SVG 数，重复创建/关闭 modal 与 `showToast`。稳定界面上活跃数与 SVG 数不应随轮次增长，旧宿主、旧 SVG 必须成对消失；当前结果用于复核 #62，不预设成功。
+- 嵌套：打开收藏的清单浏览器，逐层检查 `.efav-modal` 与 `.efav-lists-menu` 的内联 URL 和对应 SVG，确认父子目标不同时各自引用 `lg-*`，内层计算后 `backdrop-filter` 为 `none`。
+- 生命周期：临时统计 registry 总数、其中 `document.body.contains(entry.el)` 的活跃数及 SVG 数，重复创建/关闭 modal 与 `showToast`，确认活跃数与 SVG 数不随轮次单调增长、旧宿主与旧 SVG 成对消失。
 - 滚动：在具有明显局部纹理的背景上对 topbar、紧凑条分别裁剪比较滚动前、滚动中和停止后的透镜图像，确认没有持续停留旧画面；同时记录字符串是否实际变化、topbar 停止后的 1.08，以及 compactbar 的最后值，不虚构 compactbar 复原。
 - 性能：在 `apply`、振幅遍历、resize 重建及滚动各阶段录制 Performance 长任务，结合 entry/SVG 数注释时间线；需要时再临时统计 `buildMap` 耗时和 Data URI 大小。只报告实际记录，不写未测得的帧率或耗时承诺。
 
 ## 八、已知边界与 issue 指针
 
-- [#61](https://github.com/9E307/JavdbEmbySkin/issues/61)：设置路径会经 `applyStyleTheme` / `apply` 引发全量重建，调整设置联动时先确认成本归属。
-- [#62](https://github.com/9E307/JavdbEmbySkin/issues/62)：局部 DOM 重建缺少 entry 注销，节点与 SVG 资源可累积；`clear` 只负责显式全清，不是逐宿主自清理。
-- [#63](https://github.com/9E307/JavdbEmbySkin/issues/63)：非 Chromium 的 SVG backdrop filter 支持与降级仍待验证，不能把 CSS 模糊存在等同于折射工作。
+- [#63](https://github.com/9E307/JavdbEmbySkin/issues/63)：非 Chromium 的 SVG backdrop filter 支持与降级仍待实现，不能把 CSS 模糊存在等同于折射工作。
 - [#64](https://github.com/9E307/JavdbEmbySkin/issues/64)：仍有界面未配齐玻璃/液态样式或折射注册，排查看似“漏效果”的区域时同时检查 CSS 与 `TARGETS` / `ensureApplied`。
-- [#180](https://github.com/9E307/JavdbEmbySkin/issues/180)：当前嵌套排除只有 `.emby-topnav` 特判；其它嵌套目标需要明确折射归属与真实 DOM 验证。
 
 以上只标维护时最容易误判的边界。实际行为继续以 `buildMap`、`updateScale`、`ensureApplied`、`onScrollInvalidate` 和 `clear` 的当前实现为准，不把注释里的性能或兼容表述当作验证结果。
