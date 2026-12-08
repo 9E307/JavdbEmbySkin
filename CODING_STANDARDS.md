@@ -102,7 +102,7 @@
 - **IDB-BULK-MERGE**：多条记录的合并写入（导入、同步）先用一次 `dbAllMovies()` 读出全表在内存里合并，再经 `dbPutMovies` / `dbBulkPut` / `dbBulkDelete` 分批写回，不在循环里逐条 `await dbGetMovie` / `dbPutMovie` / `dbDeleteMovie`。否则上万条记录产生上万次事务，导入和同步期间页面长时间无响应。
 - **IDB-OPEN-RESET**：`dbOpen` 在打开失败、超时或连接关闭时清空 `favDbPromise`，收到 `onversionchange` 时关闭连接。否则后续调用永久拿到已 reject 的 Promise，或其他标签页的升级和删库一直被阻塞。
 - **CACHE-SUCCESS-ONLY**：持久化缓存（`javdb_top250_cache`、`meta` 里的剧照嗅探缓存和 Gfriends 头像索引）只写成功结果，失败和空结果只留在会话内存。否则一次偶发的网络失败会被当作有效结果缓存数天。
-- **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbDeleteGallery` 维护 `collectedSet`），并派发 `emby-fav-changed`。否则界面显示旧状态，或显示一个实际没有写进库的状态。
+- **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbDeleteGallery` / `dbClearGallery` 维护 `collectedSet`），并派发 `emby-fav-changed`；画廊与备注持久化成功后同时经 `BroadcastChannel`（`javdb_emby_fav_sync`）向同源其他标签页广播变更以刷新内存镜像与界面。否则界面显示旧状态、跨标签页不同步，或显示一个实际没有写进库的状态。
 - **MEMCACHE-CAPPED**：长会话的内存缓存经 `memCacheSetCapped` 设上限。否则无限滚动浏览几千张卡片后，内存持续增长。
 - **GROWING-DATA-IN-IDB**：随数据量增长的新数据放 IndexedDB，不放 `localStorage`。否则超出配额后写入静默失败，数据丢失，每次读写还会阻塞主线程。
 - **DESTRUCTIVE-OPS-USER-CONFIRM**：`clearAll`、覆盖导入与手动执行的 `indexedDB.deleteDatabase('javdb_emby_fav')` 只能由用户确认或显式在控制台触发，不得在脚本中提供自动删库流程或向页面挂载一键删库函数。否则只存在本地的纠错、备注、画廊收藏会丢失，同步清单也拉不回来。（[ADR-0038](docs/adr/0038-expose-fav-to-page-console.md)）
@@ -264,13 +264,13 @@
 - **LTX-LIST-ONLY**：`LtxIndexManager` 只请求 `TAG_PATH`（`/tags?c7=390`）的分页列表，不请求 `/v/` 详情页或其他页面（`sync` 入口及翻页循环中同时检查 `enabled && isPluginEnabled('ltxFeature')`）。否则后台巡检会写进用户的浏览历史，或在停用插件后继续发出翻页请求。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-SKIN-GATED**：`ensureFresh` 及其延迟 `idleTimer` / `requestIdleCallback` 回调、`updateNativeFilterButton` 与 `FAVUI.syncLtxPluginUI` 都须检查皮肤开启与 `ltxFeature`（`sync` 与 `ensureFresh(true)` 启动前先取消排队中的 `idleTimer`）；`LtxViewManager.teardown` 与 `FAVUI.syncLtxPluginUI` 在关闭皮肤或停用 `ltxFeature` 时清理样式、筛选态与 `#efav-ltx-btn`，并刷新瀑布流。否则首次安装、皮肤默认关闭或停用插件时仍残余样式、按钮、过滤类或迟到同步请求。
 - **LTX-BG-NO-FORCE**：后台巡检只调用 `sync(false)`，`sync(true)` 只留给滑轨的 `.jhs-ltx-refresh-btn`。否则每 6 小时都重爬全部分页，请求从 1 次涨到几十次。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
-- **LTX-INCR-CAP**：增量巡检保持「当前页出现已收录 ID 即停」和 15 页上限。否则要么漏收新片，要么每次巡检翻完全部分页。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
+- **LTX-INCR-CAP**：增量巡检保持「当前页出现已收录 ID 即停」和 15 页上限；翻满上限（且站点还有后续分页）或中途出错仍未命中旧索引时，保留旧 `ts` 不推进并写入 `needsFull: true` 与冷却时间戳，让下次合格巡检进入全量分支补齐中间缺口（期间保留既有 `cached.ids` 不提前覆盖存储）。否则要么漏收中间缺口、要么每次巡检翻完全部分页或丢失历史索引。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-SEED-TS-ZERO**：首次建库时第 1 页写入的种子索引必须带 `ts = 0`。否则下一次巡检把种子当成完整索引只做增量，第 1 页以后的作品永远不会入库。
 - **LTX-FORCE-NO-EARLY-WRITE**：强制刷新且已有旧索引时，第 1 页只与旧索引合并后交给界面预览，不写存储，全部分页拉完后才写入。否则拉取期间存储和界面上的收录数会从上千跳回几十。
 - **LTX-FAIL-COOLDOWN**：同步失败（第 1 页为空、`NEED_AUTH` 或其他异常）都持久化记录 `lastFailAt`，`ensureFresh` 及其延迟回调均在 `FAIL_COOLDOWN` 内不再请求。否则未登录用户每次路由变化或定时器触发都会请求一次标签页并被重定向到登录页。
 - **LTX-NEED-AUTH-ABORT**：`fetchTagPage` 识别到登录或会员重定向时抛出 `code = 'NEED_AUTH'` 的错误，`sync` 遇到它中止整次同步、不写最终索引。否则登录页解析出的空结果或残缺结果会覆盖已有索引。
 - **LTX-SYNC-SINGLETON**：所有同步都经 `syncPromise` 单例，同步进行中再调用 `sync` 直接返回同一个 Promise。否则并发的全量同步重复请求，结果互相覆盖。
-- **LTX-VFT6-PASSTHROUGH**：`reviewListInfinite` 关闭时，`initClickGuards` 对 `vft=6` 链接的点击直接返回，不调用 `preventDefault`。否则会员也进不了官方 LTX 页面，用户原本的操作被改写。
+- **LTX-VFT6-PASSTHROUGH**：`ltxInPageFilter` 或 `ltxFeature` 关闭时，`initClickGuards` 对 `vft=6` 链接的点击直接返回，不调用 `preventDefault`；关闭 `ltxInPageFilter` 时同步调用 `LtxViewManager.resetFilter()` 解除已激活的页内筛选。否则会员或关闭页内筛选的用户进不了官方 LTX 页面，或停用后列表仍停留在过滤隐藏态。
 - **LTX-FILTER-SCOPE**：`toggleFilter` 切换 `jhs-ltx-only` 时跳过 `#emby-favorites-panel`、`#emby-top250-panel` 内的列表和 `#recommend-container`。否则这些独立渲染的区域被一起过滤成空面板。
 - **LTX-FILTER-MASONRY**：切换 `jhs-ltx-only` 后调用 `WaterfallEngine.refresh()`，`WaterfallEngine` 的 `visibleItems` 保持排除非命中卡片，隐藏规则保持覆盖 `.emby-masonry` 选择器。否则瀑布流留下被隐藏卡片的空位，或隐藏不生效。
 - **LTXLIB-LINK-ONLY**：ltxlib 只以新标签外链（`rel="noopener noreferrer"`）和番号信息站点模板的形式出现，脚本不向它发任何请求。否则引入未审计的第三方依赖，并可能把用户信息发给第三方。
@@ -343,19 +343,19 @@
 
 ### 多语言页面解析
 
-- **I18N-SHARED-PRIMITIVES**：新增语言变体或字段别名只改 `DETAIL_FIELD_RES`、`DETAIL_ALSO_STARRED_RE`、`DETAIL_YOU_MIGHT_LIKE_RE`、`parseJavdbRatingText`、`detectReviewTitleStatus`、`classifyReviewActionEl` 这些共享原语，不在消费模块里另写字面量。否则各模块口径分叉，同一页面在 hero 区有值而入库为空。（[ADR-0018](docs/adr/0018-union-regex-multilingual-parsing.md)）
+- **I18N-SHARED-PRIMITIVES**：新增语言变体或字段别名只改 `DETAIL_FIELD_RES`、`DETAIL_ALSO_STARRED_RE`、`DETAIL_YOU_MIGHT_LIKE_RE`、`ENTITY_DIM_LABELS`（及由其派生的 `ENTITY_DIM_PREFIX_RE`）、`parseJavdbRatingText`、`detectReviewTitleStatus`、`classifyReviewActionEl`、`detectActiveReviewText`（`REVIEW_ACTIVE_WISHLIST_RE` / `REVIEW_ACTIVE_WATCHED_RE`）这些共享原语，不在消费模块里另写字面量。否则各模块口径分叉，同一页面在 hero 区有值而入库为空。（[ADR-0018](docs/adr/0018-union-regex-multilingual-parsing.md)）
 - **I18N-ANCHOR-GROUP**：需要整串匹配的字段正则必须写成 `/^(?:别名|别名)$/i`。不加分组时 `^` 只约束第一个分支、`$` 只约束最后一个分支，中间分支退化为子串匹配，第一个命中即返回的块定位会把字段交给错误的行。（[ADR-0018](docs/adr/0018-union-regex-multilingual-parsing.md)）
 - **I18N-ANCHOR-CLEAN-LABEL**：锚定的字段正则只能测试已去掉 `:`、`：` 和全部空白的 `<strong>` 文本，像 `detailBlockVal`、`favBlockVal`、`extractMetaLinks` 那样先清洗。否则原始标签带冒号，整串匹配全部失败。
 - **I18N-NO-GLOBAL-FLAG**：共享正则不得带 `g` 或 `y` 标志。否则 `.test()` 保留 `lastIndex`，对下一个块从中间开始检测，出现间歇性漏抓。
 - **I18N-ACTOR-DUAL-PROBE**：演员块保持「`<strong>` 原文匹配 `DETAIL_FIELD_RES.actors` 或块内有 `a[href^="/actors/"]`」双重探测，并且只收集 `a[href^="/actors/"]`。去掉链接探测后标签文案一变演员列表就为空，去掉链接过滤会把别的链接当成演员。
-- **I18N-DUAL-PARSER-SYNC**：在 `extractDetailData` 与 `FAV.parseDetail` 两份实现并存期间，修改详情页块定位或取值逻辑必须同时核对两边语义。只改一份会让页面显示和入库数据不一致；合并为共享解析器不要求保留这种重复结构，但必须先证明字段语义与解析状态一致。
+- **I18N-DUAL-PARSER-SYNC**：`extractDetailData` 与 `FAV.parseDetail` 统一复用顶层 `parseDetailCore`（`findDetailBlock` / `extractDetailLink`）提取番号、日期、时长、导演、片商、系列、评分（透传 `hasScore` / `hasCount`）、类别、演员与金标，仅在演员头像格式化（完整 URL vs `stripHost` 相对路径）及存储层附加字段上区分；修改详情页字段提取一律改共享解析器。否则页面显示和入库数据会再次分叉。
 - **I18N-RELATED-SAME-RE**：`hideSection` 与 `extractSection` 必须传同一个正则常量（`DETAIL_ALSO_STARRED_RE` 或 `DETAIL_YOU_MIGHT_LIKE_RE`）。只隐藏不提取会丢掉推荐行，只提取不隐藏会出现原生和皮肤两份推荐。
 - **I18N-RELATED-KEY**：`buildRow` 写入的 `data-related` 值与 `updateRelatedSections` 查询的值保持一致，不随页面语言或界面文案改动。两边不一致时，每次增量更新都会追加一行重复的推荐。
 - **I18N-ASCII-WORD-BOUNDARY**：`\b` 只能紧贴 ASCII 单词分支，中日文字符前后不得紧贴 `\b`。JS 的 `\b` 只认 `[A-Za-z0-9_]`，紧贴中文时遇到标点或空格必然失配，而英文用例发现不了。
 - **I18N-SIGN-IN-OUT**：英文登出、登入文本写 `sign[\s._-]?out`、`sign[\s._-]?in`，不写 `sign\.out` 这类字面点号或漏掉下划线的字符类。否则 Sign out、sign_out 等写法认不出，登出项样式和登录态判断出错。
 - **REVIEW-NULL-NO-CLEAR**：`detectReviewTitleStatus`、`classifyReviewActionEl` 返回 `null` 只表示没认出，调用方不得据此清除标记。否则遇到新文案时用户的想看/看过标记会被误清。
 - **I18N-REVIEW-ORDER**：`classifyReviewActionEl` 必须先判想看再判看过，看过的属性串分支保留 `!/want/` 排除。顺序颠倒后属性串含 `want_to_watch` 的按钮会被归为看过。
-- **I18N-RATING-HAS-FLAGS**：判断 `parseJavdbRatingText` 是否解析成功用 `hasScore`、`hasCount`，不用 `score`、`count` 是否为 0。否则没解析到的评分被当作 0 分显示或参与排序。
+- **I18N-RATING-HAS-FLAGS**：判断 `parseJavdbRatingText` 及 `rating` 对象是否解析成功一律经 `ratingHasScore`、`ratingHasCount`（有布尔 `hasScore`/`hasCount` 时优先采信，旧记录缺省时回退正数判断），不用裸 `score`、`count` 真假或粗糙数字正则替代。否则没解析到的评分被当作 0 分显示、错误提取人数当作分值或污染排序。
 - **ENTITY-NAME-SPLIT-ACTOR-ONLY**：实体页候选名只有演员用 `extractEntityNames` 按符号拆分；片商用 `extractMakerNames` 三形态并集，`filterByDetail` 原样采用不再拆分；导演、系列用 `extractEntityNamesWhole` 整名；番号组直接取 URL 段 `/video_codes/{前缀}`。否则「S1 NO.1 STYLE」「ケイ・エム・プロデュース」这类名字只剩碎片，「去收藏夹筛选」筛不出作品。
 
 ## 五、界面与布局
@@ -555,7 +555,7 @@
 - **MAGNET-ERROR-READABLE**：`WhatslinkVerifier.query` 在 `GM_xmlhttpRequest.onerror` 与 `fetch` 回退失败分支必须包装并返回可读的 `Error` 实例，不得直接 reject 原始响应对象；`injectMagnetVerifyButtons` 提示失败时仅提取字符串消息。否则网络异常或被拦截时页面弹出 `Whatslink 验车失败: [object Object]`。
 - **MAGNET-SHOT-NOREFERRER**：Whatslink 弹窗的大图 `.jhs-whatslink-hero` 和每张缩略图都在 HTML 模板里直接写 `referrerpolicy="no-referrer"`，不依赖 `ensureImageNoReferrer` 事后补属性。否则缩略图在挂入文档前就开始加载，第一次请求带着 JAVDB 的 Referer，截图可能被图床防盗链拒绝。
 - **MAGNET-BTN-DEDUP**：`injectMagnetVerifyButtons` 处理每一行前先检查行内是否已有 `.jhs-verify-btn`，有就跳过。否则按钮插入触发的详情页增量重建会再次插按钮，观察器自触发循环。
-- **MAGNET-BTN-BULMA**：`injectMagnetVerifyButtons` 仅在皮肤开启时注入「在线验证」按钮并仍沿用 JAVDB 原生 Bulma 类 `button is-info is-small is-outlined`，关闭皮肤时经 `removeEmbyDOM` 清理 `.jhs-verify-btn` 并调用 `WhatslinkVerifier.close()` 关闭弹窗。否则关闭态侵入原生磁力行，或关闭皮肤后弹窗及按键监听残留。
+- **MAGNET-BTN-BULMA**：`injectMagnetVerifyButtons` 仅在皮肤开启且插件 `magnetVerify`（默认开启）启用时注入「在线验证」按钮并仍沿用 JAVDB 原生 Bulma 类 `button is-info is-small is-outlined`；关闭皮肤（`removeEmbyDOM`）或关闭 `magnetVerify` 插件（`setPluginEnabled`）时清理 `.jhs-verify-btn` 并调用 `WhatslinkVerifier.close()` 关闭弹窗。否则关闭态或停用插件后仍侵入原生磁力行，或弹窗及按键监听残留。
 - **MAGNET-NATIVE-UNTOUCHED**：按钮只插在原生下载链接之后或按钮容器末尾，不改动「複製」「下載」的节点和事件。否则脚本异常或第三方故障会连带破坏原生的复制与下载。
 - **MAGNET-VERIFY-LOADING-GUARD**：请求进行中按钮保持 `is-loading`，点击处理函数遇到 `is-loading` 直接返回。否则连点会对同一磁力重复发请求、反复重建弹窗。
 - **MAGNET-MODAL-KEY-UNBIND**：关闭 Whatslink 弹窗时解绑 `document` 上的 `keydown` 监听，监听器发现 `.jhs-whatslink-overlay` 已不在文档中时也自行解绑。否则每打开一次就多留一个全局监听，换页后仍在响应方向键和 `Esc`。
