@@ -9,6 +9,6 @@
 
 ## 后果
 
-- 当前只验证 Chromium 中 `backdrop-filter` 引用 SVG 的效果；其他内核的渲染与降级尚未验证。
+- SVG 位移滤镜依赖 Chromium（Blink）的 `backdrop-filter: url(#...)` 能力；非 Chromium 内核（如 Firefox、Safari 及 iOS WebKit）经 `supportsLiquidGlassRefraction` 检测后在 `applyStyleTheme('liquid')` 中自动回退为毛玻璃（`emby-style-glass`）并清理 SVG 滤镜，避免因滤镜声明失效导致透明失真。
 - Chromium 在 `backdrop-filter` 声明不变时复用合成结果。固定在视口顶部的顶栏和紧凑条背后的内容一直在变，要靠 `onScrollInvalidate` 在滚动时微调 `saturate()` 让声明字符串变化，否则透镜里的画面停在旧帧。
 - 调节几何、强度或生命周期时，按 [液态玻璃专项说明](../design/liquid-glass.md) 查看实际写入点与当前边界；不把本篇的架构选择展开成调优手册。

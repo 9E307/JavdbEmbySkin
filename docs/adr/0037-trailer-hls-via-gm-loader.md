@@ -8,5 +8,6 @@ DMM 媒体 CDN 按 `Referer` 做防盗链；桌面 Chromium 的 `<video>` 不支
 
 ## 后果
 
-- `probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 共用 `isDmmMediaUrl` 判断（仅允许 `dmm.com` / `dmm.co.jp` 及其子域名），确保只有 DMM 媒体请求携带 `Referer: https://www.dmm.co.jp/`，不把伪造 `Referer` 发给无码厂商或其他直连线路。
+- `probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 共用 `isDmmMediaUrl` 判断（仅允许 `dmm.com` / `dmm.co.jp` 及其子域名），确保只有 DMM 媒体请求携带 `Referer: https://www.dmm.co.jp/`，不把伪造 `Referer` 发给无码厂商或其他直连线路；三者同时仅对同源地址携带站内会话，外站请求一律保持 `anonymous: true`。
+- `downloadRouteMedia` 经 `parseHlsMediaPlaylist` 解析 `#EXT-X-MEDIA-SEQUENCE`、`#EXT-X-MAP`（合并初始化分片并输出 `.mp4`）、`#EXT-X-BYTERANGE` 与 `#EXT-X-KEY`：标准 `AES-128` 加密流采用浏览器原生 Web Crypto（`AES-CBC`）解密，不引入外部解密库；遇到 `SAMPLE-AES` 等暂不支持的加密方式时直接报错中止。
 - 取不到 hls.js 而浏览器原生支持 HLS 时，地址直接交给 `<video>`，这时请求不带这个 `Referer`。
