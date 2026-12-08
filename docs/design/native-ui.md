@@ -31,14 +31,14 @@
 每周推荐不能沿用原生内联 `display:none` 判定可见性：皮肤的横栏网格规则以更高优先级覆盖它，会迫使原生已收起的区域展开。
 `applyHomeRecMode` 改用 `emby-rec-rail`、`emby-rec-collapsed`、`emby-rec-hidden` 控制状态，只把原内联值保存在 `dataset.embyOrigDisplay` 供关闭皮肤时写回。
 折叠偏好放在 `SET_KEYS.homeRecCollapsed`，不随推荐换期重置；期数信息只服务 NEW 角标。状态类是可替换的适配层，不是新的推荐数据模型。
-官方 App 推广条先用带 `html.emby-skin` 作用域的类名规则处理，再由 `hideJavdbAds` 兼容无稳定类名、后插入的结构。
+官方 App 推广条先用带 `html.emby-skin` 作用域的词边界类名规则（`[class^="..."]` / `[class*=" ..."]`，避免子串误伤如 `head-banner`、`emoji-*`）处理，再由 `hideJavdbAds(roots)` 兼容无稳定类名、后插入的结构。
 文案启发式要求「官方 App 加下载动作、推广描述或 App 链接之一」，或「App 链接加下载动作」，并限制候选文本长度，避免公告、评论或片名里的单个词导致整块内容被隐藏。
-命中后只向文字增量很小的包裹层上溯，并在页面骨架、原生内容区和受保护皮肤容器前停下；新皮肤容器若漏登保护清单，仍存在误伤。
-全文档候选遍历和文本读取是实际成本，故函数内节流并保留尾随扫描；它的观察器调用次序也服务于性能与覆盖范围，不能移成普通列表重建的附属步骤。
+命中后只向文字增量很小的包裹层上溯，并在页面骨架、原生内容区和受保护皮肤容器前停下；`PROTECT_AD_ANCESTOR_SEL` 与 `PROTECT_AD_DESCENDANT_SEL` 直接由 `SKIN_CHROME_SEL` 派生，新增皮肤容器只需维护 `SKIN_CHROME_SEL` 单一真相源。
+为避免无限滚动和 DOM 变动重复全页遍历，`observeMutations` 仅将非皮肤 chrome 的新增元素根传入 `hideJavdbAds(addedRoots)` 做局部子树扫描（节流窗内聚合队列不丢节点），全页文本启发式扫描按路由键每页至多执行一次并跳过受保护大子树与受节点预算约束；函数内保留 250ms 尾随扫描，其观察器调用次序仍留在 `allInsideSkinChrome` 与 `hasRelevantPageMutation` 之间。
 右侧取景共享的是素材事实：JAVDB 横版封套的右半通常是正面，竖版窗口若居中等比裁切，容易把封套书脊留在中央或切掉人物。
 需要竖版裁切的网格、LTX 滑轨、详情页和紧凑条分别按自己的框体设置尺寸、`object-fit` 与右对齐，不共用一个假想的全局裁切函数；完整大图和悬停预览仍可展示未裁切封套。
 
-规则：[REC-VISIBILITY-CLASSES、REC-COLLAPSE-GLOBAL、REC-SKIN-OFF-RESTORE](../../CODING_STANDARDS.md#每周推荐与手气不错)、[ADS-TWO-SIGNALS、ADS-CLIMB-BOUNDS、ADS-PROTECT-REGISTER](../../CODING_STANDARDS.md#官方-app-推广条拦截)；验证：[每周推荐与手气不错](../agents/browser-checks.md#每周推荐与手气不错)、[官方 App 推广条拦截](../agents/browser-checks.md#官方-app-推广条拦截)、[封面模式](../agents/browser-checks.md#封面模式)、[LTX 专区](../agents/browser-checks.md#ltx-专区)。
+规则：[REC-VISIBILITY-CLASSES、REC-COLLAPSE-GLOBAL、REC-SKIN-OFF-RESTORE](../../CODING_STANDARDS.md#每周推荐与手气不错)、[ADS-TWO-SIGNALS、ADS-CLIMB-BOUNDS、ADS-PROTECT-REGISTER、ADS-TOKEN-BOUNDARY-SEL](../../CODING_STANDARDS.md#官方-app-推广条拦截)；验证：[每周推荐与手气不错](../agents/browser-checks.md#每周推荐与手气不错)、[官方 App 推广条拦截](../agents/browser-checks.md#官方-app-推广条拦截)、[封面模式](../agents/browser-checks.md#封面模式)、[LTX 专区](../agents/browser-checks.md#ltx-专区)。
 
 ## 四、筛选浮窗：共享外壳不等于共享状态
 

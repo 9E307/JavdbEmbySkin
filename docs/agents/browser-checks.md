@@ -277,6 +277,7 @@
 7. **[ADS-07]** 通过站内链接切换到另一个列表页（不刷新页面），立即重复第 2 步的插入。预期：测试推广条随即消失，并带 `.emby-hide-ad`。
 8. **[ADS-08]** 先删除页面上已有的 `#t-app`，关闭皮肤后重复第 2 步的插入，等待 1 秒。预期：测试推广条保持可见，不带 `.emby-hide-ad`，没有内联 `display:none`。
 9. **[ADS-09]** 删除 `#t-app` 后开启皮肤，完成第 2 步，再关闭皮肤。预期：`#t-app` 恢复显示，不再带 `.emby-hide-ad`，`style.display` 为空。
+10. **[ADS-10]** 验证 `#150`、`#151`、`#66`：（a）在列表页控制台向 `body` 末尾分别插入 `<div id="t-head" class="head-banner">head</div>`、`<div id="t-emoji" class="emoji-bar">emoji</div>`、`<div id="t-tue" class="tuesday-tag">tue</div>` 与 `<div id="t-real-ad" class="box ad-banner-top">ad</div>`，等待 0.5 秒后检查计算样式：`#t-head`、`#t-emoji`、`#t-tue` 均保持可见且不带 `.emby-hide-ad`，`#t-real-ad` 被隐藏；（b）向皮肤弹层（如 `#emby-hd-trailer-modal` 或 `#jdbe-preview-modal`）内部注入含「官方 App 下載 App」的测试子节点，确认受 `SKIN_CHROME_SEL` 同源保护不被隐藏；（c）开启无限滚动加载多页并录制 Performance，确认增量变更只扫描新增节点且不再反复触发全页 `div` 文本扫描长任务，同时延迟插入 `body` 的官方 App 推广条仍在 0.5 秒内被局部扫描拦截。
 
 ### 安全 DOM 插入
 
@@ -317,6 +318,7 @@
 12. **[STYLE-12]** **长会话资源**：保持液态风格不切主题，连续创建并等待消失若干 toast，再反复开关收藏夹筛选弹窗或云端备份列表。记录每个宿主移除前后的 `filter[id^="lg-"]` 数量，临时调试副本可同时统计 registry 与活跃宿主数。预期：旧宿主、旧 SVG 与清理周期的资源成对消失，不随轮次单调增加；不能只以关闭皮肤后清零判通过。
 13. **[STYLE-13]** **调参前后视觉对照**：固定视口、宿主、背景与字号，将小按钮、抽屉和重文字面板分别移到纯黑、纯白、条纹及密集文字背景上，对 0%、50%、100% 调节前后按同区域截图比较。预期：普通背景厚度、抽屉分离和重文字面板的阅读底衬保持分档意图；光影、文字和底色没有因只调折射被意外覆盖。发现 CSS 数值不生效时，先看 `liquid-glass.md` 的内联写入归属。
 14. **[STYLE-14]** **性能分工与全量重建**：在调参前后分别对全量 `apply`、拖动振幅、resize 重建和连续滚动作 Performance 录制；必要时在 CPU 降速下重复。记录真实长任务（>50ms）及其调用栈、map/Data URI 构建与 registry 数量，不把滤镜存在或旧的帧率叙述当通过指标。预期：没有持续阻塞输入的长任务，非玻璃设置不应触发无必要的全量重建，宿主删除后不应扩大后续遍历成本。
+15. **[STYLE-15]** 验证 `#63` 与 `#64`：（a）在经典、毛玻璃、液态玻璃三套风格下依次打开 `#emby-hd-trailer-modal`（含切换宽屏与展开 `#jhsTrDiagBar`）、`#emby-detail-video-pop`（等待分辨率自适应完成）、`.jhs-whatslink-modal`、`#jdbe-preview-modal`（含 `.pm-top-bar`、`.pm-sites-bar` 与 `.pm-btn-refresh`）、`#efav-gallery-collect` 与 `#emby-note-tip`（含异步拉取女优资料高度变化后），预期六处界面在毛玻璃与液态玻璃下视觉风格统一、文字清晰可读，Chromium 液态玻璃下除 `#efav-gallery-collect`（全屏 Top Layer 保持 CSS 液态风）外其余五处均挂载 `url(#lg-` 折射且 `.emby-hd-trailer-diag-bar` 不出现嵌套 `backdrop-filter`；（b）在 Firefox / Safari 或模拟非 Chromium 环境下切换至「液态玻璃」（设置页与右键开关），预期 `<html>` 自动挂 `emby-style-glass` 而不挂 `emby-style-liquid`、页面无 `filter[id^="lg-"]`、弹出自动回退毛玻璃的提示且界面显示正常。
 
 ### 布局引擎与原生网格恢复
 
@@ -437,6 +439,7 @@
 7. **[PREVIEW-07]** 在设置里把「JAVDB官方剧照」拖到第一位。打开一个有官方剧照、之前没有嗅探过的详情页，点「預覽圖 / 預覽影片」标题旁的嗅探按钮 `.emby-preview-sniff-btn`。预期：弹窗立即打开，图片与页面预览区的剧照一致，第一张是剧照而不是预告片入口，「JAVDB官方剧照」按钮高亮；按通用说明第 4 条查看，没有 `/search` 请求。
 8. **[PREVIEW-08]** 打开预览弹窗，按通用说明第 3 条关闭皮肤。预期：弹窗和卡片上的 `.cover-status-buttons` 都被移除，第 3 条的检查都通过。重新开启皮肤，在设置中心关闭「状态快捷标记和预览图」。预期：所有卡片上的快捷标记与嗅探按钮消失。
 9. **[PREVIEW-09]** 验证剧照嗅探边界匹配、配置模板、分段预算、L1 短期负缓存与弹窗清理竞态（`#111–#117`、`#158–#161`）：（a）在设置中心「外部网站」→「预览图嗅探与抓取站点」确认 `JAVDB官方剧照` 模板框只读禁用，修改 `JavFree` 镜像模板为包含 `{code}` 的可达或测试域名后清除其负缓存并抓包确认请求发往新模板域名，留空保存可恢复默认；（b）用含小写字母且有官方剧照/预告片的详情页验证 `currentPageCode()` 忽略大小写直读当前页、且不把 `.preview-video-container` 当剧照，对搜不到精确结果的番号（如只有 `ABP-1001` 的 `ABP-100`）验证内置与自定义源均不误匹配；（c）添加使用相对图片路径且需走站内搜索的自定义预览源，确认图片地址按目标站解析且不抓取搜索结果其他卡片封面；（d）首个源超时/缓慢时后面的启用品仍在 15 秒总时限内获得尝试机会，而各源确认无结果后 60 秒内重按同一番号直接命中 L1 负缓存（IndexedDB `meta` 不写 `no-data`），超时或网络报错时不写负缓存；（e）打开 `#jdbe-preview-modal` 后执行快速先点慢源再点快源验证仅展示后选来源，以及在缩放拖拽后通过关闭插件开关、关闭皮肤或 SPA 换页验证 `ModalView.close()` 注销 `window` 上的 `mousemove`/`mouseup`/`keydown` 监听（`getEventListeners(window)` 不累积）。
+10. **[PREVIEW-10]** 验证 `#118` 剧照弹窗手动「重新嗅探」：在已缓存剧照的番号上打开 `#jdbe-preview-modal`（分别在经典、毛玻璃、液态玻璃三套风格下检查顶栏 `.pm-btn-refresh` 按钮），点击「重新嗅探」。预期：按钮进入加载态并主动清除该番号对应的 L1 内存与 IndexedDB `jhs_prev_` 旧缓存后重新发起网络抓取；成功时刷新画廊并提示数量，无图时提示「重新嗅探未能获取到预览图（已清除旧缓存）」且不再回弹旧缓存。
 
 ### 短视频预览
 
@@ -473,6 +476,7 @@
 10. **[TRAILER-10]** 播放中点相关影片换页。预期：弹窗消失，声音停止。关闭皮肤后在控制台执行 `document.getElementById('emby-hd-trailer-modal')`。预期：返回 `null`。
 11. **[TRAILER-11]** 在脚本管理器后台页检查网络请求头，并分别在开发者工具检查 DMM 线路、无码直连（如一本道）与短视频预览 DOM。预期：`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 只在目标命中 `dmm.com` / `dmm.co.jp` 时附带 `Referer: https://www.dmm.co.jp/`，非 DMM 线路与探测均不携带伪造 `Referer`；`#jhsTrVideo` 与 `.dfp-video` 不带无效的 `referrerpolicy` 属性，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
 12. **[TRAILER-12]** 验证直连失败切入 javspyl 的诊断横幅与分来源缓存（`#145`、`#174`）：（a）在无法直连 DMM 且无原生预告的环境下触发自动回退 javspyl，在 classic / glass / liquid 三套视觉风格下确认 `#jhsTrDiagBar` 显示具体原因（限流/地区/网络异常/未收录）与建议并支持点击 `×` 收起，有存活直连而手动点击 javspyl 时不出现横幅，切回任意视频线路时横幅自动消失；（b）在含 JAVDB 原生预告的详情页先令 DMM 请求临时失败并打开预告弹窗，关闭后恢复 DMM 访问并在 10 分钟内重开，确认 DMM 重新解析并补出已验证的 DMM 高清线路（不被原生预告写进同一缓存锁死）。
+13. **[TRAILER-13]** 验证 `#186`、`#146`、`#144`：（a）已登录态打开带有 `#preview-video-box video[data-url="/v/{slug}/preview_url"]` 的详情页（如 `/v/0R7e60`），确认加载页面与仅悬停 `full_hd` 按钮时不发 `/preview_url` 请求；点击打开播放器后 Network 出现同源 `GET /v/{slug}/preview_url`，线路栏出现并可正常播放「JAVDB 官方预告片」HLS 线路；退出登录后重开播放器不请求 `/preview_url`；（b）在该「JAVDB 官方预告片」AES-128 加密 HLS 线路（或其他 `#EXT-X-MAP` / `AES-128` 线路）点击「下载」，确认经 Web Crypto 解密并输出可正常播放的视频文件（`.ts` 或含 `#EXT-X-MAP` 时 `.mp4`），遇到不支持的加密方式时弹出清晰中文错误提示而不保存损坏文件；（c）切至「javspyl 在线解析」并点击嵌入页内部，确认底栏明确提示跨域 iframe 会拦截 `Esc`、右上角 `#jhsTrClose` 高亮 `.is-embed-focus`，点击 `×` 或弹窗外遮罩立即关闭且解绑 `blur`/`focus` 监听。
 
 ### 磁力验车
 

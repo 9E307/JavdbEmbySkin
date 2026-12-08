@@ -260,10 +260,10 @@
 
 #### 官方 App 推广条拦截
 
-- 职责：皮肤开启时隐藏 JAVDB 的官方 App 下载推广条和站内广告位（类名 CSS 规则加文案启发式），关闭皮肤时恢复显示。
+- 职责：皮肤开启时隐藏 JAVDB 的官方 App 下载推广条和站内广告位（词边界类名 CSS 规则加增量/按路由限次文案启发式），关闭皮肤时恢复显示。
 - 入口：`顶部及内容广告位（纯推广 / 磁链评论区广告）全面隐藏`、`原生 磁鏈 / 短評 / 相關清單（保留原生功能，Emby 化样式）`（`buildEmbyCSS` 内的广告隐藏规则，小节注释「顶部与内容广告位（纯推广 / 磁链评论区推广横幅 / 官方App下载条）在 Emby 皮肤下全面隐藏，保持整洁」）、`路由变化监听（javdb 局部刷新）`（`observeMutations` 调用点）、`还原：移除所有注入的 Emby 结构，恢复 javdb 原样`（`removeEmbyDOM` 还原）
-- 关键标识符：`hideJavdbAds`、`hideAdContainerEl`、`PROTECT_AD_ANCESTOR_SEL`、`PROTECT_AD_DESCENDANT_SEL`、`.emby-hide-ad`、`adSelectors`、`hasOfficialApp`、`hasDownloadCta`、`hasPromoDesc`、`hasAppLink`、`PROMO_RE`、`hideJavdbAds._lastScan`、`hideJavdbAds._pending`、`hideJavdbAds._routeKey`
-- 联动：`buildEmbyCSS` 的广告隐藏规则与 `adSelectors` 是同一组选择器，增删时两边一起改；调用点在 `applySkin`、`restructureGrid`、`restructureDetail`、`bindDetailInteractions`（`movie-tab` 标签点击后 60ms、300ms）、`setupReviewRefresh` 和 `observeMutations`（位于 `allInsideSkinChrome` 与 `hasRelevantPageMutation` 之间）；`removeEmbyDOM` 清除 `.emby-hide-ad` 与内联 `display`；新增皮肤容器时对照 `SKIN_CHROME_SEL` 检查两份保护列表；同样含「官方App」字样的主页公告栏由相邻的 `hideJavdbAnnouncement`（`.emby-hide-announce`）处理。
+- 关键标识符：`SKIN_CHROME_SEL`、`hideJavdbAds`、`hideAdContainerEl`、`PROTECT_AD_ANCESTOR_SEL`、`PROTECT_AD_DESCENDANT_SEL`、`.emby-hide-ad`、`adSelectors`、`hasOfficialApp`、`hasDownloadCta`、`hasPromoDesc`、`hasAppLink`、`PROMO_RE`、`hideJavdbAds._lastScan`、`hideJavdbAds._pending`、`hideJavdbAds._pendingRoots`、`hideJavdbAds._fullTextScanDone`、`hideJavdbAds._routeKey`
+- 联动：`buildEmbyCSS` 的广告隐藏规则与 `adSelectors` 共用同一组词边界选择器，增删时两边一起改；`PROTECT_AD_ANCESTOR_SEL` 与 `PROTECT_AD_DESCENDANT_SEL` 直接由 `SKIN_CHROME_SEL` 派生（后者定义于 `hideJavdbAds` 之前避免 TDZ）；调用点在 `applySkin`、`restructureGrid`、`restructureDetail`、`bindDetailInteractions`（`movie-tab` 标签点击后 60ms、300ms）、`setupReviewRefresh` 和 `observeMutations`（位于 `allInsideSkinChrome` 与 `hasRelevantPageMutation` 之间，仅传入非皮肤 chrome 的新增元素根）；`removeEmbyDOM` 清除 `.emby-hide-ad`、内联 `display` 并取消定时器和扫描状态；同样含「官方App」字样的主页公告栏由相邻的 `hideJavdbAnnouncement`（`.emby-hide-announce`）处理。
 - 设计：`docs/design/native-ui.md`。
 
 #### 安全 DOM 插入
@@ -288,11 +288,11 @@
 
 #### 视觉风格与液态玻璃
 
-- 职责：在 `<html>` 上切换经典、毛玻璃、液态玻璃三套视觉风格，液态玻璃下为目标元素生成位移图并挂上 SVG 折射滤镜。
+- 职责：在 `<html>` 上切换经典、毛玻璃、液态玻璃三套视觉风格，非 Chromium 内核选择液态玻璃时自动回退毛玻璃，Chromium 下为目标元素生成位移图并挂上 SVG 折射滤镜。
 - 入口：`液态玻璃真折射层 2.0（深度参考 childrentime/liquid-glass 与 iOS 设计系统）`、`风格栈定义`、`设置面板与悬浮窗风格适配：毛玻璃状态 (emby-style-glass)`、`设置面板与悬浮窗风格适配：液态玻璃状态 (emby-style-liquid)`、`液态玻璃 · V0 式透明凸透镜按钮（7.108）`、`播放站点 LOGO 色彩实时提取与自适应渲染引擎 (动态 Canvas 采样 + GM 跨域穿透 + 本地持久化缓存)`
-- 关键标识符：`applyStyleTheme`、`LiquidGlass`、`TARGETS`、`LiquidGlass.ensureApplied`、`LiquidGlass.clear`、`buildMap`、`updateScale`、`LiquidGlass.setAmp`、`onScrollInvalidate`、`#efav-style-morph`、`sampleDominantRgbFromCanvas`
+- 关键标识符：`supportsLiquidGlassRefraction`、`applyStyleTheme`、`LiquidGlass`、`TARGETS`、`LiquidGlass.ensureApplied`、`LiquidGlass.clear`、`buildMap`、`updateScale`、`LiquidGlass.setAmp`、`onScrollInvalidate`、`#efav-style-morph`、`sampleDominantRgbFromCanvas`
 - 存储：`SET_KEYS.style`（取值 `emby` / `glass` / `liquid`；旧版存于字面键 `undefined`，由 `init` 在新键为空时迁移）、`SET_KEYS.liquidAmp`（0~100 的百分比字符串）
-- 联动：`applySettings`（每次都调用 `applyStyleTheme`）；`injectToggle` 的右键循环切换与 `syncSettingsControls`；`removeEmbyDOM` 调用 `LiquidGlass.clear` 并移除 `emby-style-glass`、`emby-style-liquid`；动态创建折射组件的模块各自调用 `LiquidGlass.ensureApplied`（`arrangeHero`、播放菜单、首页标签栏、抽屉、TOP250 与 LTX 横轨等）；新增界面要在 CSS 区补 `html.emby-skin.emby-style-*` 两套样式。
+- 联动：`applySettings`（每次都调用 `applyStyleTheme`）；`injectToggle` 的右键循环切换与 `syncSettingsControls`；`removeEmbyDOM` 调用 `LiquidGlass.clear` 并移除 `emby-style-glass`、`emby-style-liquid`；动态创建折射组件的模块各自调用 `LiquidGlass.ensureApplied`（`arrangeHero`、播放菜单、首页标签栏、抽屉、TOP250、LTX 横轨、`HdTrailerService`、`DetailVideoPreview`、`WhatslinkVerifier`、`ModalView`、`showNoteTip` 等）；新增界面要在 CSS 区补 `html.emby-skin.emby-style-*` 两套样式。
 - 设计：[liquid-glass.md](../design/liquid-glass.md)（几何、参数、样式写入点、嵌套归属和资源生命周期）。
 - 决策：[ADR-0003](../adr/0003-liquid-glass-svg-displacement.md)。
 
@@ -377,11 +377,11 @@
 
 #### 剧照嗅探
 
-- 职责：用户点击卡片或详情页的嗅探按钮时，按站点配置顺序到 JavFree、JavStore、BlogJav、ProjectJav、自定义源和 JAVDB 自身查找该番号的剧照，缓存成功结果（确认无剧照时短期 L1 记忆），并在画廊弹窗里展示、切换来源。
+- 职责：用户点击卡片或详情页的嗅探按钮时，按站点配置顺序到 JavFree、JavStore、BlogJav、ProjectJav、自定义源和 JAVDB 自身查找该番号的剧照，缓存成功结果（确认无剧照时短期 L1 记忆），并在画廊弹窗里展示、切换来源与手动清缓存重新嗅探。
 - 入口：`预览图嗅探与抓取站点服务 (javfree, javstore, blogjav, projectjav, local, 自定义)`、`状态快捷标记与预览图系统 (Quick Status & Preview Modal)`；另有两处单行注释：设置列表 `渲染预览图抓取站点配置列表（支持拖拽排序与自定义添加/删除）`、弹窗样式 `预览大图画廊模态框 (支持缩放平移与工具栏)`。
-- 关键标识符：`buildPreviewCodeRegex`、`matchPreviewCode`、`buildPreviewSearchUrl`、`computePreviewSiteBudget`、`collectJavdbPreviewGallery`、`PreviewSys`、`PreviewSys.fetch`、`PreviewSys.fetchFromSite`、`PreviewSys.clearNegativeCache`、`PreviewSys.clearSiteCache`、`NO_DATA_TTL_MS`、`_fetchBySiteConfig`、`getPreviewSiteConfigs`、`DEFAULT_PREVIEW_SITES`、`savePreviewSiteConfigs`、`ModalView`、`ModalView._sessionSeq`、`ModalView._unbindWindowListeners`、`attachCoverStatusAndPreview`、`syncQuickStatusPreviewUI`、`.emby-preview-sniff-btn`、`renderFullPreviewSiteList`、`#jdbe-preview-modal`
+- 关键标识符：`buildPreviewCodeRegex`、`matchPreviewCode`、`buildPreviewSearchUrl`、`computePreviewSiteBudget`、`collectJavdbPreviewGallery`、`PreviewSys`、`PreviewSys.fetch`、`PreviewSys.fetchFromSite`、`PreviewSys.invalidateCache`、`PreviewSys.clearNegativeCache`、`PreviewSys.clearSiteCache`、`NO_DATA_TTL_MS`、`_fetchBySiteConfig`、`getPreviewSiteConfigs`、`DEFAULT_PREVIEW_SITES`、`savePreviewSiteConfigs`、`ModalView`、`ModalView._sessionSeq`、`ModalView._unbindWindowListeners`、`.pm-btn-refresh`、`attachCoverStatusAndPreview`、`syncQuickStatusPreviewUI`、`.emby-preview-sniff-btn`、`renderFullPreviewSiteList`、`#jdbe-preview-modal`
 - 存储：`localStorage` 的 `javdb_preview_sites`（站点顺序、启停、镜像模板和自定义源）；IndexedDB `meta` 仓库里 `jhs_prev_` 前缀的剧照成功缓存（`jhs_prev_` 加番号，或加 `番号:siteId`）；L1 `PreviewSys.cache` 的 60 秒短期无图记录（不写 IndexedDB）；插件开关 `quickStatusPreview`（存为 `javdb_plugin_quickStatusPreview`）。
-- 联动：搜索页、文章页等抓取请求经 `gmHttp` 与网络调度层，按总时限与剩余站点切分独立 `AbortController` 预算；详情页按钮在 `buildDetailRoot` 里创建，取番号用 `currentPageCode`（忽略大小写）；卡片按钮挂在快捷标记容器 `.cover-status-buttons` 里，由 `PLUGIN_REGISTRY` 的 `quickStatusPreview` 和 `setPluginEnabled` 控制；关闭清理在 `syncQuickStatusPreviewUI`、`checkRouteChange` 与 `removeEmbyDOM` 统一调用 `ModalView.close()`，`#jdbe-preview-modal` 登记在 `SKIN_CHROME_SEL`；配置随 `collectAllConfig` / `restoreAllConfig` 的 `previewSites` 备份和恢复（恢复时经 `sanitizeSiteConfigs` 做结构校验），`jhs_prev_` 剧照缓存不进入 `getBackupDataObject` 导出且导入时兼容忽略，读到过期行或空闲时经 `pruneExpiredDbCache` 清理；设置中心「外部网站」页对 `local` 锁定只读模板并对内置第三方与自定义模板校验 `{code}`，保存或变更后清理负/站点缓存；`#full-toggle-preview-sites` 与「插件管理」是同一个开关；样式在 `buildEmbyCSS`（`.jdbe-modal-v2`、`.pm-site-btn`、`.csb-preview-icon-container`）。
+- 联动：搜索页、文章页等抓取请求经 `gmHttp` 与网络调度层，按总时限与剩余站点切分独立 `AbortController` 预算；详情页按钮在 `buildDetailRoot` 里创建，取番号用 `currentPageCode`（忽略大小写）；卡片按钮挂在快捷标记容器 `.cover-status-buttons` 里，由 `PLUGIN_REGISTRY` 的 `quickStatusPreview` 和 `setPluginEnabled` 控制；关闭清理在 `syncQuickStatusPreviewUI`、`checkRouteChange` 与 `removeEmbyDOM` 统一调用 `ModalView.close()`，`#jdbe-preview-modal` 登记在 `SKIN_CHROME_SEL`；配置随 `collectAllConfig` / `restoreAllConfig` 的 `previewSites` 备份和恢复（恢复时经 `sanitizeSiteConfigs` 做结构校验），`jhs_prev_` 剧照缓存不进入 `getBackupDataObject` 导出且导入时兼容忽略，读到过期行或空闲时经 `pruneExpiredDbCache` 清理；设置中心「外部网站」页对 `local` 锁定只读模板并对内置第三方与自定义模板校验 `{code}`，保存或变更后清理负/站点缓存；`#full-toggle-preview-sites` 与「插件管理」是同一个开关；样式在 `buildEmbyCSS`（`.jdbe-modal-v2`、`.pm-site-btn`、`.pm-btn-refresh`、`.csb-preview-icon-container`，含经典/毛玻璃/液态玻璃三套适配）。
 - 决策：[ADR-0022](../adr/0022-preview-sniff-on-click-only.md)。
 - 外部服务：`javfree.me`、`javstore.net`、`blogjav.net`、`projectjav.com`；内置第三方源与自定义源支持用户配置的 `http(s)` 域名模板。
 
@@ -398,11 +398,11 @@
 
 #### 高清预告片与 javspyl
 
-- 职责：在皮肤详情布局的预览栏提供高清预告片按钮，聚合 JAVDB 原生预告、无码厂商直链和 DMM 线路，在弹窗里选线播放与下载，直连线路都不可用时嵌入 javspyl 页面并展示直连失效诊断横幅。
+- 职责：在皮肤详情布局的预览栏提供高清预告片按钮，聚合 JAVDB 原生预告（含登录态打开时按需解析的懒加载 `preview_url`）、无码厂商直链和 DMM 线路，在弹窗里选线播放与下载（支持 fMP4 `#EXT-X-MAP` 与 AES-128 Web Crypto 解密），直连线路都不可用时嵌入 javspyl 页面并展示直连失效诊断横幅。
 - 入口：`融合版多源高清预告片解析引擎 + 跨域 HLS 播放器 (HdTrailerService)`
-- 关键标识符：`HdTrailerService`、`HdTrailerService.open`、`doResolve`、`isDmmEligibleCode`、`TrailerDiag`、`getDiagInfo`、`renderDiagHtml`、`#jhsTrDiagBar`、`updateDiagBanner`、`inferDmmHitsFromCode`、`extractDmmTrailerLinks`、`searchDmmContentIds`、`DEFAULT_DMM_API_ID`、`DEFAULT_DMM_AFFILIATE_ID`、`dmmContentIdMatches`、`buildStudioDirectSources`、`getOfficialJavdbTrailerUrl`、`isDmmMediaUrl`、`probeUrl`、`loadHlsClass`、`createGmHlsLoaderClass`、`downloadRouteMedia`、`javspylPageUrl`
+- 关键标识符：`HdTrailerService`、`HdTrailerService.open`、`doResolve`、`isDmmEligibleCode`、`TrailerDiag`、`getDiagInfo`、`renderDiagHtml`、`#jhsTrDiagBar`、`updateDiagBanner`、`inferDmmHitsFromCode`、`extractDmmTrailerLinks`、`searchDmmContentIds`、`DEFAULT_DMM_API_ID`、`DEFAULT_DMM_AFFILIATE_ID`、`dmmContentIdMatches`、`buildStudioDirectSources`、`getOfficialJavdbTrailerUrl`、`getOfficialJavdbTrailerInfo`、`validateLazyOfficialEndpoint`、`parseLazyOfficialResponse`、`fetchLazyOfficialTrailerUrl`、`isDmmMediaUrl`、`probeUrl`、`loadHlsClass`、`createGmHlsLoaderClass`、`parseHlsMediaPlaylist`、`downloadRouteMedia`、`javspylPageUrl`
 - 存储：GM 存储键 `jhs_hd_tr_quality`、`jhs_hd_tr_autoplay`、`jhs_hd_tr_wide`、`jhs_hd_tr_vol` 及选填自定义 DMM 凭据 `javdb_dmm_api_id`、`javdb_dmm_affiliate_id`（`SECRET_CREDENTIAL_KEYS`）；`sessionStorage` 键 `jhs_hd_tr_pos_` 加归一化番号；插件键 `javdb_plugin_hdTrailer`；内存缓存 `resolveCache`（按 `official`/`direct`/`dmm` 分来源桶缓存 10 分钟）。
-- 联动：`buildDetailRoot` 渲染 `.emby-preview-trailer-btn` 并绑定悬停预取与点击；`setPluginEnabled` 的 `hdTrailer` 分支；`checkRouteChange` 与 `removeEmbyDOM` 调用 `HdTrailerService.close`；`SKIN_CHROME_SEL`；`buildEmbyCSS` 含 `.emby-hd-trailer-diag-bar` 在经典/毛玻璃/液态玻璃三套风格及 `.has-diag-bar` 下的样式规则；`JavdbAppCoverService.pause` / `resume`；`DetailVideoPreview.hide`；设置中心「外部网站」`#panel-sites` 的 `#dmm-api-id`、`#dmm-affiliate-id`、`#btn-dmm-api-save`、`#btn-dmm-api-clear`（并随 `collectAllConfig` / `restoreAllConfig` 脱敏导出/恢复）；元数据里 DMM、无码厂商与 `cdn.jsdelivr.net` 的 `@connect`；`README.md`、「关于与说明」面板的 javspyl 来源说明与设置中心「外部网站」的 DMM 检索来源说明。
+- 联动：`buildDetailRoot` 渲染 `.emby-preview-trailer-btn` 并绑定悬停预取与点击；`setPluginEnabled` 的 `hdTrailer` 分支；`checkRouteChange` 与 `removeEmbyDOM` 调用 `HdTrailerService.close`；`SKIN_CHROME_SEL`；`LiquidGlass.TARGETS`（`.emby-hd-trailer-card`）与 `buildEmbyCSS`（含 `.emby-hd-trailer-card`、`.emby-hd-trailer-diag-bar` 在经典/毛玻璃/液态玻璃三套风格及 `.has-diag-bar`、`.is-embed-focus` 下的样式规则）；`JavdbAppCoverService.pause` / `resume`；`DetailVideoPreview.hide`；设置中心「外部网站」`#panel-sites` 的 `#dmm-api-id`、`#dmm-affiliate-id`、`#btn-dmm-api-save`、`#btn-dmm-api-clear`（并随 `collectAllConfig` / `restoreAllConfig` 脱敏导出/恢复）；元数据里 DMM、无码厂商与 `cdn.jsdelivr.net` 的 `@connect`；`README.md`、「关于与说明」面板的 javspyl 来源说明与设置中心「外部网站」的 DMM 检索来源说明。
 - 决策：[ADR-0009](../adr/0009-credentials-in-gm-storage.md)、[ADR-0037](../adr/0037-trailer-hls-via-gm-loader.md)、[ADR-0044](../adr/0044-hlsjs-runtime-from-jsdelivr.md)、[ADR-0045](../adr/0045-javspyl-embed-public-page.md)。
 - 设计：`docs/design/media-sources.md`。
 - 外部服务：`www.dmm.co.jp`、`api.dmm.com`（ItemList 检索默认回退内置公开客户端 ID，支持「外部网站」选填个人凭据覆盖）、`cc3001.dmm.com`、`cc3001.dmm.co.jp`、`smovie.1pondo.tv`、`smovie.caribbeancom.com`、`smovie.pacopacomama.com`、`smovie.10musume.com`、`www.heyzo.com`、`my.cdn.tokyo-hot.com`、`cdn.jsdelivr.net`、`javspyl.eu.org`。

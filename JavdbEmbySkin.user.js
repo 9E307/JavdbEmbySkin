@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.8.6
+// @version      7.8.7
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -280,7 +280,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.6';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.7';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -1551,6 +1551,7 @@
               }
             }
             repositionNoteTip(target.el);
+            if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(noteTipEl);
           }
         }).catch(function () {});
       }
@@ -1563,6 +1564,7 @@
     repositionNoteTip(target.el);
     void noteTipEl.offsetHeight;
     noteTipEl.classList.add('show');
+    if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(noteTipEl);
   }
 
   function hideNoteTip(delay) {
@@ -1879,6 +1881,36 @@ html.emby-skin.jhs-whatslink-open body {
 .jhs-whatslink-thumb.active { border-color: #00d1b2; opacity: 1; transform: scale(1.05); }
 .jhs-whatslink-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .jhs-verify-btn { margin-left: 6px; }
+/* Whatslink 验车弹窗风格适配：毛玻璃 / 液态玻璃 (#64) */
+html.emby-skin.emby-style-glass .jhs-whatslink-overlay {
+  background: rgba(6, 10, 20, 0.62);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+html.emby-skin.emby-style-glass .jhs-whatslink-modal {
+  background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.04) 100%), rgba(18, 24, 38, 0.6);
+  backdrop-filter: blur(26px) saturate(1.9) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(1.9) brightness(1.04);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.34);
+}
+html.emby-skin.emby-style-liquid .jhs-whatslink-overlay {
+  background: rgba(6, 10, 20, 0.56);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+html.emby-skin.emby-style-liquid .jhs-whatslink-modal {
+  background: linear-gradient(180deg, rgba(255,255,255,.11) 0%, rgba(255,255,255,.02) 72%, transparent 100%), rgba(14, 18, 30, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.56), inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 22px 58px rgba(0, 0, 0, 0.58);
+}
+html.emby-skin.emby-style-glass .jhs-whatslink-visual,
+html.emby-skin.emby-style-liquid .jhs-whatslink-visual {
+  background: rgba(8, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+html.emby-skin.emby-style-glass .jhs-whatslink-name,
+html.emby-skin.emby-style-liquid .jhs-whatslink-name {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
 /* 图标字体由 ensureFontLinks() 通过 <link> 预连接与异步加载，此处不再使用同步 @import，消除首屏渲染阻塞 */
 /* ====== 全局变量 —— 来自真实 Emby 抓取 ====== */
 html.emby-skin {
@@ -3199,6 +3231,38 @@ html.emby-skin .emby-play-btn:hover {
 .emby-note-tip .ap-note-content {
   font-size:12px; line-height:1.45; color:#ffe8cc; word-break:break-word;
 }
+/* 实体悬浮卡风格适配：毛玻璃 / 液态玻璃 (#64) */
+html.emby-skin.emby-style-glass #emby-note-tip {
+  background:linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.04) 100%), rgba(18,22,34,.58);
+  backdrop-filter:blur(26px) saturate(1.9) brightness(1.04);
+  -webkit-backdrop-filter:blur(26px) saturate(1.9) brightness(1.04);
+  border:1px solid rgba(255,255,255,.24);
+  box-shadow:0 14px 40px rgba(0,0,0,.56), inset 0 1px 1px rgba(255,255,255,.32);
+}
+html.emby-skin.emby-style-liquid #emby-note-tip {
+  background:linear-gradient(180deg, rgba(255,255,255,.11) 0%, rgba(255,255,255,.02) 72%, transparent 100%), rgba(14,18,30,.58);
+  border:1px solid rgba(255,255,255,.28);
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.56), inset 0 -1px 0 rgba(255,255,255,.1), 0 14px 40px rgba(0,0,0,.56);
+}
+html.emby-skin.emby-style-glass #emby-note-tip .ap-header,
+html.emby-skin.emby-style-liquid #emby-note-tip .ap-header {
+  border-bottom-color:rgba(255,255,255,.16);
+}
+html.emby-skin.emby-style-glass #emby-note-tip .ap-name,
+html.emby-skin.emby-style-liquid #emby-note-tip .ap-name {
+  text-shadow:0 1px 2px rgba(0,0,0,.75);
+}
+html.emby-skin.emby-style-glass #emby-note-tip .ap-tag,
+html.emby-skin.emby-style-liquid #emby-note-tip .ap-tag {
+  background:rgba(255,255,255,.12);
+  border-color:rgba(255,255,255,.18);
+  color:#f1f5f9;
+}
+html.emby-skin.emby-style-glass #emby-note-tip .ap-note-box.empty,
+html.emby-skin.emby-style-liquid #emby-note-tip .ap-note-box.empty {
+  background:rgba(255,255,255,.07);
+  border-left-color:rgba(255,255,255,.28);
+}
 /* 評分（星级 + 分数文本，操作按钮已移至播放按钮后圆形图标） */
 .em-rating { align-items:center; }
 .em-stars { display:inline-flex; gap:1px; font-size:1.1em; line-height:1; }
@@ -3612,6 +3676,12 @@ html.emby-native-overlay-open .dropdown-menu { z-index:2147483600 !important; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 .emby-hd-trailer-close:hover { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+html.emby-skin .emby-hd-trailer-close.is-embed-focus {
+  background: rgba(239, 68, 68, 0.36);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.28);
+}
 .emby-hd-trailer-routes {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding: 8px 16px;
@@ -3663,15 +3733,75 @@ html.emby-skin .emby-hd-trailer-diag-close {
 html.emby-skin .emby-hd-trailer-diag-close:hover {
   background: rgba(239, 68, 68, 0.28); border-color: rgba(248, 113, 113, 0.45); color: #fff;
 }
+html.emby-skin.emby-style-glass .emby-hd-trailer-overlay {
+  background: rgba(5, 8, 15, 0.62);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+html.emby-skin.emby-style-glass .emby-hd-trailer-card {
+  background: linear-gradient(135deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 100%), rgba(16, 20, 32, 0.62);
+  backdrop-filter: blur(26px) saturate(1.85) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(1.85) brightness(1.04);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.58), inset 0 1px 1px rgba(255, 255, 255, 0.3);
+}
+html.emby-skin.emby-style-glass .emby-hd-trailer-head,
+html.emby-skin.emby-style-glass .emby-hd-trailer-foot {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+html.emby-skin.emby-style-glass .emby-hd-trailer-routes {
+  background: rgba(8, 12, 22, 0.34);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+html.emby-skin.emby-style-glass .emby-hd-trailer-tbtn,
+html.emby-skin.emby-style-glass .emby-hd-route-chip {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+html.emby-skin.emby-style-glass .emby-hd-route-chip.is-active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.34), rgba(56, 189, 248, 0.22));
+  border-color: #38bdf8;
+  color: #fff;
+}
 html.emby-skin.emby-style-glass .emby-hd-trailer-diag-bar {
   background: rgba(30, 41, 59, 0.74);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-bottom-color: rgba(251, 191, 36, 0.34);
   color: #fef3c7;
 }
+html.emby-skin.emby-style-liquid .emby-hd-trailer-overlay {
+  background: rgba(5, 8, 15, 0.56);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+html.emby-skin.emby-style-liquid .emby-hd-trailer-card {
+  background: linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.02) 70%, transparent 100%), rgba(14, 18, 30, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.56), inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 24px 70px rgba(0, 0, 0, 0.56);
+}
+html.emby-skin.emby-style-liquid .emby-hd-trailer-head,
+html.emby-skin.emby-style-liquid .emby-hd-trailer-foot {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+html.emby-skin.emby-style-liquid .emby-hd-trailer-routes {
+  background: rgba(8, 12, 22, 0.32);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+html.emby-skin.emby-style-liquid .emby-hd-trailer-tbtn,
+html.emby-skin.emby-style-liquid .emby-hd-route-chip {
+  background: linear-gradient(135deg, rgba(255,255,255,.14), rgba(255,255,255,.04));
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #f1f5f9;
+}
+html.emby-skin.emby-style-liquid .emby-hd-route-chip.is-active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.36), rgba(14, 165, 233, 0.22));
+  border-color: #7dd3fc;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+/* 液态玻璃下 .emby-hd-trailer-card 自身为折射宿主，内部 diag-bar 禁用嵌套 backdrop-filter */
 html.emby-skin.emby-style-liquid .emby-hd-trailer-diag-bar {
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  background: rgba(15, 23, 42, 0.76);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
   border-bottom-color: rgba(125, 211, 252, 0.34);
   color: #f8fafc;
 }
@@ -3732,6 +3862,23 @@ html.emby-skin .emby-hd-trailer-card.has-diag-bar .emby-hd-trailer-video {
   opacity: 1;
   transform: translateY(0) scale(1);
   pointer-events: auto;
+}
+html.emby-skin.emby-style-glass #emby-detail-video-pop {
+  background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.04) 100%), rgba(18, 22, 34, 0.58);
+  backdrop-filter: blur(26px) saturate(1.9) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(1.9) brightness(1.04);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.34);
+}
+html.emby-skin.emby-style-liquid #emby-detail-video-pop {
+  background: linear-gradient(180deg, rgba(255,255,255,.11) 0%, rgba(255,255,255,.02) 70%, transparent 100%), rgba(14, 18, 30, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.56), inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 18px 46px rgba(0, 0, 0, 0.58);
+}
+html.emby-skin.emby-style-glass #emby-detail-video-pop .edv-header,
+html.emby-skin.emby-style-liquid #emby-detail-video-pop .edv-header {
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom-color: rgba(255, 255, 255, 0.16);
 }
 .emby-detail-video-pop .edv-header {
   display: flex;
@@ -3920,19 +4067,28 @@ html.emby-skin .columns[data-controller="movie-tab"] .magnet-links .item { backg
 html.emby-skin .columns[data-controller="movie-tab"] .magnet-name a { color:var(--e-accent); word-break:break-all; }
 html.emby-skin .columns[data-controller="movie-tab"] .magnet-name .name { font-weight:600; }
 html.emby-skin .columns[data-controller="movie-tab"] .magnet-name .meta { color:var(--e-text3); font-size:.82em; }
-/* 顶部与内容广告位（纯推广 / 磁链评论区推广横幅 / 官方App下载条）在 Emby 皮肤下全面隐藏，保持整洁 */
+/* 顶部与内容广告位（纯推广 / 磁链评论区推广横幅 / 官方App下载条）在 Emby 皮肤下全面隐藏，保持整洁（使用词边界属性选择器防误伤无关类名，#151） */
 html.emby-skin nav.app-desktop-banner,
 html.emby-skin nav.app-mobile-banner,
 html.emby-skin .app-desktop-banner,
 html.emby-skin .app-mobile-banner,
-html.emby-skin nav[class*="app-banner"],
-html.emby-skin div[class*="app-banner"],
-html.emby-skin section[class*="app-banner"],
-html.emby-skin aside[class*="app-banner"],
-html.emby-skin [id*="app-banner"],
-html.emby-skin [class*="app-promo"],
-html.emby-skin [class*="app-download"],
-html.emby-skin [class*="download-app"],
+html.emby-skin nav[class^="app-banner"],
+html.emby-skin nav[class*=" app-banner"],
+html.emby-skin div[class^="app-banner"],
+html.emby-skin div[class*=" app-banner"],
+html.emby-skin section[class^="app-banner"],
+html.emby-skin section[class*=" app-banner"],
+html.emby-skin aside[class^="app-banner"],
+html.emby-skin aside[class*=" app-banner"],
+html.emby-skin [id^="app-banner"],
+html.emby-skin [id*="-app-banner"],
+html.emby-skin [id*="_app-banner"],
+html.emby-skin [class^="app-promo"],
+html.emby-skin [class*=" app-promo"],
+html.emby-skin [class^="app-download"],
+html.emby-skin [class*=" app-download"],
+html.emby-skin [class^="download-app"],
+html.emby-skin [class*=" download-app"],
 html.emby-skin [data-controller*="app-banner"],
 html.emby-skin [data-controller*="app-promo"],
 html.emby-skin [data-controller*="app-download"],
@@ -3942,13 +4098,16 @@ html.emby-skin .moj-content,
 html.emby-skin .moj-container,
 html.emby-skin .moj-banner,
 html.emby-skin .moj-wrap,
-html.emby-skin [class*="moj-"],
+html.emby-skin [class^="moj-"],
+html.emby-skin [class*=" moj-"],
 html.emby-skin .sda-content,
 html.emby-skin .sda-container,
 html.emby-skin .sda-banner,
 html.emby-skin .sda-wrap,
-html.emby-skin [class*="sda-"],
-html.emby-skin [class*="-sda"],
+html.emby-skin [class^="sda-"],
+html.emby-skin [class*=" sda-"],
+html.emby-skin [class$="-sda"],
+html.emby-skin [class*="-sda "],
 html.emby-skin #magnets-content .sda-content,
 html.emby-skin #magnets .sda-content,
 html.emby-skin .magnet-links .sda-content,
@@ -3958,14 +4117,17 @@ html.emby-skin .columns .moj-content,
 html.emby-skin .columns .sda-content,
 html.emby-skin .top-ads,
 html.emby-skin .ad-banner,
+html.emby-skin [class^="ad-banner"],
+html.emby-skin [class*=" ad-banner"],
 html.emby-skin .ads-banner,
 html.emby-skin .ads-section,
 html.emby-skin .banner-ads,
 html.emby-skin [data-ad],
-html.emby-skin [class*="ad-banner"],
-html.emby-skin [class*="ads-container"],
+html.emby-skin .ads-container,
+html.emby-skin [class^="ads-container"],
+html.emby-skin [class*=" ads-container"],
 html.emby-skin a:has(> img[src*="/ads/"]),
-html.emby-skin div:has(> a > img[src*="/ads/"]),
+html.emby-skin div:not([id^="emby-"]):not([id^="jhs-"]):not([id^="efav-"]):not(.movie-list):not(.video-detail):has(> a > img[src*="/ads/"]),
 html.emby-skin img[src*="/ads/"],
 html.emby-skin img[src*="jdbstatic.com/ads/"] {
   display: none !important;
@@ -8632,6 +8794,82 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
   border-color: #38bdf8;
   transform: scale(1.06);
 }
+html.emby-skin .pm-btn-refresh {
+  gap: 4px;
+  padding: 0 11px;
+  font-size: 12px;
+  margin-left: 4px;
+}
+html.emby-skin .pm-btn-refresh.is-loading {
+  opacity: 0.7;
+  cursor: wait;
+}
+html.emby-skin .pm-btn-refresh.is-loading .material-symbols-outlined {
+  animation: edv-spin 0.8s linear infinite;
+}
+@media (max-width: 768px) {
+  html.emby-skin .pm-btn-refresh .pm-refresh-txt { display: none; }
+  html.emby-skin .pm-btn-refresh { padding: 0 8px; }
+}
+/* 预览大图模态框风格适配：毛玻璃 / 液态玻璃 (#64) */
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-backdrop {
+  background: rgba(6, 10, 20, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-top-bar,
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-sites-bar {
+  background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.04) 100%), rgba(18, 24, 38, 0.54);
+  backdrop-filter: blur(24px) saturate(1.9) brightness(1.04);
+  -webkit-backdrop-filter: blur(24px) saturate(1.9) brightness(1.04);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.32);
+}
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-tool-btn,
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-site-btn,
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-close-btn {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-site-btn.is-active {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+html.emby-skin.emby-style-glass #jdbe-preview-modal .pm-viewport {
+  background: rgba(8, 12, 22, 0.36);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-backdrop {
+  background: rgba(6, 10, 20, 0.64);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-top-bar,
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-sites-bar {
+  background: linear-gradient(180deg, rgba(255,255,255,.11) 0%, rgba(255,255,255,.02) 75%, transparent 100%), rgba(14, 18, 30, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.56), inset 0 -1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-tool-btn,
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-site-btn,
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-close-btn {
+  background: linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #f8fafc;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-site-btn.is-active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.34), rgba(14, 165, 233, 0.2));
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
+  background: rgba(6, 10, 18, 0.34);
+  border-color: rgba(255, 255, 255, 0.18);
+}
 /* 减弱动态效果模式兜底：关闭列表卡片大面积 backdrop-filter，保证低功耗设备列表滚动丝滑 */
 @media (prefers-reduced-motion: reduce) {
   html.emby-skin .item .box, html.emby-skin .emby-masonry .item { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
@@ -9848,7 +10086,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       '.emby-play-menu',
       '.em-meta-chip',
       '.em-cat',
-      '.emby-toast'
+      '.emby-toast',
+      '.emby-hd-trailer-card',
+      '#emby-detail-video-pop',
+      '.jhs-whatslink-modal',
+      '#jdbe-preview-modal .pm-top-bar',
+      '#jdbe-preview-modal .pm-sites-bar',
+      '#emby-note-tip'
     ].join(', ');
 
     const registry = []; // {el, svg, filter, feImage, feDisp, canvas, filterId, W, H}
@@ -9893,10 +10137,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       // 模糊服务于信息层级，而非统一强度：普通按钮保留背景，抽屉轻度降噪，
       // 承载大量表单文字的面板提高模糊以保持文字可读。
       const isHeavyPanel = entry.el && entry.el.matches && entry.el.matches(
-        '.emby-play-menu, .jhs-settings-dialog, #emby-settings-panel, .efav-modal, .efav-panel, .efav-scope-menu, .efav-lists-menu'
+        '.emby-play-menu, .jhs-settings-dialog, #emby-settings-panel, .efav-modal, .efav-panel, .efav-scope-menu, .efav-lists-menu, .emby-hd-trailer-card, .jhs-whatslink-modal, #emby-note-tip'
       );
       const isTranslucentPanel = entry.el && entry.el.matches && entry.el.matches(
-        '#emby-drawer, .jhs-qs-popover'
+        '#emby-drawer, .jhs-qs-popover, #emby-detail-video-pop, #jdbe-preview-modal .pm-top-bar, #jdbe-preview-modal .pm-sites-bar'
       );
       const blurVal = isHeavyPanel ? 'blur(14px)' : (isTranslucentPanel ? 'blur(1.6px)' : 'blur(0.25px)');
       const newBp = 'url(#' + entry.filterId + ') ' + blurVal + ' brightness(1.04) saturate(' + sat + ')';
@@ -10242,42 +10486,78 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
     };
   })();
 
+  // 液态玻璃 SVG backdrop-filter 折射能力检测：仅 Chromium (Blink) 内核支持 backdrop-filter: url(#svg-filter) (#63)
+  function supportsLiquidGlassRefraction(env) {
+    try {
+      const nav = (env && env.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+      const cssObj = (env && env.CSS) || (typeof CSS !== 'undefined' ? CSS : null);
+      if (cssObj && typeof cssObj.supports === 'function') {
+        const hasBackdrop = cssObj.supports('backdrop-filter', 'blur(1px)') || cssObj.supports('-webkit-backdrop-filter', 'blur(1px)');
+        if (!hasBackdrop) return false;
+      }
+      const ua = String((nav && nav.userAgent) || '');
+      if (/\b(?:Firefox|FxiOS|CriOS|EdgiOS|Seamonkey)\b/i.test(ua)) return false;
+      const uad = nav && nav.userAgentData;
+      if (uad && Array.isArray(uad.brands) && uad.brands.length) {
+        return uad.brands.some(function (b) {
+          return b && /Chromium|Google Chrome|Microsoft Edge/i.test(String(b.brand || ''));
+        });
+      }
+      return /\b(?:Chrome|Chromium|Edg|OPR)\/\d+/i.test(ua);
+    } catch (e) {
+      return false;
+    }
+  }
+
   // 视觉风格切换：EMBY经典 / 毛玻璃 / 液态玻璃
   // - 仅在风格确实变化（或首次激活/液态玻璃未就绪）时更新类名与折射层，避免修改非风格设置时误触发全量重建与遮罩 (#61)
+  // - 非 Chromium 内核选择液态玻璃时自动回退为毛玻璃，避免 SVG backdrop-filter 失效导致透明/异常 (#63)
   // - 真正切换风格时显示 1 秒遮罩淡入淡出，避免三套玻璃栈切换时闪烁
   let appliedStyleTheme = null;
   function applyStyleTheme(theme) {
-    if (!theme) theme = 'emby';
+    const requestedTheme = theme || 'emby';
+    const fellBackToGlass = requestedTheme === 'liquid' && !supportsLiquidGlassRefraction();
+    const effectiveTheme = fellBackToGlass ? 'glass' : requestedTheme;
+    if (!fellBackToGlass) applyStyleTheme._warnedLiquidFallback = false;
+
     const root = document.documentElement;
     const prevTheme = appliedStyleTheme;
     const hasGlass = root.classList.contains('emby-style-glass');
     const hasLiquid = root.classList.contains('emby-style-liquid');
-    const classMatches = (theme === 'glass' && hasGlass && !hasLiquid) ||
-                         (theme === 'liquid' && hasLiquid && !hasGlass) ||
-                         (theme === 'emby' && !hasGlass && !hasLiquid);
-    const liquidReady = theme !== 'liquid' || (typeof LiquidGlass !== 'undefined' && LiquidGlass.isActive());
-    if (prevTheme === theme && classMatches && liquidReady) {
-      if (theme === 'liquid' && typeof LiquidGlass !== 'undefined') {
+    const classMatches = (effectiveTheme === 'glass' && hasGlass && !hasLiquid) ||
+                         (effectiveTheme === 'liquid' && hasLiquid && !hasGlass) ||
+                         (effectiveTheme === 'emby' && !hasGlass && !hasLiquid);
+    const liquidReady = effectiveTheme !== 'liquid' || (typeof LiquidGlass !== 'undefined' && LiquidGlass.isActive());
+    if (prevTheme === effectiveTheme && classMatches && liquidReady) {
+      if (effectiveTheme === 'liquid' && typeof LiquidGlass !== 'undefined') {
         const laVal = localStorage.getItem(SET_KEYS.liquidAmp);
         LiquidGlass.setAmp(laVal !== null ? laVal : 50);
       }
+      if (fellBackToGlass && !applyStyleTheme._warnedLiquidFallback && enabled && typeof showToast === 'function') {
+        applyStyleTheme._warnedLiquidFallback = true;
+        showToast('当前浏览器非 Chromium 内核，液态玻璃折射暂不支持，已自动回退为毛玻璃风格');
+      }
       return;
     }
-    appliedStyleTheme = theme;
+    appliedStyleTheme = effectiveTheme;
     root.classList.remove('emby-style-glass', 'emby-style-liquid');
-    if (theme === 'glass') root.classList.add('emby-style-glass');
-    else if (theme === 'liquid') root.classList.add('emby-style-liquid');
-    // 液态玻璃：启用真折射层；其它模式清理
+    if (effectiveTheme === 'glass') root.classList.add('emby-style-glass');
+    else if (effectiveTheme === 'liquid') root.classList.add('emby-style-liquid');
+    // 液态玻璃：启用真折射层；其它模式（含非 Chromium 回退态）清理
     if (typeof LiquidGlass !== 'undefined') {
-      if (theme === 'liquid') {
+      if (effectiveTheme === 'liquid') {
         const laVal = localStorage.getItem(SET_KEYS.liquidAmp);
         LiquidGlass.setAmp(laVal !== null ? laVal : 50);
         LiquidGlass.apply();
       }
       else LiquidGlass.clear();
     }
+    if (fellBackToGlass && !applyStyleTheme._warnedLiquidFallback && enabled && typeof showToast === 'function') {
+      applyStyleTheme._warnedLiquidFallback = true;
+      showToast('当前浏览器非 Chromium 内核，液态玻璃折射暂不支持，已自动回退为毛玻璃风格');
+    }
     // 仅在已有风格向另一风格切换时显示 1 秒遮罩过渡
-    if (prevTheme !== null && prevTheme !== theme) {
+    if (prevTheme !== null && prevTheme !== effectiveTheme) {
       let mask = document.getElementById('efav-style-morph');
       if (!mask) {
         mask = document.createElement('div');
@@ -12790,6 +13070,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const closeButton = modal.querySelector('.jhs-whatslink-close');
       const prevButton = modal.querySelector('.jhs-whatslink-prev');
       const nextButton = modal.querySelector('.jhs-whatslink-next');
+      if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(modal);
+      if (hero) {
+        hero.addEventListener('load', function () {
+          if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(modal);
+        });
+      }
 
       const render = function () {
         if (!shots.length) {
@@ -19094,8 +19380,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           '<div class="jhs-panel active" id="panel-appearance">' +
             '<div class="jhs-panel-title"><span class="material-symbols-outlined">palette</span> 外观与显示设置</div>' +
             '<div class="jhs-item-row">' +
-              '<div class="jhs-item-info"><div class="jhs-item-name">视觉风格</div><div class="jhs-item-desc">选择整体界面质感主题</div></div>' +
-              '<div style="width:160px;"><select id="full-style" class="jhs-input-text"><option value="emby">EMBY 经典</option><option value="glass">毛玻璃</option><option value="liquid">液态玻璃</option></select></div>' +
+              '<div class="jhs-item-info"><div class="jhs-item-name">视觉风格</div><div class="jhs-item-desc">选择整体界面质感主题（液态玻璃真折射需 Chromium 内核，非 Chromium 浏览器自动回退为毛玻璃）</div></div>' +
+              '<div style="width:160px;"><select id="full-style" class="jhs-input-text"><option value="emby">EMBY 经典</option><option value="glass">毛玻璃</option><option value="liquid">' + (supportsLiquidGlassRefraction() ? '液态玻璃' : '液态玻璃 (回退毛玻璃)') + '</option></select></div>' +
             '</div>' +
             '<div class="jhs-item-row">' +
               '<div class="jhs-item-info"><div class="jhs-item-name">展示布局</div><div class="jhs-item-desc">标准网格、瀑布流或动态聚焦</div></div>' +
@@ -21713,104 +21999,202 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
    * 顶部及内容广告位（纯推广 / 磁链评论区广告）全面隐藏
    * 针对 JavDB 顶部 .moj-content、磁链区 .sda-content、/ads/ 推广图及各页面广告容器
    * ===================================================================== */
-  function hideJavdbAds() {
+  const SKIN_CHROME_SEL = '#emby-topbar,#emby-drawer,#emby-drawer-scrim,#emby-favorites-panel,#emby-lucky-panel,#emby-rec-bar,#jhs-ltx-rail,' +
+    '#emby-gallery-panel,#emby-top250-panel,#emby-df-preview,#emby-df-scrim,#emby-search-modal,#emby-settings-panel,#jhs-settings-mask,' +
+    '#emby-quick-settings-popover,#jhs-wd-list-modal,#top250-login-modal,#emby-compact-bar,#emby-detail-root,#emby-detail-bg,' +
+    '#emby-detail-scrim,#emby-backtop,#emby-toast,#javdb-emby-toggle,.emby-home-tabs,' +
+    '.emby-morph-overlay,.efav-modal-mask,.emby-card-shine,.emby-note-tip,#emby-note-tip,#emby-note-mask,#efav-gallery-lb,#efav-gallery-collect,' +
+    '.jhs-whatslink-overlay,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop,#emby-hd-trailer-modal,#jdbe-preview-modal';
+
+  function hideJavdbAds(roots) {
     if (!document.documentElement.classList.contains('emby-skin')) return;
+    const isIncremental = Array.isArray(roots) && roots.length > 0;
     const rk = location.pathname + location.search;
     if (hideJavdbAds._routeKey !== rk) {
       hideJavdbAds._routeKey = rk;
       hideJavdbAds._lastScan = 0;
+      hideJavdbAds._fullTextScanDone = false;
+      hideJavdbAds._pendingFull = false;
+      if (hideJavdbAds._pendingRoots) hideJavdbAds._pendingRoots.clear();
     }
     const now = Date.now();
     if (hideJavdbAds._lastScan && now - hideJavdbAds._lastScan < 250) {
+      if (isIncremental) {
+        if (!hideJavdbAds._pendingRoots) hideJavdbAds._pendingRoots = new Set();
+        for (let i = 0; i < roots.length; i++) {
+          const r = roots[i];
+          if (r && r.nodeType === 1 && r.isConnected) hideJavdbAds._pendingRoots.add(r);
+        }
+      } else {
+        hideJavdbAds._pendingFull = true;
+      }
       if (!hideJavdbAds._pending) {
         hideJavdbAds._pending = true;
-        setTimeout(function () {
+        hideJavdbAds._timer = setTimeout(function () {
           hideJavdbAds._pending = false;
-          hideJavdbAds();
+          hideJavdbAds._timer = null;
+          const runFull = !!hideJavdbAds._pendingFull;
+          hideJavdbAds._pendingFull = false;
+          const queued = hideJavdbAds._pendingRoots ? Array.from(hideJavdbAds._pendingRoots) : [];
+          if (hideJavdbAds._pendingRoots) hideJavdbAds._pendingRoots.clear();
+          if (runFull) hideJavdbAds();
+          else if (queued.length) hideJavdbAds(queued);
         }, 250);
       }
       return;
     }
     hideJavdbAds._lastScan = now;
+
+    const MOJ_TOKEN_SEL = '.moj-content, .moj-container, .moj-banner, .moj-wrap, [class^="moj-"], [class*=" moj-"]';
+    const SDA_TOKEN_SEL = '.sda-content, .sda-container, .sda-banner, .sda-wrap, [class^="sda-"], [class*=" sda-"], [class$="-sda"], [class*="-sda "]';
     const adSelectors = [
       'nav.app-desktop-banner', 'nav.app-mobile-banner', '.app-desktop-banner', '.app-mobile-banner',
-      'nav[class*="app-banner"]', 'div[class*="app-banner"]', 'section[class*="app-banner"]', 'aside[class*="app-banner"]',
-      '[id*="app-banner"]', '[class*="app-promo"]', '[class*="app-download"]', '[class*="download-app"]',
+      'nav[class^="app-banner"]', 'nav[class*=" app-banner"]', 'div[class^="app-banner"]', 'div[class*=" app-banner"]',
+      'section[class^="app-banner"]', 'section[class*=" app-banner"]', 'aside[class^="app-banner"]', 'aside[class*=" app-banner"]',
+      '[id^="app-banner"]', '[id*="-app-banner"]', '[id*="_app-banner"]',
+      '[class^="app-promo"]', '[class*=" app-promo"]', '[class^="app-download"]', '[class*=" app-download"]',
+      '[class^="download-app"]', '[class*=" download-app"]',
       '[data-controller*="app-banner"]', '[data-controller*="app-promo"]', '[data-controller*="app-download"]', '[data-controller="app-bar"]',
-      '.moj-content', '.moj-container', '.moj-banner', '.moj-wrap', '[class*="moj-"]',
-      '.sda-content', '.sda-container', '.sda-banner', '.sda-wrap', '[class*="sda-"]', '[class*="-sda"]',
+      MOJ_TOKEN_SEL,
+      SDA_TOKEN_SEL,
       '#magnets-content .sda-content', '#magnets .sda-content', '.magnet-links .sda-content',
       '.columns[data-controller*="movie"] .moj-content', '.columns[data-controller*="movie"] .sda-content',
       '.columns .moj-content', '.columns .sda-content',
-      '.top-ads', '.ad-banner', '.ads-banner', '.ads-section', '.banner-ads', '[data-ad]',
-      '[class*="ad-banner"]', '[class*="ads-container"]'
+      '.top-ads', '.ad-banner', '[class^="ad-banner"]', '[class*=" ad-banner"]',
+      '.ads-banner', '.ads-section', '.banner-ads', '[data-ad]',
+      '.ads-container', '[class^="ads-container"]', '[class*=" ads-container"]'
     ];
-    const PROTECT_AD_ANCESTOR_SEL = '#emby-topbar, #emby-drawer, #emby-favorites-panel, #emby-lucky-panel, #emby-gallery-panel, #emby-top250-panel, #emby-detail-root, #emby-settings-panel, #javdb-emby-toggle, #footer, .movie-list, .video-detail';
-    const PROTECT_AD_DESCENDANT_SEL = 'main, #recommend-container, .movie-list, .video-detail, #emby-topbar, #emby-drawer, #emby-favorites-panel, #emby-lucky-panel, #emby-gallery-panel, #emby-top250-panel, #emby-detail-root, #javdb-emby-toggle';
+    // 与 SKIN_CHROME_SEL 同源派生，避免新增皮肤容器后保护清单漂移 (#150)
+    const PROTECT_AD_ANCESTOR_SEL = SKIN_CHROME_SEL + ', #footer, .movie-list, .video-detail';
+    const PROTECT_AD_DESCENDANT_SEL = 'main, #recommend-container, .movie-list, .video-detail, ' + SKIN_CHROME_SEL;
+    const isProtectedId = function (id) {
+      return !!(id && (id.startsWith('emby-') || id.startsWith('jhs-') || id.startsWith('efav-') || id === 'javdb-emby-toggle' || id === 'jdbe-preview-modal' || id === 'top250-login-modal' || id === 'footer'));
+    };
+
     function hideAdContainerEl(el) {
       if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return;
-      if ((el.id && (el.id.startsWith('emby-') || el.id === 'javdb-emby-toggle')) || el.closest(PROTECT_AD_ANCESTOR_SEL)) return;
+      if (isProtectedId(el.id) || (el.closest && el.closest(PROTECT_AD_ANCESTOR_SEL))) return;
       el.classList.add('emby-hide-ad');
       el.style.setProperty('display', 'none', 'important');
     }
+
+    const activeScopes = [];
+    if (isIncremental) {
+      const scopeSeen = new Set();
+      for (let i = 0; i < roots.length; i++) {
+        const r = roots[i];
+        if (!r || r.nodeType !== 1 || !r.isConnected || scopeSeen.has(r)) continue;
+        if (isProtectedId(r.id) || (r.closest && r.closest(PROTECT_AD_ANCESTOR_SEL))) continue;
+        scopeSeen.add(r);
+        activeScopes.push(r);
+      }
+      if (!activeScopes.length) return;
+    }
+
+    function queryTargets(sel) {
+      if (!isIncremental) return document.querySelectorAll(sel);
+      const out = new Set();
+      for (let i = 0; i < activeScopes.length; i++) {
+        const sc = activeScopes[i];
+        if (sc.matches && sc.matches(sel)) out.add(sc);
+        if (sc.querySelectorAll) {
+          sc.querySelectorAll(sel).forEach(function (el) { out.add(el); });
+        }
+      }
+      return out;
+    }
+
     try {
-      document.querySelectorAll(adSelectors.join(', ')).forEach(function (el) {
+      queryTargets(adSelectors.join(', ')).forEach(function (el) {
         if (el.querySelector && el.querySelector(PROTECT_AD_DESCENDANT_SEL)) return;
         hideAdContainerEl(el);
       });
     } catch (e) {}
 
     // 识别并隐藏新版固定底部 / 横栏官方 App 推广条（兼容繁中 / 简中 / English / jav.app 链接及动态类名）
-    try {
-      document.querySelectorAll('nav, section, aside, div, footer').forEach(function (el) {
-        if (el.classList.contains('emby-hide-ad')) return;
-        if (el.id && (el.id.startsWith('emby-') || el.id === 'javdb-emby-toggle' || el.id === 'footer')) return;
-        if (el.closest(PROTECT_AD_ANCESTOR_SEL)) return;
-        if (el.querySelector && el.querySelector(PROTECT_AD_DESCENDANT_SEL)) return;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!txt || txt.length > 260) return;
-        const hasOfficialApp = /(?:官方\s*App|Official\s*App)/i.test(txt);
-        const hasDownloadCta = /(?:下載\s*App|下载\s*App|Download\s*App|Get\s*App|立即下載|立即下载)/i.test(txt);
-        const hasPromoDesc = /(?:標籤追蹤|标签追踪|磁鏈搜尋|磁链搜寻|磁链搜索|線上播放更順暢|线上播放更顺畅|Tag\s*tracking|magnet\s*search|JAV\.APP)/i.test(txt);
-        const hasAppLink = !!(el.querySelector && el.querySelector('a[href*="jav.app" i], a[href*="/app_download" i], a[href*="/download_app" i], img[src*="jav.app" i]'));
-        if ((hasOfficialApp && (hasDownloadCta || hasPromoDesc || hasAppLink)) || (hasAppLink && hasDownloadCta)) {
-          let target = el;
-          const baseLen = txt.length;
-          while (target.parentElement && target.parentElement !== document.body && target.parentElement !== document.documentElement) {
-            const p = target.parentElement;
-            if (p.id && (p.id.startsWith('emby-') || p.id === 'javdb-emby-toggle' || p.id === 'footer')) break;
-            if (p.matches(PROTECT_AD_ANCESTOR_SEL) || p.matches('main, header, .section, .container')) break;
-            if (p.querySelector && p.querySelector(PROTECT_AD_DESCENDANT_SEL)) break;
-            const pLen = (p.textContent || '').replace(/\s+/g, ' ').trim().length;
-            if (pLen > 280 || pLen > baseLen + 60) break;
-            target = p;
-          }
-          hideAdContainerEl(target);
-        }
-      });
-    } catch (e) {}
+    // 增量变更仅遍历新增子树；全页扫描每个路由最多执行一次并跳过受保护大子树与受节点预算约束 (#66)
+    const shouldRunTextScan = isIncremental || !hideJavdbAds._fullTextScanDone;
+    if (shouldRunTextScan) {
+      if (!isIncremental) hideJavdbAds._fullTextScanDone = true;
+      try {
+        const TEXT_SCAN_TAGS = { NAV: 1, SECTION: 1, ASIDE: 1, DIV: 1, FOOTER: 1 };
+        const SKIP_SUBTREE_TAGS = { SCRIPT: 1, STYLE: 1, SVG: 1, NOSCRIPT: 1, TEMPLATE: 1, LINK: 1, META: 1 };
+        const maxNodes = isIncremental ? 400 : 1500;
+        let scanned = 0;
+        const stack = isIncremental ? activeScopes.slice().reverse() : (document.body ? [document.body] : []);
 
-    // 隐藏包含 /ads/ 广告图片的容器与链接（彻底覆盖磁链、评论等所有内嵌推广位）
+        while (stack.length && scanned < maxNodes) {
+          const el = stack.pop();
+          if (!el || el.nodeType !== 1) continue;
+          const tag = el.tagName;
+          if (SKIP_SUBTREE_TAGS[tag]) continue;
+          if (el.classList.contains('emby-hide-ad')) continue;
+          if (el !== document.body && (isProtectedId(el.id) || (el.matches && el.matches(PROTECT_AD_ANCESTOR_SEL)))) continue;
+
+          if (el !== document.body && TEXT_SCAN_TAGS[tag]) {
+            scanned++;
+            if (!(el.querySelector && el.querySelector(PROTECT_AD_DESCENDANT_SEL))) {
+              const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+              if (txt && txt.length <= 260) {
+                const hasOfficialApp = /(?:官方\s*App|Official\s*App)/i.test(txt);
+                const hasDownloadCta = /(?:下載\s*App|下载\s*App|Download\s*App|Get\s*App|立即下載|立即下载)/i.test(txt);
+                const hasPromoDesc = /(?:標籤追蹤|标签追踪|磁鏈搜尋|磁链搜寻|磁链搜索|線上播放更順暢|线上播放更顺畅|Tag\s*tracking|magnet\s*search|JAV\.APP)/i.test(txt);
+                const hasAppLink = !!(el.querySelector && el.querySelector('a[href*="jav.app" i], a[href*="/app_download" i], a[href*="/download_app" i], img[src*="jav.app" i]'));
+                if ((hasOfficialApp && (hasDownloadCta || hasPromoDesc || hasAppLink)) || (hasAppLink && hasDownloadCta)) {
+                  let target = el;
+                  const baseLen = txt.length;
+                  while (target.parentElement && target.parentElement !== document.body && target.parentElement !== document.documentElement) {
+                    const p = target.parentElement;
+                    if (isProtectedId(p.id)) break;
+                    if (p.matches && (p.matches(PROTECT_AD_ANCESTOR_SEL) || p.matches('main, header, .section, .container'))) break;
+                    if (p.querySelector && p.querySelector(PROTECT_AD_DESCENDANT_SEL)) break;
+                    const pLen = (p.textContent || '').replace(/\s+/g, ' ').trim().length;
+                    if (pLen > 280 || pLen > baseLen + 60) break;
+                    target = p;
+                  }
+                  hideAdContainerEl(target);
+                  continue;
+                }
+              }
+            }
+          }
+
+          const children = el.children;
+          if (children && children.length) {
+            for (let ci = children.length - 1; ci >= 0; ci--) {
+              stack.push(children[ci]);
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 隐藏包含 /ads/ 广告图片的容器与链接（覆盖磁链、评论等内嵌推广位）
     try {
-      document.querySelectorAll('img[src*="/ads/"], img[src*="jdbstatic.com/ads/"]').forEach(function (img) {
-        const p = img.closest('.sda-content, [class*="sda-"], .moj-content, [class*="moj-"], a') || img;
+      const adWrapSel = SDA_TOKEN_SEL + ', ' + MOJ_TOKEN_SEL + ', a';
+      queryTargets('img[src*="/ads/"], img[src*="jdbstatic.com/ads/"]').forEach(function (img) {
+        const p = (img.closest && img.closest(adWrapSel)) || img;
         hideAdContainerEl(p);
         if (p.parentElement && (p.parentElement.classList.contains('sda-content') || p.parentElement.id === 'magnets-content')) {
-          const wrap = p.closest('.sda-content, [class*="sda-"]');
+          const wrap = p.closest && p.closest(SDA_TOKEN_SEL);
           if (wrap) hideAdContainerEl(wrap);
         }
       });
     } catch (e) {}
 
-    // 根据「純推廣 / 纯推广 / 廣告 / 广告 / 推广 / 赞助商 / Sponsored / Ad」文本特征精准识别并隐藏广告容器（收窄选择器范围避免全页重扫描）
+    // 根据「純推廣 / 纯推广 / 廣告 / 广告 / 推广 / 赞助商 / Sponsored / Ad」文本特征精准识别并隐藏广告容器
     try {
       const PROMO_RE = /^(?:純推廣|纯推广|廣告|广告|推广|贊助商|赞助商|Sponsored|Ad)$/i;
-      document.querySelectorAll('.tag, .badge, [data-ad], [class*="moj-"], [class*="sda-"]').forEach(function (el) {
+      const promoScopeSel = '.tag, .badge, [data-ad], ' + MOJ_TOKEN_SEL + ', ' + SDA_TOKEN_SEL;
+      const promoCardSel = MOJ_TOKEN_SEL + ', ' + SDA_TOKEN_SEL + ', .item, .box, .notification, .message, .panel, .columns, div';
+      queryTargets(promoScopeSel).forEach(function (el) {
         const t = (el.textContent || '').trim();
         if (PROMO_RE.test(t)) {
-          const card = el.closest('.moj-content, [class*="moj-"], .sda-content, [class*="sda-"], .item, .box, .notification, .message, .panel, .columns, div') || el;
-          if (card && !card.classList.contains('video-detail') && !card.classList.contains('emby-detail-root') && !(card.id && card.id.startsWith('emby-'))) {
-            hideAdContainerEl(card);
+          const card = (el.closest && el.closest(promoCardSel)) || el;
+          if (card && !card.classList.contains('video-detail') && !card.classList.contains('emby-detail-root') && !isProtectedId(card.id)) {
+            if (!(card.querySelector && card.querySelector(PROTECT_AD_DESCENDANT_SEL))) {
+              hideAdContainerEl(card);
+            }
           }
         }
       });
@@ -30470,11 +30854,38 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return merged.slice(0, 4);
     }
 
-    function getOfficialJavdbTrailerUrl(code) {
+    function validateLazyOfficialEndpoint(rawAttr, baseHref) {
+      const raw = String(rawAttr || '').trim();
+      if (!raw) return '';
       try {
-        if (!isDetailPage()) return '';
+        const base = new URL(baseHref || (typeof location !== 'undefined' && location ? location.href : 'https://javdb.com/'));
+        const resolved = new URL(raw, base);
+        if (resolved.origin !== base.origin) return '';
+        if (!/^\/v\/[^/?#]+\/preview_url\/?$/i.test(resolved.pathname)) return '';
+        return resolved.href;
+      } catch (e) { return ''; }
+    }
+
+    function parseLazyOfficialResponse(contentType, bodyText, baseHref) {
+      const ct = String(contentType || '');
+      if (!/json/i.test(ct)) return '';
+      try {
+        const obj = JSON.parse(String(bodyText || ''));
+        const rawUrl = obj && typeof obj.url === 'string' ? obj.url.trim() : '';
+        if (!rawUrl) return '';
+        const base = baseHref || (typeof location !== 'undefined' && location ? location.href : 'https://javdb.com/');
+        const u = new URL(rawUrl, base);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+        return u.href;
+      } catch (e) { return ''; }
+    }
+
+    function getOfficialJavdbTrailerInfo(code) {
+      const out = { directUrl: '', lazyEndpoint: '' };
+      try {
+        if (!isDetailPage()) return out;
         const pageC = (typeof currentPageCode === 'function' ? currentPageCode() : '') || '';
-        if (pageC && normalizeTrailerCode(pageC) !== normalizeTrailerCode(code)) return '';
+        if (pageC && normalizeTrailerCode(pageC) !== normalizeTrailerCode(code)) return out;
         const box = document.querySelector('.preview-video-container');
         const candidates = [];
         const addCand = function (el) {
@@ -30493,18 +30904,96 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         for (let i = 0; i < candidates.length; i++) {
           const cont = candidates[i];
           const a = cont.querySelector ? cont.querySelector('a[href*=".mp4"], a[href*=".m3u8"]') : null;
-          if (a && a.href && /^https?:/i.test(a.href)) return a.href;
+          if (a && a.href && /^https?:/i.test(a.href)) {
+            out.directUrl = a.href;
+            return out;
+          }
           const v = (cont.tagName === 'VIDEO') ? cont : (cont.querySelector ? cont.querySelector('video') : null);
           if (v) {
             const vSrc = (v.getAttribute && v.getAttribute('src')) || v.src || '';
-            if (vSrc && /^https?:/i.test(vSrc)) return vSrc;
+            if (vSrc && /^https?:/i.test(vSrc)) {
+              out.directUrl = vSrc;
+              return out;
+            }
             const s = v.querySelector ? v.querySelector('source[src]') : null;
             const sSrc = s ? ((s.getAttribute && s.getAttribute('src')) || s.src || '') : '';
-            if (sSrc && /^https?:/i.test(sSrc)) return sSrc;
+            if (sSrc && /^https?:/i.test(sSrc)) {
+              out.directUrl = sSrc;
+              return out;
+            }
+            if (!out.lazyEndpoint && v.getAttribute) {
+              const ep = validateLazyOfficialEndpoint(v.getAttribute('data-url'));
+              if (ep) out.lazyEndpoint = ep;
+            }
+          }
+          if (!out.lazyEndpoint && cont.getAttribute) {
+            const ep2 = validateLazyOfficialEndpoint(cont.getAttribute('data-url'));
+            if (ep2) out.lazyEndpoint = ep2;
           }
         }
       } catch (e) {}
-      return '';
+      return out;
+    }
+
+    function getOfficialJavdbTrailerUrl(code) {
+      return getOfficialJavdbTrailerInfo(code).directUrl;
+    }
+
+    const lazyOfficialInFlight = new Map();
+    function fetchLazyOfficialTrailerUrl(cacheKey, endpoint) {
+      const validEp = validateLazyOfficialEndpoint(endpoint);
+      if (!validEp) return Promise.resolve('');
+      if (typeof isJavdbUserLoggedIn === 'function' && !isJavdbUserLoggedIn()) {
+        return Promise.resolve('');
+      }
+      const inFlightKey = cacheKey + '|' + validEp;
+      if (lazyOfficialInFlight.has(inFlightKey)) return lazyOfficialInFlight.get(inFlightKey);
+
+      const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      const csrfToken = csrfMeta ? (csrfMeta.getAttribute('content') || '') : '';
+      const headers = {
+        'Accept': 'application/json, text/plain, */*',
+        'X-Requested-With': 'XMLHttpRequest'
+      };
+      if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const reqP = fetch(validEp, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: headers,
+        signal: ac ? ac.signal : undefined
+      }).then(function (resp) {
+        if (!resp || !resp.ok) return '';
+        const ct = resp.headers ? (resp.headers.get('content-type') || '') : '';
+        if (!/json/i.test(ct)) return '';
+        return resp.text().then(function (txt) {
+          return parseLazyOfficialResponse(ct, txt);
+        });
+      }).catch(function () { return ''; });
+
+      const task = netTimeoutRace(reqP, 6000, 'HdTrailer.lazyOfficial').catch(function () {
+        try { if (ac) ac.abort(); } catch (e) {}
+        return '';
+      }).then(function (resolvedUrl) {
+        const now = Date.now();
+        const prev = resolveCache.get(cacheKey);
+        if (resolvedUrl) {
+          const item = cleanSource({ url: resolvedUrl, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
+          const next = Object.assign({ official: null, direct: null, dmm: null }, prev || {});
+          next.official = { sources: [item], expires: now + CACHE_TTL };
+          next.lazyOfficialMissUntil = 0;
+          resolveCache.set(cacheKey, next);
+        } else if (prev) {
+          prev.lazyOfficialMissUntil = now + 30000;
+        }
+        return resolvedUrl || '';
+      }).finally(function () {
+        if (lazyOfficialInFlight.get(inFlightKey) === task) lazyOfficialInFlight.delete(inFlightKey);
+      });
+
+      lazyOfficialInFlight.set(inFlightKey, task);
+      return task;
     }
 
     function buildStudioDirectSources(rawCode) {
@@ -30587,8 +31076,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return out;
     }
 
-    async function doResolve(rawCode, cacheKey, notify) {
+    async function doResolve(rawCode, cacheKey, notify, opts) {
       TrailerDiag.reset(cacheKey);
+      const allowLazyOfficial = !!(opts && opts.allowLazyOfficial);
       const code = normalizeTrailerCode(rawCode);
       const needsDmm = isDmmEligibleCode(code);
       const existingEntry = resolveCache.get(cacheKey);
@@ -30604,14 +31094,23 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         sources.push(cleanSource(item));
       };
 
-      // 1. JAVDB 页面现成原生预告片（0 延迟立即可用）
-      const officialUrl = getOfficialJavdbTrailerUrl(rawCode);
-      if (officialUrl) {
-        push({ url: officialUrl, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
+      // 1. JAVDB 页面现成原生预告片（0 延迟）；若为新版懒加载 data-url=/v/{slug}/preview_url，仅在用户主动打开播放器且已登录时并发按需解析 (#186)
+      const officialInfo = getOfficialJavdbTrailerInfo(rawCode);
+      let lazyOfficialTask = null;
+      if (officialInfo.directUrl) {
+        push({ url: officialInfo.directUrl, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
         notify(sources);
       } else if (cachedOfficial && cachedOfficial.length) {
         cachedOfficial.forEach(push);
         notify(sources);
+      } else if (allowLazyOfficial && officialInfo.lazyEndpoint && (!existingEntry || !existingEntry.lazyOfficialMissUntil || existingEntry.lazyOfficialMissUntil <= now)) {
+        lazyOfficialTask = fetchLazyOfficialTrailerUrl(cacheKey, officialInfo.lazyEndpoint).then(function (u) {
+          if (u) {
+            push({ url: u, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
+            notify(sources);
+          }
+          return u;
+        });
       }
 
       // 2. 无码厂商官方直链
@@ -30673,6 +31172,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         } catch (e) {}
       }
 
+      if (lazyOfficialTask) {
+        try { await lazyOfficialTask; } catch (e) {}
+      }
+
       const finalOut = sources.map(cleanSource);
       // 分来源缓存：只有对应来源自身取得已验证线路时才缓存；绝不用原生预告的成功掩盖 DMM 失败 (#174)
       const cacheable = finalOut.filter(function (s) { return s.url.indexOf('blob:') !== 0; });
@@ -30690,7 +31193,8 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           : (prevEntry && prevEntry.direct && prevEntry.direct.expires > writeNow ? prevEntry.direct : null),
         dmm: (dmmBucketSources.length && dmmBucketSources.some(function (s) { return !s.unverified; }))
           ? { sources: dmmBucketSources, expires: writeNow + CACHE_TTL }
-          : null
+          : null,
+        lazyOfficialMissUntil: (prevEntry && prevEntry.lazyOfficialMissUntil > writeNow) ? prevEntry.lazyOfficialMissUntil : 0
       };
       if (nextEntry.official || nextEntry.direct || nextEntry.dmm) {
         resolveCache.set(cacheKey, nextEntry);
@@ -30702,9 +31206,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       return finalOut;
     }
 
-    function resolve(rawCode, onUpdate) {
+    function resolve(rawCode, onUpdate, opts) {
       const key = normalizeTrailerCode(rawCode) || String(rawCode || '').trim().toUpperCase();
       if (!key) return Promise.resolve([]);
+      const allowLazyOfficial = !!(opts && opts.allowLazyOfficial);
       const needsDmm = isDmmEligibleCode(key);
       const cached = resolveCache.get(key);
       if (cached) {
@@ -30717,7 +31222,17 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (hasAnyFresh && dmmSatisfied) {
           const copy = combineCachedBuckets(freshOfficial, freshDirect, freshDmm, rawCode);
           if (onUpdate && copy.length) onUpdate(copy);
-          return Promise.resolve(copy);
+          const offInfo = allowLazyOfficial ? getOfficialJavdbTrailerInfo(rawCode) : { directUrl: '', lazyEndpoint: '' };
+          const shouldTryLazy = allowLazyOfficial && !offInfo.directUrl && !(freshOfficial && freshOfficial.length) &&
+            !!offInfo.lazyEndpoint && (!cached.lazyOfficialMissUntil || cached.lazyOfficialMissUntil <= now);
+          if (!shouldTryLazy) return Promise.resolve(copy);
+          return fetchLazyOfficialTrailerUrl(key, offInfo.lazyEndpoint).then(function (u) {
+            if (!u) return copy;
+            const officialItem = cleanSource({ url: u, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
+            const merged = copy.some(function (s) { return s.url === officialItem.url; }) ? copy : [officialItem].concat(copy);
+            if (onUpdate && merged.length) onUpdate(merged);
+            return merged;
+          });
         }
       }
       const existing = inFlightMap.get(key);
@@ -30726,6 +31241,26 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           try { onUpdate(existing._lastSnapshot.map(cleanSource)); } catch (e) {}
         }
         if (onUpdate && existing._addListener) existing._addListener(onUpdate);
+        const offInfo = allowLazyOfficial ? getOfficialJavdbTrailerInfo(rawCode) : { directUrl: '', lazyEndpoint: '' };
+        if (allowLazyOfficial && !offInfo.directUrl && offInfo.lazyEndpoint) {
+          const lazyP = fetchLazyOfficialTrailerUrl(key, offInfo.lazyEndpoint).then(function (u) {
+            if (u && onUpdate) {
+              const item = cleanSource({ url: u, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' });
+              const baseSnap = (existing._lastSnapshot || []).map(cleanSource);
+              const nextSnap = baseSnap.some(function (s) { return s.url === item.url; }) ? baseSnap : [item].concat(baseSnap);
+              try { onUpdate(nextSnap); } catch (e) {}
+            }
+            return u;
+          });
+          return Promise.all([existing, lazyP]).then(function (pair) {
+            const list = pair[0].map(cleanSource);
+            const u = pair[1];
+            if (u && !list.some(function (s) { return s.url === u; })) {
+              list.unshift(cleanSource({ url: u, label: 'JAVDB 官方预告片', quality: 'hmb', source: 'official' }));
+            }
+            return list;
+          });
+        }
         return existing.then(function (list) { return list.map(cleanSource); });
       }
       const listeners = [];
@@ -30736,7 +31271,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         if (task) task._lastSnapshot = snap;
         listeners.forEach(function (fn) { try { fn(snap); } catch (e) {} });
       };
-      task = doResolve(rawCode, key, notify).finally(function () {
+      task = doResolve(rawCode, key, notify, { allowLazyOfficial: allowLazyOfficial }).finally(function () {
         if (inFlightMap.get(key) === task) inFlightMap.delete(key);
       });
       task._lastSnapshot = null;
@@ -30747,7 +31282,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
     function prefetch(rawCode) {
       if (!rawCode || !isPluginEnabled('hdTrailer')) return;
-      resolve(rawCode, null).catch(function () {});
+      resolve(rawCode, null, { allowLazyOfficial: false }).catch(function () {});
     }
 
     function isDmmMediaUrl(url) {
@@ -30767,6 +31302,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         let done = false;
         let req = null;
         const isHls = /\.m3u8(?:[?#]|$)/i.test(url);
+        let isSameOrigin = false;
+        try {
+          if (typeof location !== 'undefined' && location && location.origin) {
+            isSameOrigin = new URL(url, location.href).origin === location.origin;
+          }
+        } catch (e) {}
         const abortRaw = function () { try { if (req && req.abort) req.abort(); } catch (e) {} };
         const finish = function (val) {
           if (done) return;
@@ -30787,7 +31328,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             url: url,
             headers: headers,
             timeout: 5500,
-            anonymous: true,
+            anonymous: !isSameOrigin,
             onreadystatechange: function (r) {
               if (done || !r || r.readyState < 2 || !r.status) return;
               if (r.status === 200 || r.status === 206) {
@@ -30885,11 +31426,18 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           if (context.rangeStart !== undefined && context.rangeEnd !== undefined) {
             headers['Range'] = 'bytes=' + context.rangeStart + '-' + (context.rangeEnd - 1);
           }
+          let isSameOrigin = false;
+          try {
+            if (typeof location !== 'undefined' && location && location.origin) {
+              isSameOrigin = new URL(url, location.href).origin === location.origin;
+            }
+          } catch (e) {}
           this.loader = xhr({
             method: 'GET',
             url: url,
             responseType: isBin ? 'arraybuffer' : 'text',
             timeout: 20000,
+            anonymous: !isSameOrigin,
             headers: headers,
             onprogress: function (ev) {
               if (reqId !== this.requestId || st.aborted) return;
@@ -30998,6 +31546,122 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }, 10000);
     }
 
+    function parseHlsAttrList(raw) {
+      const attrs = {};
+      const str = String(raw || '');
+      const re = /([A-Z0-9-]+)=("(?:[^"\\]|\\.)*"|[^,]*)/gi;
+      let m;
+      while ((m = re.exec(str)) !== null) {
+        let val = m[2].trim();
+        if (val.length >= 2 && val.charAt(0) === '"' && val.charAt(val.length - 1) === '"') {
+          val = val.slice(1, -1).replace(/\\(.)/g, '$1');
+        }
+        attrs[m[1].toUpperCase()] = val;
+      }
+      return attrs;
+    }
+
+    function parseHlsByteRange(raw, prevOffset) {
+      const m = String(raw || '').trim().match(/^(\d+)(?:@(\d+))?$/);
+      if (!m) return null;
+      const len = parseInt(m[1], 10);
+      if (!isFinite(len) || len <= 0) return null;
+      const start = m[2] !== undefined ? parseInt(m[2], 10) : (prevOffset || 0);
+      return { start: start, end: start + len - 1, nextOffset: start + len };
+    }
+
+    function parseHlsHexIv(ivRaw) {
+      const hex = String(ivRaw || '').trim().replace(/^0x/i, '');
+      if (!/^[0-9a-f]{1,32}$/i.test(hex)) throw new Error('HLS 加密 IV 格式无效');
+      const padded = hex.padStart(32, '0');
+      const out = new Uint8Array(16);
+      for (let i = 0; i < 16; i++) {
+        out[i] = parseInt(padded.slice(i * 2, i * 2 + 2), 16);
+      }
+      return out;
+    }
+
+    function buildHlsSeqIv(seq) {
+      const out = new Uint8Array(16);
+      const dv = new DataView(out.buffer);
+      const n = Math.max(0, Math.floor(Number(seq) || 0));
+      const hi = Math.floor(n / 0x100000000);
+      const lo = n >>> 0;
+      dv.setUint32(8, hi, false);
+      dv.setUint32(12, lo, false);
+      return out;
+    }
+
+    function parseHlsMediaPlaylist(plText, plUrl) {
+      const resolveRel = function (base, rel) { try { return new URL(rel.trim(), base).href; } catch (e) { return rel.trim(); } };
+      let mediaSequence = 0;
+      let currentKey = null;
+      let currentMap = null;
+      let nextByteRange = null;
+      let prevByteOffset = 0;
+      let hasInitMap = false;
+      const segments = [];
+      const lines = String(plText || '').split(/\r?\n/);
+
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i].trim();
+        if (!ln) continue;
+        if (ln.indexOf('#EXT-X-MEDIA-SEQUENCE:') === 0) {
+          const seq = parseInt(ln.slice('#EXT-X-MEDIA-SEQUENCE:'.length).trim(), 10);
+          if (isFinite(seq) && seq >= 0) mediaSequence = seq;
+          continue;
+        }
+        if (ln.indexOf('#EXT-X-KEY:') === 0) {
+          const attrs = parseHlsAttrList(ln.slice('#EXT-X-KEY:'.length));
+          const method = String(attrs.METHOD || 'NONE').toUpperCase();
+          if (method === 'NONE') {
+            currentKey = null;
+          } else if (method === 'AES-128') {
+            const kf = attrs.KEYFORMAT ? String(attrs.KEYFORMAT).toLowerCase() : 'identity';
+            if (kf !== 'identity') {
+              return { mediaSequence: mediaSequence, segments: [], hasInitMap: hasInitMap, unsupportedMethod: method + ' (' + attrs.KEYFORMAT + ')' };
+            }
+            if (!attrs.URI) throw new Error('HLS 加密清单缺少密钥 URI');
+            currentKey = { method: 'AES-128', uri: resolveRel(plUrl, attrs.URI), ivHex: attrs.IV || '' };
+          } else {
+            return { mediaSequence: mediaSequence, segments: [], hasInitMap: hasInitMap, unsupportedMethod: method };
+          }
+          continue;
+        }
+        if (ln.indexOf('#EXT-X-MAP:') === 0) {
+          const attrs = parseHlsAttrList(ln.slice('#EXT-X-MAP:'.length));
+          if (attrs.URI) {
+            const br = attrs.BYTERANGE ? parseHlsByteRange(attrs.BYTERANGE, 0) : null;
+            currentMap = {
+              uri: resolveRel(plUrl, attrs.URI),
+              byteRange: br,
+              key: (currentKey && currentKey.method === 'AES-128' && currentKey.ivHex) ? currentKey : null
+            };
+            hasInitMap = true;
+          }
+          continue;
+        }
+        if (ln.indexOf('#EXT-X-BYTERANGE:') === 0) {
+          const br = parseHlsByteRange(ln.slice('#EXT-X-BYTERANGE:'.length), prevByteOffset);
+          if (br) {
+            nextByteRange = br;
+            prevByteOffset = br.nextOffset;
+          }
+          continue;
+        }
+        if (ln.charAt(0) === '#') continue;
+        segments.push({
+          url: resolveRel(plUrl, ln),
+          seq: mediaSequence + segments.length,
+          key: currentKey,
+          map: currentMap,
+          byteRange: nextByteRange
+        });
+        nextByteRange = null;
+      }
+      return { mediaSequence: mediaSequence, segments: segments, hasInitMap: hasInitMap, unsupportedMethod: '' };
+    }
+
     async function downloadRouteMedia(route, code, onProgress, signal) {
       const safeName = (String(code || 'trailer') + '-' + String(route.label || 'HD')).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 72);
       const xhr = __gmRawXhr || GM_xmlhttpRequest;
@@ -31009,11 +31673,18 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           if (signal) signal.addEventListener('abort', onAb, { once: true });
           const hdrs = Object.assign({ 'Accept': '*/*' }, extraHeaders || {});
           if (isDmmMediaUrl(u)) hdrs['Referer'] = 'https://www.dmm.co.jp/';
+          let isSameOrigin = false;
+          try {
+            if (typeof location !== 'undefined' && location && location.origin) {
+              isSameOrigin = new URL(u, location.href).origin === location.origin;
+            }
+          } catch (e) {}
           h = xhr({
             method: 'GET',
             url: u,
             responseType: 'arraybuffer',
             timeout: 180000,
+            anonymous: !isSameOrigin,
             headers: hdrs,
             onprogress: function (ev) {
               if (!route.isHls && ev && ev.total > 0 && onProgress) {
@@ -31048,7 +31719,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         return;
       }
 
-      // HLS 分片并发下载合并
+      // HLS 分片并发下载合并（支持 #EXT-X-MAP 初始化分片、#EXT-X-BYTERANGE 与标准 AES-128 Web Crypto 解密） (#146)
       const resolveRel = function (base, rel) { try { return new URL(rel.trim(), base).href; } catch (e) { return rel.trim(); } };
       let plUrl = route.url;
       let plText = new TextDecoder('utf-8').decode(await fetchBytes(plUrl, { 'Accept': 'application/vnd.apple.mpegurl,*/*' }));
@@ -31075,27 +31746,85 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         plUrl = bestUrl;
         plText = new TextDecoder('utf-8').decode(await fetchBytes(plUrl, { 'Accept': 'application/vnd.apple.mpegurl,*/*' }));
       }
-      const segUrls = [];
-      plText.split(/\r?\n/).forEach(function (ln) {
-        const t = ln.trim();
-        if (t && t.charAt(0) !== '#') segUrls.push(resolveRel(plUrl, t));
-      });
-      if (!segUrls.length || segUrls.length > 1500) throw new Error('HLS 分片异常 (' + segUrls.length + ')');
-      const chunks = new Array(segUrls.length);
+
+      const parsed = parseHlsMediaPlaylist(plText, plUrl);
+      if (parsed.unsupportedMethod) {
+        throw new Error('该 HLS 流采用暂不支持的加密方式 (' + parsed.unsupportedMethod + ')，无法直接下载');
+      }
+      const segments = parsed.segments;
+      if (!segments.length || segments.length > 1500) throw new Error('HLS 分片异常 (' + segments.length + ')');
+
+      const needsDecrypt = segments.some(function (s) { return !!(s.key && s.key.method === 'AES-128'); });
+      if (needsDecrypt && (typeof crypto === 'undefined' || !crypto.subtle || typeof crypto.subtle.importKey !== 'function')) {
+        throw new Error('当前环境不支持 Web Crypto 解密 (AES-128)，无法下载加密 HLS');
+      }
+
+      const keyCache = new Map();
+      const getCryptoKey = function (keyUri) {
+        if (keyCache.has(keyUri)) return keyCache.get(keyUri);
+        const p = fetchBytes(keyUri).then(function (keyBytes) {
+          if (!keyBytes || keyBytes.byteLength !== 16) {
+            throw new Error('HLS 密钥长度异常 (' + (keyBytes ? keyBytes.byteLength : 0) + ' 字节)');
+          }
+          return crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
+        });
+        keyCache.set(keyUri, p);
+        return p;
+      };
+
+      const decryptBytes = async function (rawBytes, keyInfo, seq) {
+        if (!keyInfo || keyInfo.method !== 'AES-128') return rawBytes;
+        const cryptoKey = await getCryptoKey(keyInfo.uri);
+        const iv = keyInfo.ivHex ? parseHlsHexIv(keyInfo.ivHex) : buildHlsSeqIv(seq);
+        const plainBuf = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: iv }, cryptoKey, rawBytes);
+        return new Uint8Array(plainBuf);
+      };
+
+      const mapCache = new Map();
+      const getMapBytes = function (mapInfo) {
+        const mKey = mapInfo.uri + '|' + (mapInfo.byteRange ? (mapInfo.byteRange.start + '-' + mapInfo.byteRange.end) : '');
+        if (mapCache.has(mKey)) return mapCache.get(mKey);
+        const hdrs = mapInfo.byteRange ? { 'Range': 'bytes=' + mapInfo.byteRange.start + '-' + mapInfo.byteRange.end } : null;
+        const p = fetchBytes(mapInfo.uri, hdrs).then(function (raw) {
+          return mapInfo.key ? decryptBytes(raw, mapInfo.key, 0) : raw;
+        });
+        mapCache.set(mKey, p);
+        return p;
+      };
+
+      const chunks = new Array(segments.length);
       let cursor = 0;
       let doneCnt = 0;
-      const workers = Array.from({ length: Math.min(4, segUrls.length) }, async function () {
-        while (cursor < segUrls.length) {
+      const workers = Array.from({ length: Math.min(4, segments.length) }, async function () {
+        while (cursor < segments.length) {
           const myIdx = cursor++;
           if (signal && signal.aborted) throw new Error('已取消');
-          chunks[myIdx] = await fetchBytes(segUrls[myIdx]);
+          const seg = segments[myIdx];
+          const hdrs = seg.byteRange ? { 'Range': 'bytes=' + seg.byteRange.start + '-' + seg.byteRange.end } : null;
+          const raw = await fetchBytes(seg.url, hdrs);
+          chunks[myIdx] = seg.key ? await decryptBytes(raw, seg.key, seg.seq) : raw;
           doneCnt++;
-          if (onProgress) onProgress(Math.min(99, Math.round((doneCnt / segUrls.length) * 100)));
+          if (onProgress) onProgress(Math.min(99, Math.round((doneCnt / segments.length) * 100)));
         }
       });
       await Promise.all(workers);
-      const isFmp4 = /\.(?:m4s|mp4)(?:[?#]|$)/i.test(segUrls[0]);
-      saveBlobDownload(new Blob(chunks, { type: isFmp4 ? 'video/mp4' : 'video/mp2t' }), safeName + (isFmp4 ? '.mp4' : '.ts'));
+
+      const outParts = [];
+      let lastMapId = '';
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        if (seg.map) {
+          const mId = seg.map.uri + '|' + (seg.map.byteRange ? (seg.map.byteRange.start + '-' + seg.map.byteRange.end) : '');
+          if (mId !== lastMapId) {
+            outParts.push(await getMapBytes(seg.map));
+            lastMapId = mId;
+          }
+        }
+        outParts.push(chunks[i]);
+      }
+
+      const isFmp4 = parsed.hasInitMap || /\.(?:m4s|mp4|cmf[av])(?:[?#]|$)/i.test(segments[0].url);
+      saveBlobDownload(new Blob(outParts, { type: isFmp4 ? 'video/mp4' : 'video/mp2t' }), safeName + (isFmp4 ? '.mp4' : '.ts'));
     }
 
     function getDetailPosterUrl() {
@@ -31185,6 +31914,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const dlTxt = overlay.querySelector('#jhsTrDlTxt');
       const pipBtn = overlay.querySelector('#jhsTrPip');
       const wideBtn = overlay.querySelector('#jhsTrWide');
+      const closeBtn = overlay.querySelector('#jhsTrClose');
       const autoBox = overlay.querySelector('#jhsTrAuto');
       const embedEl = overlay.querySelector('#jhsTrEmbed');
       // 嵌入线路：只在所有直连线路都不可用时才自动选中；不能下载、不能画中画
@@ -31213,6 +31943,16 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const diagKey = normalizeTrailerCode(code) || code.toUpperCase();
       const posKey = 'jhs_hd_tr_pos_' + diagKey;
 
+      const syncCardLiquidGlass = function () {
+        if (!closed && typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(card);
+      };
+      const onCardTransitionEnd = function (e) {
+        if (closed || !e || e.target !== card || e.propertyName !== 'width') return;
+        requestAnimationFrame(syncCardLiquidGlass);
+      };
+      card.addEventListener('transitionend', onCardTransitionEnd);
+      card.addEventListener('transitioncancel', onCardTransitionEnd);
+
       const updateDiagBanner = function () {
         if (!diagBarEl || closed) return;
         const cur = sources[curIdx];
@@ -31223,6 +31963,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           diagBarEl.style.display = 'none';
           diagBarEl.innerHTML = '';
           card.classList.remove('has-diag-bar');
+          requestAnimationFrame(syncCardLiquidGlass);
           return;
         }
         const info = getDiagInfo(directList.length ? 'play-failed' : 'no-source', diagKey);
@@ -31243,6 +31984,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
         diagBarEl.style.display = 'flex';
         card.classList.add('has-diag-bar');
+        requestAnimationFrame(syncCardLiquidGlass);
       };
 
       const destroyHls = function () {
@@ -31294,8 +32036,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           video.load();
           embedEl.src = 'about:blank';
         } catch (e) {}
+        card.removeEventListener('transitionend', onCardTransitionEnd);
+        card.removeEventListener('transitioncancel', onCardTransitionEnd);
         overlay.remove();
         document.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('blur', onWinBlur);
+        window.removeEventListener('focus', onWinFocus);
         if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.resume();
         if (activeSession && activeSession.overlay === overlay) activeSession = null;
       };
@@ -31388,6 +32134,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           embedEl.style.display = 'none';
           embedEl.src = 'about:blank';
         }
+        if (closeBtn) closeBtn.classList.remove('is-embed-focus');
         if (diagBarEl) {
           diagBarEl.style.display = 'none';
           diagBarEl.innerHTML = '';
@@ -31395,6 +32142,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         card.classList.remove('has-diag-bar');
         video.style.display = '';
         dlBtn.disabled = false;
+        hintEl.textContent = '空格播放/暂停 · 方向键快进/调音量 · Enter 全屏';
         if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') pipBtn.style.display = '';
       };
 
@@ -31409,7 +32157,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         stateEl.style.display = 'none';
         embedEl.style.display = '';
         if (embedEl.getAttribute('src') !== route.url) embedEl.src = route.url;
-        hintEl.innerHTML = '由 javspyl.eu.org 在线解析播放 · <a href="' + escapeAttr(route.url) + '" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">新标签打开</a>';
+        hintEl.innerHTML = '由 javspyl.eu.org 在线解析播放 · 嵌入页获焦后 Esc 会被拦截，请点右上角 × 或弹窗外关闭 · <a href="' + escapeAttr(route.url) + '" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">新标签打开</a>';
         updateDiagBanner();
       };
 
@@ -31606,6 +32354,13 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         card.classList.toggle('is-wide', nextWide);
         wideBtn.querySelector('span:last-child').textContent = nextWide ? '标准' : '宽屏';
         try { if (typeof GM_setValue === 'function') GM_setValue('jhs_hd_tr_wide', nextWide); } catch (e) {}
+        if (typeof LiquidGlass !== 'undefined') {
+          const rawDur = (getComputedStyle(card).transitionDuration || '0s').split(',')[0].trim();
+          const durVal = parseFloat(rawDur);
+          if (!isFinite(durVal) || durVal <= 0) {
+            requestAnimationFrame(syncCardLiquidGlass);
+          }
+        }
       });
 
       dlBtn.addEventListener('click', async function () {
@@ -31679,13 +32434,31 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
         }
       };
 
+      // 跨域 iframe 获取焦点时浏览器会阻断父文档 Esc 按键，高亮右上角关闭按钮引导点击退出 (#144)
+      const onWinBlur = function () {
+        if (closed) return;
+        setTimeout(function () {
+          if (closed) return;
+          const cur = sources[curIdx];
+          if (cur && cur.embed && document.activeElement === embedEl && closeBtn) {
+            closeBtn.classList.add('is-embed-focus');
+          }
+        }, 0);
+      };
+      const onWinFocus = function () {
+        if (closeBtn) closeBtn.classList.remove('is-embed-focus');
+      };
+
       document.addEventListener('keydown', onKeyDown, true);
+      window.addEventListener('blur', onWinBlur);
+      window.addEventListener('focus', onWinFocus);
       overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(); });
-      overlay.querySelector('#jhsTrClose').addEventListener('click', closeModal);
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+      if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(card);
 
       activeSession = { overlay: overlay, close: closeModal };
 
-      resolve(code, onReceiveSources).then(function (finalList) {
+      resolve(code, onReceiveSources, { allowLazyOfficial: true }).then(function (finalList) {
         if (closed) return;
         resolutionDone = true;
         onReceiveSources(finalList);
@@ -31918,9 +32691,48 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
     },
 
+    async _deleteDbCache(key) {
+      if (!key) return;
+      if (typeof FAV !== 'undefined' && typeof FAV.dbDeleteMeta === 'function') {
+        try {
+          await FAV.dbDeleteMeta('jhs_prev_' + key);
+        } catch (e) {}
+      }
+    },
+
+    async invalidateCache(code, siteId) {
+      if (!code) return;
+      const normCode = String(code).trim().toUpperCase();
+      if (!normCode) return;
+      if (siteId) {
+        const siteKey = normCode + ':' + siteId;
+        this.cache.delete(siteKey);
+        this.cache.delete(normCode);
+        await Promise.all([
+          this._deleteDbCache(siteKey),
+          this._deleteDbCache(normCode)
+        ]);
+        return;
+      }
+      this.cache.delete(normCode);
+      const delTasks = [this._deleteDbCache(normCode)];
+      const sites = getPreviewSiteConfigs();
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i];
+        if (!s || !s.id) continue;
+        const sk = normCode + ':' + s.id;
+        this.cache.delete(sk);
+        delTasks.push(this._deleteDbCache(sk));
+      }
+      await Promise.all(delTasks);
+    },
+
     async fetch(code, force) {
       if (!code) return { status: 'no-data' };
       const normCode = String(code).trim().toUpperCase();
+      if (force) {
+        await this.invalidateCache(normCode);
+      }
       // 1. L1 内存镜像缓存
       if (!force && this.cache.has(normCode)) {
         const c = this.cache.get(normCode);
@@ -32035,6 +32847,9 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (!code || !siteId) return { status: 'no-data' };
       const normCode = String(code).trim().toUpperCase();
       const cacheKey = normCode + ':' + siteId;
+      if (force) {
+        await this.invalidateCache(normCode, siteId);
+      }
       // 1. L1 内存镜像缓存
       if (!force && this.cache.has(cacheKey)) {
         const c = this.cache.get(cacheKey);
@@ -32069,6 +32884,10 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
             const out = { status: 'success', img: res.img, gallery: res.gallery || [res.img], source: s.name, siteId: s.id };
             memCacheSetCapped(self.cache, cacheKey, out, 400);
             self._saveDbCache(cacheKey, out);
+            if (force) {
+              memCacheSetCapped(self.cache, normCode, out, 400);
+              self._saveDbCache(normCode, out);
+            }
             return out;
           }
         } catch (e) {
@@ -32598,6 +33417,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
               '<button type="button" class="pm-tool-btn pm-btn-zoom-in" title="放大 (+)">+</button>' +
               '<button type="button" class="pm-tool-btn pm-btn-zoom-reset" title="重置缩放 (0)">↺</button>' +
               '<button type="button" class="pm-tool-btn pm-btn-original" title="100% 原始比例">1:1</button>' +
+              '<button type="button" class="pm-tool-btn pm-btn-refresh" title="清除该番号缓存并重新嗅探预览图"><span class="material-symbols-outlined" style="font-size:15px;">refresh</span><span class="pm-refresh-txt">重新嗅探</span></button>' +
             '</div>' +
             '<button type="button" class="pm-close-btn" title="关闭 (Esc)">✕</button>' +
           '</div>' +
@@ -32627,6 +33447,12 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
       document.body.appendChild(m);
       this.modalEl = m;
+      if (typeof LiquidGlass !== 'undefined') {
+        const topBarEl = m.querySelector('.pm-top-bar');
+        const sitesBarEl = m.querySelector('.pm-sites-bar');
+        if (topBarEl) LiquidGlass.ensureApplied(topBarEl);
+        if (sitesBarEl) LiquidGlass.ensureApplied(sitesBarEl);
+      }
 
       const viewport = m.querySelector('#pm-viewport');
       const mainImg = m.querySelector('#pm-main-image');
@@ -32636,6 +33462,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       const btnZoomOut = m.querySelector('.pm-btn-zoom-out');
       const btnZoomReset = m.querySelector('.pm-btn-zoom-reset');
       const btnOriginal = m.querySelector('.pm-btn-original');
+      const btnRefresh = m.querySelector('.pm-btn-refresh');
 
       function updateTransform(animate) {
         if (!mainImg) return;
@@ -32694,6 +33521,29 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       }
       bindThumbnailClicks();
 
+      function applyGalleryResult(res, targetBtn) {
+        if (targetBtn) {
+          siteBtns.forEach(function (b) { b.classList.remove('is-active'); });
+          targetBtn.classList.add('is-active');
+        } else if (res && res.siteId) {
+          siteBtns.forEach(function (b) {
+            b.classList.toggle('is-active', b.getAttribute('data-site-id') === res.siteId);
+          });
+        }
+        images = Array.isArray(res.gallery) && res.gallery.length ? res.gallery : [res.img];
+        activeIdx = 0;
+        const strip = m.querySelector('#pm-gallery-strip');
+        if (strip) {
+          strip.innerHTML = images.map(function (src, i) {
+            return '<img class="pm-gallery-thumb' + (i === 0 ? ' is-active' : '') + '" referrerpolicy="no-referrer" src="' + escapeAttr(src) + '" data-idx="' + i + '" draggable="false">';
+          }).join('');
+          bindThumbnailClicks();
+        }
+        mainImg.src = images[0];
+        if (countBadge) countBadge.textContent = '1 / ' + images.length;
+        resetZoom();
+      }
+
       // 外部预览站点切换事件（带代数守卫防止慢源迟到回包覆盖最新选择）
       const siteBtns = m.querySelectorAll('.pm-site-btn');
       siteBtns.forEach(function (btn) {
@@ -32705,6 +33555,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
 
           const mySwitchSeq = ++switchSeq;
           siteBtns.forEach(function (b) { b.classList.remove('is-loading'); });
+          if (btnRefresh) btnRefresh.classList.remove('is-loading');
           btn.classList.add('is-loading');
 
           try {
@@ -32714,21 +33565,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
               return;
             }
             if (res && res.status === 'success' && res.img) {
-              siteBtns.forEach(function (b) { b.classList.remove('is-active'); });
-              btn.classList.add('is-active');
-
-              images = Array.isArray(res.gallery) && res.gallery.length ? res.gallery : [res.img];
-              activeIdx = 0;
-              const strip = m.querySelector('#pm-gallery-strip');
-              if (strip) {
-                strip.innerHTML = images.map(function (src, i) {
-                  return '<img class="pm-gallery-thumb' + (i === 0 ? ' is-active' : '') + '" referrerpolicy="no-referrer" src="' + escapeAttr(src) + '" data-idx="' + i + '" draggable="false">';
-                }).join('');
-                bindThumbnailClicks();
-              }
-              mainImg.src = images[0];
-              if (countBadge) countBadge.textContent = '1 / ' + images.length;
-              resetZoom();
+              applyGalleryResult(res, btn);
               if (typeof showToast === 'function') {
                 showToast('已切换至 ' + (res.source || targetSiteId) + ' 预览图（共 ' + images.length + ' 张）');
               }
@@ -32748,6 +33585,50 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
           }
         });
       });
+
+      // 手动重新嗅探：主动清除 L1/L2 旧缓存并强制重新拉取当前图源（无选中图源时按顺序重嗅全部启用站点） (#118)
+      if (btnRefresh) {
+        btnRefresh.addEventListener('click', async function (e) {
+          e.stopPropagation();
+          if (btnRefresh.classList.contains('is-loading')) return;
+          const mySwitchSeq = ++switchSeq;
+          siteBtns.forEach(function (b) { b.classList.remove('is-loading'); });
+          btnRefresh.classList.add('is-loading');
+          btnRefresh.disabled = true;
+          const txtEl = btnRefresh.querySelector('.pm-refresh-txt');
+          if (txtEl) txtEl.textContent = '嗅探中…';
+
+          const activeBtn = m.querySelector('.pm-site-btn.is-active');
+          const curSiteId = activeBtn ? activeBtn.getAttribute('data-site-id') : '';
+          try {
+            const res = curSiteId
+              ? await PreviewSys.fetchFromSite(curSiteId, code, true)
+              : await PreviewSys.fetch(code, true);
+            if (mySwitchSeq !== switchSeq || ModalView._sessionSeq !== openSessionSeq || ModalView.modalEl !== m || !document.body.contains(m)) {
+              return;
+            }
+            if (res && res.status === 'success' && res.img) {
+              applyGalleryResult(res, curSiteId ? activeBtn : null);
+              if (typeof showToast === 'function') {
+                showToast('已重新嗅探 ' + (res.source || curSiteId || '预览图') + '（共 ' + images.length + ' 张）');
+              }
+            } else {
+              if (typeof showToast === 'function') {
+                showToast('重新嗅探未能获取到预览图（已清除旧缓存）');
+              }
+            }
+          } catch (err) {
+            if (mySwitchSeq === switchSeq && ModalView._sessionSeq === openSessionSeq && ModalView.modalEl === m && document.body.contains(m)) {
+              log('重新嗅探预览图异常: ' + (err && err.message ? err.message : err));
+              if (typeof showToast === 'function') showToast('重新嗅探失败，请稍后重试');
+            }
+          } finally {
+            btnRefresh.classList.remove('is-loading');
+            btnRefresh.disabled = false;
+            if (txtEl) txtEl.textContent = '重新嗅探';
+          }
+        });
+      }
 
       // 滚轮缩放：以鼠标位置为中心平滑缩放
       viewport.addEventListener('wheel', function (e) {
@@ -33003,6 +33884,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       if (this.anchorBtn) {
         this.reposition(this.anchorBtn, finalW, finalH + 38);
       }
+      if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(this.pop);
     },
 
     reposition: function (btn, popW, popH) {
@@ -33112,6 +33994,7 @@ html.emby-skin.emby-style-liquid .cover-modal-base {
       this.pop.style.display = 'block';
       void this.pop.offsetWidth;
       this.pop.classList.add('is-visible');
+      if (typeof LiquidGlass !== 'undefined') LiquidGlass.ensureApplied(this.pop);
 
       if (this.loadingEl) this.loadingEl.style.display = 'flex';
       if (this.errorEl) this.errorEl.style.display = 'none';
@@ -36620,7 +37503,11 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
       syncSettingsControls();
       updateToggle();
       const styleNames = { emby: 'EMBY经典', glass: '毛玻璃', liquid: '液态玻璃' };
-      showToast('视觉风格已切换为：' + (styleNames[nextStyle] || nextStyle));
+      if (nextStyle === 'liquid' && !supportsLiquidGlassRefraction()) {
+        showToast('当前浏览器非 Chromium 内核，液态玻璃已自动回退为毛玻璃风格');
+      } else {
+        showToast('视觉风格已切换为：' + (styleNames[nextStyle] || nextStyle));
+      }
     });
     document.body.appendChild(btn);
     updateToggle();
@@ -36641,7 +37528,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     }
     const curStyle = localStorage.getItem(SET_KEYS.style) || 'emby';
     const styleNames = { emby: 'EMBY经典', glass: '毛玻璃', liquid: '液态玻璃' };
-    const styleLabel = styleNames[curStyle] || curStyle;
+    const styleLabel = (curStyle === 'liquid' && !supportsLiquidGlassRefraction()) ? '毛玻璃(回退)' : (styleNames[curStyle] || curStyle);
     if (tip) tip.textContent = enabled
       ? 'Emby 皮肤：开（左键开关/右键切风格：' + styleLabel + '）· v' + (typeof VERSION !== 'undefined' ? VERSION : '?')
       : 'Emby 皮肤：关（左键开启）· v' + (typeof VERSION !== 'undefined' ? VERSION : '?');
@@ -36662,9 +37549,17 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     try { dfUnbindGlobalListeners(); } catch (e) {}
     try { if (typeof LiquidGlass !== 'undefined') LiquidGlass.clear(); } catch (e) {}
     appliedStyleTheme = null;
+    applyStyleTheme._warnedLiquidFallback = false;
     clearTimeout(applyStyleTheme._t);
     try { unbindRankingClickGuard(); } catch (e) {}
     try {
+      clearTimeout(hideJavdbAds._timer);
+      hideJavdbAds._timer = null;
+      hideJavdbAds._pending = false;
+      hideJavdbAds._pendingFull = false;
+      hideJavdbAds._fullTextScanDone = false;
+      hideJavdbAds._lastScan = 0;
+      if (hideJavdbAds._pendingRoots) hideJavdbAds._pendingRoots.clear();
       document.querySelectorAll('.emby-hide-ad').forEach(function (el) {
         el.classList.remove('emby-hide-ad');
         el.style.removeProperty('display');
@@ -37234,12 +38129,6 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
   /* =======================================================================
    * 路由变化监听（javdb 局部刷新）
    * ===================================================================== */
-  const SKIN_CHROME_SEL = '#emby-topbar,#emby-drawer,#emby-drawer-scrim,#emby-favorites-panel,#emby-lucky-panel,#emby-rec-bar,#jhs-ltx-rail,' +
-    '#emby-gallery-panel,#emby-top250-panel,#emby-df-preview,#emby-df-scrim,#emby-search-modal,#emby-settings-panel,#jhs-settings-mask,' +
-    '#emby-quick-settings-popover,#jhs-wd-list-modal,#emby-compact-bar,#emby-detail-root,#emby-detail-bg,' +
-    '#emby-detail-scrim,#emby-backtop,#emby-toast,#javdb-emby-toggle,.emby-home-tabs,' +
-    '.emby-morph-overlay,.efav-modal-mask,.emby-card-shine,.emby-note-tip,#emby-note-mask,#efav-gallery-lb,#efav-gallery-collect,' +
-    '.jhs-whatslink-overlay,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop,#emby-hd-trailer-modal,#jdbe-preview-modal';
   function allInsideSkinChrome(muts) {
     for (let i = 0; i < muts.length; i++) {
       const m = muts[i];
@@ -37283,19 +38172,26 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     const mo = new MutationObserver(function (muts) {
       if (isAuthRoute()) return;
       if (!enabled) return;
+      const addedRoots = [];
       try {
         for (let i = 0; i < muts.length; i++) {
           const added = muts[i].addedNodes;
           if (!added || !added.length) continue;
           for (let j = 0; j < added.length; j++) {
-            if (added[j] && added[j].nodeType === 1) ensureImageNoReferrer(added[j]);
+            const n = added[j];
+            if (n && n.nodeType === 1) {
+              ensureImageNoReferrer(n);
+              if (!n.closest || !n.closest(SKIN_CHROME_SEL)) addedRoots.push(n);
+            }
           }
         }
       } catch (e) {}
       try { tryAgeGate(); } catch (e) {}
       try { sanitizeSearchInputs(); } catch (e) {}
       if (allInsideSkinChrome(muts)) return;
-      try { hideJavdbAds(); } catch (e) {}
+      if (addedRoots.length) {
+        try { hideJavdbAds(addedRoots); } catch (e) {}
+      }
       if (!hasRelevantPageMutation(muts)) return;
       if (timer) clearTimeout(timer);
       const delay = isDetailPage() ? 90 : 500;

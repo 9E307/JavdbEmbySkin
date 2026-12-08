@@ -16,7 +16,7 @@
 
 ## 高清预告片：渐进解析、分源缓存与诊断横幅
 
-- 解析路线依次发布 JAVDB 原生预告、厂商 CDN 直链、按番号构造的猜测 DMM 线路，再从 DMM `html5_player` 的 bitrates 增添已解析线路；`resolve` 的 `inFlightMap` 合并同番号解析任务（并保留最近快照供迟到监听回放），渐进通知所有订阅者。javspyl 只由播放器附在列表末尾，不属于直连解析结果。
+- 解析路线依次发布 JAVDB 原生预告（已挂载的直链，或在用户主动打开播放器且处于登录态时，按需以同源 `GET` 校验并解析 `#preview-video-box video[data-url="/v/{slug}/preview_url"]` 返回的 JSON 地址；预取与未登录态不触发该请求）、厂商 CDN 直链、按番号构造的猜测 DMM 线路，再从 DMM `html5_player` 的 bitrates 增添已解析线路；`resolve` 的 `inFlightMap` 合并同番号解析任务（并保留最近快照供迟到监听回放），渐进通知所有订阅者。javspyl 只由播放器附在列表末尾，不属于直连解析结果。
 - `unverified` 标识猜测地址；DMM 从 bitrates 取得的地址清除此标记。界面所谓“已验证”实际是 `!unverified && !embed`，JAVDB 原生与厂商直链也计入，因此它不等于后台探活或实际播放已经成功。
 - 后台探测把结果另存为 `_probe`：`true`、`false` 只改变线路圆点，`false` 还会把非当前的 `unverified` 线路标为 `_dead`；结果为 `null` 时恢复未决，不能据此判死。探测成功不会把猜测地址升级为已验证地址。
 
@@ -24,12 +24,13 @@
 
 - 播放失败先尝试一次 `alt` 备用域名，再标记当前 `_dead` 并增加本会话级 `failCount`，自动寻找下一条未失效线路；累计次数超过当前线路数加一后停止自动切换。手动选择会清除所选线路的 `_dead`、重置 `failCount` 并保存线路标签，之后打开时优先找同名直连线路。
 - 新线路渐进到达时保留当前 URL 与运行期状态；尚未开始播放且当前是猜测或 embed 时，出现存活的已验证直连可触发升级。开始播放后不因更高分线路迟到而自动换线。用户始终可显式选择 embed。
-- embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；`TrailerDiag` 按归一化番号分别记录（`byKey`，上限 40 个）并在 `#jhsTrDiagBar` 展示来自 `getDiagInfo` 的原因横幅（覆盖频率限制、受限地区、网络异常及无收录提示，适配三套视觉风格并支持关闭；切回直连视频时自动收起，有存活直连且手动选择 `javspyl` 时不显示）。DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
+- embed 的 `scoreOf` 最低，解析未结束时不会自动选中；只有没有可用的存活直连、或直连逐条失败后才自动落到 javspyl。此时隐藏 `<video>`、禁用下载和画中画，iframe 保持 sandbox；因跨域 iframe 获焦后浏览器会拦截父文档 `Esc`，底栏显式提示点击右上角 `×` 或弹窗外遮罩关闭，窗口 `blur` 检测到焦点进入 `#jhsTrEmbed` 时高亮 `#jhsTrClose` 并在关闭时解绑监听。`TrailerDiag` 按归一化番号分别记录（`byKey`，上限 40 个）并在 `#jhsTrDiagBar` 展示来自 `getDiagInfo` 的原因横幅（覆盖频率限制、受限地区、网络异常及无收录提示，适配三套视觉风格并支持关闭；切回直连视频时自动收起，有存活直连且手动选择 `javspyl` 时不显示）。DMM 解析失败不会改变原生或厂商线路的来源标记，其他来源成功也不会把 DMM 猜测改写成已验证。
 - `resolveCache` 按 `{ official, direct, dmm }` 分来源存储十分钟缓存桶；对于适用 DMM 的番号（`isDmmEligibleCode`），只有当 `dmm` 桶存在未过期且含 `!unverified` 的线路时才允许整体命中返回，否则仍触发 DMM 重新解析并保留/刷新原生或厂商来源。命中 `inFlightMap` 后也不会用原生预告的成功掩盖 DMM 的临时失败。
 - DMM ItemList 检索（`searchDmmContentIds`）默认回退随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID` / `DEFAULT_DMM_AFFILIATE_ID`）；用户在设置中心「外部网站」填入成对非空个人凭据（`javdb_dmm_api_id`、`javdb_dmm_affiliate_id`，存于 GM 沙箱且默认不随备份导出）时优先采用用户配置，只填单侧时退回默认值。
-- HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 均经 `isDmmMediaUrl` 按域名设置 DMM 的 `Referer`；`<video>` 节点不再写入无效的 `referrerpolicy`/`referrerPolicy`，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
+- HLS 播放经按需加载的固定版本 hls.js 与 `GMHlsLoader`；原生 MP4 直接交给 `<video>`。`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 均经 `isDmmMediaUrl` 按域名设置 DMM 的 `Referer`，并仅对同源地址携带凭据（外站一律 `anonymous: true`）；`<video>` 节点不再写入无效的 `referrerpolicy`/`referrerPolicy`，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
+- HLS 下载（`downloadRouteMedia` + `parseHlsMediaPlaylist`）解析 `#EXT-X-MEDIA-SEQUENCE`、`#EXT-X-MAP`（含可选 `BYTERANGE`，下载初始化分片并前置合并为 `.mp4`）、`#EXT-X-BYTERANGE` 与 `#EXT-X-KEY`：支持标准 `METHOD=AES-128`（经浏览器原生 Web Crypto `AES-CBC` 使用显式 `IV` 或 128 位大端序号 IV 解密，按密钥 URI 缓存导入后的 `CryptoKey`），遇到 `SAMPLE-AES` 或非 `identity` 等不支持的加密方式时立即中止并给出可读中文错误，不保存损坏文件。
 
-规则与验证：[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-EMBED-DIAG-BANNER](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-OPTIONAL-CRED](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
+规则与验证：[TRAILER-LAZY-OFFICIAL-ON-OPEN](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-HLS-DOWNLOAD-DECRYPT](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-EMBED-LAST](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-EMBED-CONTROLS](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-EMBED-DIAG-BANNER](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-CACHE-VERIFIED](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-ROUTE-FAIL-CAP](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-STALE-GUARD](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-REFERER-SCOPE](../../CODING_STANDARDS.md#高清预告片与-javspyl)、[TRAILER-DMM-OPTIONAL-CRED](../../CODING_STANDARDS.md#高清预告片与-javspyl)；浏览器 checks「[高清预告片与 javspyl](../agents/browser-checks.md#高清预告片与-javspyl)」。
 
 ## 预览画廊：发现一次，打开期间持续同步
 
@@ -56,9 +57,5 @@
 | 部分来源失败 | 已胜出来源正常播放，不显示落败源错误；落败请求仍可耗流量 | 备用域名或其他线路可接续，线路圆点分别表达探测结果；DMM 失败不妨碍原生或厂商线路播放，且原生/厂商缓存桶不掩盖 DMM 失败 |
 | 全部失败 | 两路均为明确无源写入会话 `false`，403 写入 60 秒 `soft-miss`，瞬时错误不写负缓存；悬停保持静态封面，详情页显示无可用片段 | 自动落到 javspyl 并在 `#jhsTrDiagBar` 展示对应直连失败诊断与出口建议；无任何可切线且解析已结束时在中央态显示完整诊断，embed 本身不证明直连可用 |
 | 迟到回包 | token 失效后不得切入新卡片或新弹窗；并发合流使重复调用共用同一结果，已有 Blob 不被后续结果覆盖泄漏 | `closed`、`attachSeq`、`probeToken` 使旧回调不能修改已关闭或已换线播放器；解析任务本身仍可完成并写入对应来源桶 |
-| 用户关闭或换页 | 隐藏弹窗、停止旧视频，已完成缓存保留；不承诺撤销已启动下载 | `closeModal` 移除弹窗、销毁 HLS、清空视频与 iframe、取消下载并恢复封面队列；换页复用同一关闭边界 |
+| 用户关闭或换页 | 隐藏弹窗、停止旧视频，已完成缓存保留；不承诺撤销已启动下载 | `closeModal` 移除弹窗、销毁 HLS、清空视频与 iframe、取消下载、解绑 `keydown`/`blur`/`focus` 监听并恢复封面队列；换页复用同一关闭边界 |
 | 缓存歧义 | 严格区分 `false`（明确无源）、`soft-miss`（60 秒暂拒）与未缓存（瞬时异常）；成功 URL 只保证尚未被淘汰 | 分 `{ official, direct, dmm }` 桶缓存，DMM 适用番号仅在 `dmm` 桶含已验证线路时跳过重试；原生预告存在不能推断 DMM 成功 |
-
-## 已知问题指针
-
-- 高清预告片：[#144](https://github.com/9E307/JavdbEmbySkin/issues/144)、[#146](https://github.com/9E307/JavdbEmbySkin/issues/146)。

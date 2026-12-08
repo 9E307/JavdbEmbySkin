@@ -328,10 +328,11 @@
 - **ADS-TWO-SIGNALS**：文案启发式只在「`hasOfficialApp` 加 `hasDownloadCta`、`hasPromoDesc`、`hasAppLink` 中任一项」或「`hasAppLink` 加 `hasDownloadCta`」时命中，不得放宽成单个关键词或单个链接。否则公告、评论、标题里出现同样字样的区块会被隐藏。（设计说明：`docs/design/native-ui.md`）
 - **ADS-CLIMB-BOUNDS**：候选元素的文字长度、上溯父级的文字增量必须有明确上限，上溯必须在 `body`、`main`、`header`、`.section`、`.container`、`emby-` 前缀容器和保护选择器处停下。否则上溯越过推广条边界，把列表、评论等内容区乃至整块页面骨架或皮肤开关一起隐藏。当前阈值属于启发式参数，修改须附带误伤反例与真实推广条样本，不能只凭某次漏判放宽。
 - **ADS-PROTECT-BEFORE-TEXT**：候选元素和上溯中的父元素都先做 id 前缀、`PROTECT_AD_ANCESTOR_SEL`、`PROTECT_AD_DESCENDANT_SEL` 检查，通过后才读 `textContent`。否则每次扫描都要为整页网格、详情区这类大容器拼接全文，长列表页滚动时卡顿。（设计说明：`docs/design/native-ui.md`）
-- **ADS-PROTECT-REGISTER**：新增可能显示 App 相关文案的皮肤容器时，同时登记到 `PROTECT_AD_ANCESTOR_SEL` 和 `PROTECT_AD_DESCENDANT_SEL`。否则容器内部同时带两类信号的子块会被当成推广条隐藏。（设计说明：`docs/design/native-ui.md`）
+- **ADS-PROTECT-REGISTER**：`PROTECT_AD_ANCESTOR_SEL` 与 `PROTECT_AD_DESCENDANT_SEL` 必须由 `SKIN_CHROME_SEL` 派生（且 `SKIN_CHROME_SEL` 声明于 `hideJavdbAds` 之前以遵守 `TOPLEVEL-NO-TDZ`），新增皮肤容器或弹层时统一登记到 `SKIN_CHROME_SEL`。否则两份保护清单漂移，新容器内部带两类信号的子块会被当成推广条隐藏。（设计说明：`docs/design/native-ui.md`）
+- **ADS-TOKEN-BOUNDARY-SEL**：`buildEmbyCSS` 与 `hideJavdbAds` 的类名匹配一律使用精确类或词边界属性选择器（`[class^="..."]`、`[class*=" ..."]`、`[class$="-sda"]`、`[class*="-sda "]`），不得使用无边界的 `[class*="ad-banner"]`、`[class*="moj-"]`、`[class*="sda-"]`、`[class*="-sda"]`；`:has()` 容器规则须排除皮肤及内容主容器。否则会误伤 `head-banner`、`emoji-*` 等无关原生节点。
 - **ADS-HIDE-VIA-HELPER**：广告和推广条的 JS 隐藏一律经 `hideAdContainerEl`，不在别处直接加 `.emby-hide-ad` 或写内联 `display`。否则会跳过它的 id 前缀与 `PROTECT_AD_ANCESTOR_SEL` 检查，隐藏皮肤容器或 `.movie-list`、`.video-detail` 里的内容，没有 `.emby-hide-ad` 标记的隐藏在关闭皮肤时也不会被 `removeEmbyDOM` 还原。
-- **ADS-THROTTLE-TRAILING**：节流留在 `hideJavdbAds` 内部，保留 250ms 尾随调用（由 `_pending` 保证只登记一个）和以 `location.pathname + location.search` 为路由键清零 `_lastScan`。否则扫描后 250ms 内插入的推广条要等下一批 DOM 变动才被隐藏，SPA 切页后的首次扫描也会被推迟。（设计说明：`docs/design/native-ui.md`）
-- **ADS-OBSERVER-ORDER**：`observeMutations` 在 `allInsideSkinChrome` 过滤之后、`hasRelevantPageMutation` 过滤之前调用 `hideJavdbAds`。否则放在前者之前，皮肤自身渲染会不断触发全页扫描；放在后者之后，挂在列表和详情区之外的推广条扫不到。（设计说明：`docs/design/native-ui.md`）
+- **ADS-THROTTLE-TRAILING**：节流留在 `hideJavdbAds` 内部，保留 250ms 尾随调用（由 `_pending` 与 `_timer` 保证只登记一个，节流期内聚合 `_pendingRoots` / `_pendingFull`，`removeEmbyDOM` 时取消定时器并清零状态）和以 `location.pathname + location.search` 为路由键清零 `_lastScan` 与 `_fullTextScanDone`；全页文本启发式扫描每路由至多执行一次并跳过受保护大子树与受节点预算约束，增量调用仅扫描传入子树。否则高频 DOM 变动反复全页扫描造成长任务，或 250ms 内插入的推广条漏检。（设计说明：`docs/design/native-ui.md`）
+- **ADS-OBSERVER-ORDER**：`observeMutations` 在 `allInsideSkinChrome` 过滤之后、`hasRelevantPageMutation` 过滤之前将非皮肤 chrome 的新增元素根传给 `hideJavdbAds(addedRoots)`。否则放在前者之前，皮肤自身渲染会不断触发扫描；放在后者之后，挂在列表和详情区之外的推广条扫不到。（设计说明：`docs/design/native-ui.md`）
 - **ADS-NO-REMOVE**：不得用 `remove()` 删除推广条节点。否则关闭皮肤后不刷新就无法复原原生页面。
 - **ADS-SKIN-OFF-UNHIDE**：关闭皮肤时 `removeEmbyDOM` 移除 `.emby-hide-ad` 并清除对应的内联 `display`。否则 JS 隐藏的原生元素在关闭皮肤后保持隐藏，直到刷新。
 
@@ -364,7 +365,8 @@
 调折射、光影、模糊或这类组件的销毁逻辑前，先读 [液态玻璃专项说明](docs/design/liquid-glass.md)。
 
 - **STYLE-THREE-STACKS**：新增皮肤界面节点要同时提供三套风格的样式：经典写不带风格类的默认规则，毛玻璃写在 `html.emby-skin.emby-style-glass` 下，液态玻璃写在 `html.emby-skin.emby-style-liquid` 下。否则某套风格下会透出原生底色或文字不可读。
-- **LIQUIDGLASS-REGISTER-TARGET**：需要折射的新组件要加入 `LiquidGlass` 的 `TARGETS`，或在创建后调用 `LiquidGlass.ensureApplied`。否则它在液态玻璃下只有样式表里的基础模糊，没有折射。
+- **LIQUIDGLASS-CHROMIUM-FALLBACK**：`applyStyleTheme('liquid')` 必须经 `supportsLiquidGlassRefraction()` 检查内核支持（排除 Firefox、Safari 与 iOS WebKit `CriOS`/`FxiOS`）；不支持时自动回退为 `emby-style-glass`、调用 `LiquidGlass.clear()` 并给出清晰提示，不得向非 Chromium 浏览器注入内联 `backdrop-filter: url(#lg-...)`。否则非 Chromium 浏览器会因整条 `backdrop-filter` 声明失效而退化为无模糊透明壳。
+- **LIQUIDGLASS-REGISTER-TARGET**：需要折射的新组件要加入 `LiquidGlass` 的 `TARGETS`，或在创建及尺寸变化后调用 `LiquidGlass.ensureApplied`（全屏 Top Layer 跨容器迁移节点如 `#efav-gallery-collect` 除外，保持 CSS 液态风格）。否则它在液态玻璃下只有样式表里的基础模糊，没有折射，或尺寸变化后位移图错位。
 - **LIQUIDGLASS-NO-NESTED**：位于液态玻璃目标内部的元素不得再挂折射滤镜：`makeEntry` 与 `ensureApplied` 统一通过 `isNestedGlassTarget` 排除 `.emby-topnav` 及任意位于 `TARGETS` 祖先内部的子目标，并在样式表里把嵌套子目标的 `backdrop-filter` 置为 `none`。否则内层的 `backdrop-filter` 只能采样外层目标内部，透镜里显示的是父元素自身。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-NO-CONTAIN-PAINT**：液态玻璃目标不得设置 `contain: paint` 或 `contain: strict`，`#emby-topbar` 在液态玻璃下保持 `contain: none`。否则 `backdrop-filter` 的采样被截断，透镜变成黑色或灰色实底。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-CANVAS-WRITE-ONLY**：`buildMap` 的画布只用 `createImageData` / `putImageData` 写像素再 `toDataURL`，不绘制、不读回任何图片；`getImageData` 只能出现在整体包在 `try` 里的 `sampleDominantRgbFromCanvas` 中。否则跨域海报会污染画布，抛出的 `SecurityError` 中断所在调用链。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
@@ -502,7 +504,8 @@
 - **PREVIEW-URL-PARAM-DELETE**：去掉图片地址里的尺寸参数时，只用 `URLSearchParams.delete` 删除 `width`、`height`，URL 解析失败时的正则兜底也只删这两个参数。否则整段查询串被删掉，依赖 `v=` 等签名参数的 CDN 返回 403。
 - **PREVIEW-SITES-MERGE**：新增内置源只能在 `getPreviewSiteConfigs` 里按 id 差集插入 `local` 之前，不得清空或覆盖 `javdb_preview_sites`。否则用户的排序、启停和自定义源会丢失。
 - **PREVIEW-BUILTIN-TEMPLATE-CONTRACT**：四个内置第三方解析器通过 `buildPreviewSearchUrl` 读取用户配置的含 `{code}` 的 `http(s)` 网址模板（留空或无效时回退默认模板），设置列表 `renderFullPreviewSiteList` 对其开放镜像域名修改（保留 `{code}` 与留空恢复默认），并将仅服务当前站点的 `local` 模板框锁定为只读；否则内置源改域名无法配置或修改模板被静默忽略。
-- **PREVIEW-MODAL-CLEANUP-SEQ**：`ModalView` 统一追踪 `mouseMoveHandler`、`mouseUpHandler`、`keyHandler` 与 `_sessionSeq`，关闭路径（点击遮罩/关闭键、`Esc`、`syncQuickStatusPreviewUI`、`removeEmbyDOM`、`checkRouteChange`）统一调用 `ModalView.close()` 幂等注销全部 `window` 监听并移除节点，且 `#jdbe-preview-modal` 须登记在 `SKIN_CHROME_SEL` 中；弹窗内点击切换预览源时须比对递增的切换代数与会话代数，过时或已关闭弹窗的回包直接丢弃。否则直接删除 DOM 会永久泄漏全局监听，慢源迟到回包也会覆盖新选择的来源与画廊。
+- **PREVIEW-MODAL-CLEANUP-SEQ**：`ModalView` 统一追踪 `mouseMoveHandler`、`mouseUpHandler`、`keyHandler` 与 `_sessionSeq`，关闭路径（点击遮罩/关闭键、`Esc`、`syncQuickStatusPreviewUI`、`removeEmbyDOM`、`checkRouteChange`）统一调用 `ModalView.close()` 幂等注销全部 `window` 监听并移除节点，且 `#jdbe-preview-modal` 须登记在 `SKIN_CHROME_SEL` 中；弹窗内点击切换预览源或「重新嗅探」（`.pm-btn-refresh`）时须比对递增的切换代数与会话代数，过时或已关闭弹窗的回包直接丢弃。否则直接删除 DOM 会永久泄漏全局监听，慢源迟到回包也会覆盖新选择的来源与画廊。
+- **PREVIEW-FORCE-INVALIDATE**：`PreviewSys.fetch(code, true)` 与 `PreviewSys.fetchFromSite(siteId, code, true)` 强制重新嗅探前必须经 `invalidateCache` 同时删除 L1 内存与 L2 IndexedDB 的 `jhs_prev_` 旧缓存（即使本次重新嗅探返回无图也不保留旧缓存）；指定站点强制刷新成功时同步更新番号主缓存键。否则 7 天持久化旧缓存会在重新嗅探无图或下次打开时继续回弹误匹配剧照。
 - **PREVIEW-CUSTOM-ID-PREFIX**：新建的自定义源 id 用 `custom_preview_` 加时间戳，删除按钮只给 id 以 `custom_` 开头的源。否则用了内置 id 的自定义源会被 `_fetchBySiteConfig` 分派到内置解析器、模板被忽略，被删掉的内置源也会在下次 `getPreviewSiteConfigs` 合并时重新插回 `local` 之前。
 
 ### 短视频预览
@@ -526,21 +529,23 @@
 ### 高清预告片与 javspyl
 
 - **TRAILER-ON-INTERACTION**：线路解析只由 `.emby-preview-trailer-btn` 的悬停（`HdTrailerService.prefetch`）或点击（`HdTrailerService.open`）触发，不在打开详情页时自动进行。否则每看一部影片都向 DMM 并发近十个请求，容易被限频。
+- **TRAILER-LAZY-OFFICIAL-ON-OPEN**：解析 JAVDB 新版懒加载原生预告接口（`#preview-video-box video[data-url="/v/{slug}/preview_url"]`）只能由用户主动打开弹窗（`allowLazyOfficial: true`）且 `isJavdbUserLoggedIn()` 为真时触发，不得在 `prefetch()` 或详情页加载时请求；端点必须经 `validateLazyOfficialEndpoint` 限定为同源 `/v/{slug}/preview_url`，响应必须经 `parseLazyOfficialResponse` 校验 JSON `Content-Type` 与 `http(s)` 媒体地址（拒绝未登录返回的 `text/javascript`）。否则会违反后台不访问 `/v/{slug}` 红线或向非预期地址携带站内凭据。
 - **TRAILER-DMM-MATCH**：`searchDmmContentIds` 的检索结果必须经 `dmmContentIdMatches` 比对后才使用，不用子串匹配。否则短番号会命中包含它的其他编号，播放错误的作品。
 - **TRAILER-DMM-LEAD-DIGITS**：`dmmContentIdMatches` 保持把开头数字前缀视为同一厂商（`1star00531` 匹配 `STAR-531`），同时要求数字去前导零后相等。否则带数字前缀的商品永远匹配不上，有预告也显示不出。
 - **TRAILER-NO-SHORT-CLIP**：不把悬停短视频（`getPreviewVideoBlobUrl` / `dfVideoCache`）加入预告片线路。否则用户期待完整预告，得到的是十几秒的片段。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-LAST**：javspyl 线路的 `scoreOf` 保持最低，`onReceiveSources` 在解析未结束时不自动选中它，`pickPreferredIdx` 只在没有可用直连线路时才落到它。否则能下载、能画中画的直连线路被嵌入页抢先，第三方页面被不必要地加载。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-SANDBOX**：`#jhsTrEmbed` 保留 `sandbox` 且不加 `allow-top-navigation`，并保留 `referrerpolicy="no-referrer"`。否则第三方页面能把 JAVDB 整页跳走，或得知用户正在看的详情页地址。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
-- **TRAILER-EMBED-CONTROLS**：嵌入线路下保持下载按钮禁用、画中画按钮隐藏，`onKeyDown` 除 Esc 外不处理按键。否则下载拿到的是 HTML 页面，快捷键操作的是已隐藏的 `video`。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
+- **TRAILER-EMBED-CONTROLS**：嵌入线路下保持下载按钮禁用、画中画按钮隐藏，`onKeyDown` 除 Esc 外不处理按键；底栏提示跨域 iframe 获焦会拦截 `Esc`（引导点击右上角 `×` 或弹窗外遮罩），窗口 `blur`/`focus` 监听高亮 `#jhsTrClose` 并在 `closeModal` 中解绑。否则下载拿到的是 HTML 页面、快捷键操作已隐藏的 `video`，或用户误以为弹窗卡死。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-DIAG-BANNER**：所有直连线路失败或无可用直连而自动切入 `javspyl` 时，必须在 `#jhsTrDiagBar`（三套视觉风格适配且可关闭）展示基于按番号隔离的 `TrailerDiag` / `getDiagInfo` 失败原因（含频率限制、受限地区、网络异常等），并在切回视频模式时立即隐藏；若直连线路仍存活而用户手动点选 `javspyl`，保持横幅隐藏。否则用户切到嵌入页后看不到直连失效与切换网络出口的诊断提示。
 - **TRAILER-PROBE-RANGE**：`probeUrl` 对 MP4 保持 `Range: bytes=0-0`，收到 200/206 响应头立即 `abort()`。否则每次打开弹窗都在后台完整下载多条预告。
-- **TRAILER-DMM-REFERER-SCOPE**：`Referer: https://www.dmm.co.jp/` 只加在 URL 属于 `dmm.com` / `dmm.co.jp` 的请求上，`GMHlsLoader`、`downloadRouteMedia`、`probeUrl` 都按同一判断。否则其他源站收到伪造的来源，可能拒绝请求。（[ADR-0037](docs/adr/0037-trailer-hls-via-gm-loader.md)）
+- **TRAILER-DMM-REFERER-SCOPE**：`Referer: https://www.dmm.co.jp/` 只加在 URL 属于 `dmm.com` / `dmm.co.jp` 的请求上，`GMHlsLoader`、`downloadRouteMedia`、`probeUrl` 都按同一判断，且三者对非同源地址一律保持 `anonymous: true`。否则其他源站收到伪造来源或站内 Cookie。（[ADR-0037](docs/adr/0037-trailer-hls-via-gm-loader.md)）
+- **TRAILER-HLS-DOWNLOAD-DECRYPT**：`downloadRouteMedia` 下载 HLS 必须经 `parseHlsMediaPlaylist` 处理 `#EXT-X-MEDIA-SEQUENCE`、`#EXT-X-MAP`（前置合并初始化分片并输出 `.mp4`）、`#EXT-X-BYTERANGE` 与 `#EXT-X-KEY`：标准 `METHOD=AES-128` 使用浏览器原生 Web Crypto `AES-CBC` 解密，遇到 `SAMPLE-AES` 等不支持的加密方式直接中止并报错，不输出损坏文件。否则加密或 fMP4 分片合并出的文件完全无法播放。
 - **TRAILER-CACHE-VERIFIED**：`resolveCache` 按 `official`、`direct`、`dmm` 分来源记录缓存桶与过期时间；对于适用 DMM 的番号（`isDmmEligibleCode`），只有 DMM 本次确有已验证线路（`!unverified`）时才写入 `dmm` 桶，读取缓存时也仅当 `dmm` 桶有效才视为完整命中。否则 JAVDB 原生预告或厂商直链的成功会掩盖 DMM 临时失败，让同一作品十分钟内不再重试 DMM。
 - **TRAILER-DMM-OPTIONAL-CRED**：`searchDmmContentIds` 默认使用随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID`、`DEFAULT_DMM_AFFILIATE_ID`）；仅当用户在设置中心「外部网站」填入成对非空的 `javdb_dmm_api_id` 与 `javdb_dmm_affiliate_id`（经 `secretGet` 读取）时优先使用用户配置，只填单侧时回退默认值。否则单侧覆盖会导致 DMM API 鉴权失配或使无配置用户无法检索 DMM 预告片。
 - **HLS-CDN-PINNED**：`HLS_CDN_URL` 保持固定版本号，不改为 `latest` 或版本范围。否则新版本改变接口会让 HLS 线路失效，并在用户不知情时执行未经审查的代码。（[ADR-0044](docs/adr/0044-hlsjs-runtime-from-jsdelivr.md)）
 - **TRAILER-ROUTE-FAIL-CAP**：`handleRouteFailure` 对带 `alt` 的线路只换备用域名重试一次，累计失败次数超过线路数加一时停止自动换线。否则失效线路之间会循环重试。
 - **TRAILER-STALE-GUARD**：异步回调（hls.js 加载、清单解析、探活结果）恢复执行时先检查 `closed`、`attachSeq`、`probeToken`。否则迟到的结果会改动已关闭或已换线的播放器。
-- **TRAILER-CLOSE-VIA-CLOSEMODAL**：关闭预告片弹窗一律经 `closeModal`（模块外经 `HdTrailerService.close`）。否则 hls.js 和 iframe 在后台继续拉流出声，按键监听残留，无水印封面队列一直暂停。
+- **TRAILER-CLOSE-VIA-CLOSEMODAL**：关闭预告片弹窗一律经 `closeModal`（模块外经 `HdTrailerService.close`）。否则 hls.js 和 iframe 在后台继续拉流出声，按键与焦点监听残留，无水印封面队列一直暂停。
 - **TRAILER-CHROME-CLEANUP**：`#emby-hd-trailer-modal` 保留在 `SKIN_CHROME_SEL` 与 `removeEmbyDOM` 的清理列表中。否则弹窗内的变化会触发观察器重构，关闭皮肤后弹窗残留。
 
 ### 磁力验车

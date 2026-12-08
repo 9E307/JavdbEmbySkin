@@ -58,8 +58,9 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 
 ## 五、样式归属与滚动序列
 
-`updateScale` 的普通档对未列入特殊选择器的目标写 `blur(0.25px)`，用于保留背景连续性；`isTranslucentPanel` 仅含 `#emby-drawer`、`.jhs-qs-popover`，写 `blur(1.6px)` 以加强背景分离。
-`isHeavyPanel` 当前覆盖 `.emby-play-menu`、`.jhs-settings-dialog`、`#emby-settings-panel`、`.efav-modal`、`.efav-panel`、`.efav-scope-menu` 和 `.efav-lists-menu`，写 `blur(14px)` 服务重文字场景。三档是背景处理目的，不是所有海报、主题和浏览器下的可读性保证。
+`updateScale` 的普通档对未列入特殊选择器的目标写 `blur(0.25px)`，用于保留背景连续性；`isTranslucentPanel` 包含 `#emby-drawer`、`.jhs-qs-popover`、`#emby-detail-video-pop` 与 `#jdbe-preview-modal .pm-top-bar / .pm-sites-bar`，写 `blur(1.6px)` 以加强背景分离。
+`isHeavyPanel` 当前覆盖 `.emby-play-menu`、`.jhs-settings-dialog`、`#emby-settings-panel`、`.efav-modal`、`.efav-panel`、`.efav-scope-menu`、`.efav-lists-menu`、`.emby-hd-trailer-card`、`.jhs-whatslink-modal` 与 `#emby-note-tip`，写 `blur(14px)` 服务重文字场景。三档是背景处理目的，不是所有海报、主题和浏览器下的可读性保证。
+`#efav-gallery-collect` 虽提供完整的经典/毛玻璃/液态玻璃 CSS 视觉适配，但因其在 Fancybox 全屏模式下会跨父容器迁移至 `document.fullscreenElement`（Top Layer），刻意不登记到 `TARGETS` 生成外部 SVG 滤镜，避免全屏切换时滤镜引用失效；`.emby-hd-trailer-card` 内部的 `.emby-hd-trailer-diag-bar` 在液态玻璃下显式置为 `backdrop-filter: none`，避免父子双重嵌套折射。
 这些内联值会覆盖样式表里同类基础 blur/saturate；静态渐变底色、半透明衬底、inset 高光、顶部亮条和局部高对比 `text-shadow` 不会被它替代。
 特别是 `.jhs-item-name`、`.jhs-item-desc`、`.jhs-qs-*` 等文本阴影只作用于既有选择器，不能外推为全局文字对比度机制。
 滚动事件先重置 120ms 停止计时器，再用单个 `requestAnimationFrame` 合帧；回调内部另有 50ms 门槛，先清理离线条目再遍历 registry，只处理 `#emby-topbar` 与带 `show` 的 `#emby-compact-bar`。
@@ -69,8 +70,8 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 
 ## 六、兼容边界与成本分工
 
-当前验证目标是 Chromium 中 `backdrop-filter` 引用 SVG 位移滤镜的渲染；普通 `blur()` 可用不能证明 SVG 引用可用，Firefox / Safari 的此类支持不能作保证。
-代码没有能力检测和自动 fallback；非 Chromium 下也不能宣称会自动退回已经验证的纯 CSS 液态效果，相关覆盖见 [#63](https://github.com/9E307/JavdbEmbySkin/issues/63)。
+当前真折射目标是 Chromium（Blink）中 `backdrop-filter` 引用 SVG 位移滤镜的渲染；普通 `blur()` 可用不能证明 SVG 引用可用，Firefox / Safari 以及 iOS WebKit（含 `CriOS` / `FxiOS`）均不支持该能力。
+`applyStyleTheme('liquid')` 通过 `supportsLiquidGlassRefraction()` 做内核与 `backdrop-filter` 能力检测：非 Chromium 环境下自动回退为毛玻璃样式（`emby-style-glass`）、调用 `LiquidGlass.clear()` 避免注入无效 SVG 与内联 `url(#lg-...)` 滤镜，并在设置页标注且通过 `showToast` 提示用户已自动回退。
 滤镜通过本 document 的 `#filterId` 引用挂到 `body` 的 SVG。普通 iframe 有独立 document，不能共享父文档这些定义；把宿主或 SVG 跨 document 搬移前必须重新建立引用关系。
 `buildMap` 的 `createImageData`、双重像素循环、倒角法线计算、`putImageData` 与 `toDataURL()` 都在主线程产生实际 CPU、分配及字符串成本；地图是程序生成的 raster，不是零成本 GPU 素材。
 `apply` 的成本主要来自全目标地图与 Data URI 重建；`setAmp` 只遍历整个 registry 更新 scale 和内联滤镜，不重算地图，但条目多时仍有 DOM 写入与后续渲染成本。
@@ -89,9 +90,4 @@ resize 以 150ms 防抖限制测量和变化条目重建，style/class 观察器
 - 滚动：在具有明显局部纹理的背景上对 topbar、紧凑条分别裁剪比较滚动前、滚动中和停止后的透镜图像，确认没有持续停留旧画面；同时记录字符串是否实际变化、topbar 停止后的 1.08，以及 compactbar 的最后值，不虚构 compactbar 复原。
 - 性能：在 `apply`、振幅遍历、resize 重建及滚动各阶段录制 Performance 长任务，结合 entry/SVG 数注释时间线；需要时再临时统计 `buildMap` 耗时和 Data URI 大小。只报告实际记录，不写未测得的帧率或耗时承诺。
 
-## 八、已知边界与 issue 指针
-
-- [#63](https://github.com/9E307/JavdbEmbySkin/issues/63)：非 Chromium 的 SVG backdrop filter 支持与降级仍待实现，不能把 CSS 模糊存在等同于折射工作。
-- [#64](https://github.com/9E307/JavdbEmbySkin/issues/64)：仍有界面未配齐玻璃/液态样式或折射注册，排查看似“漏效果”的区域时同时检查 CSS 与 `TARGETS` / `ensureApplied`。
-
-以上只标维护时最容易误判的边界。实际行为继续以 `buildMap`、`updateScale`、`ensureApplied`、`onScrollInvalidate` 和 `clear` 的当前实现为准，不把注释里的性能或兼容表述当作验证结果。
+实际行为继续以 `supportsLiquidGlassRefraction`、`buildMap`、`updateScale`、`ensureApplied`、`onScrollInvalidate` 和 `clear` 的当前实现为准，不把注释里的性能或兼容表述当作验证结果。
