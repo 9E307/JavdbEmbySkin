@@ -12803,7 +12803,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       let cardsHtml = '';
       (items || []).slice(0, 16).forEach(function (m) {
         cardsHtml +=
-          '<a class="jhs-ltx-rail-card" href="/v/' + escapeAttr(m.id) + '" title="' + escapeAttr(m.title) + '">' +
+          '<a class="jhs-ltx-rail-card" href="/v/' + escapeAttr(m.id) + '" title="' + escapeAttr(m.title) + '" data-code="' + escapeAttr(m.code) + '" data-video-id="' + escapeAttr(m.id) + '">' +
             '<div class="rail-cover">' +
               '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeAttr(m.cover) + '" alt="' + escapeAttr(m.code) + '">' +
               '<span class="tag jhs-ltx-tag" style="position:absolute;bottom:6px;left:6px;margin:0;">✦ LTX</span>' +
@@ -12833,6 +12833,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (container) {
           const sig = data.recent.slice(0, 16).map(function (m) { return m.id; }).join(',');
           if (container.getAttribute('data-rail-sig') !== sig) {
+            if (typeof dfPopup !== 'undefined' && dfPopup && dfPopup.item && container.contains(dfPopup.item)) {
+              try { dfPopupHide(); } catch (e) {}
+            }
             container.innerHTML = buildRailCardsHtml(data.recent);
             container.setAttribute('data-rail-sig', sig);
           }
@@ -12965,6 +12968,27 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           else c.scrollLeft += dir * step;
         });
       });
+
+      // 关联全局悬停封面大图与悬停预览视频（事件委托在滑轨容器上，刷新卡片无需重绑）
+      const railContainer = section.querySelector('.jhs-ltx-rail-container');
+      if (railContainer && !railContainer.dataset.dfHoverBound) {
+        railContainer.dataset.dfHoverBound = '1';
+        railContainer.addEventListener('mousemove', function (e) {
+          if (!enabled) return;
+          const cover = e.target && e.target.closest ? e.target.closest('.rail-cover') : null;
+          const card = cover ? cover.closest('.jhs-ltx-rail-card') : null;
+          if (card && railContainer.contains(card)) {
+            if (typeof dfHoverStart === 'function') dfHoverStart(card, e.clientX, e.clientY);
+          } else if (typeof dfPopup !== 'undefined' && dfPopup && dfPopup.item && railContainer.contains(dfPopup.item)) {
+            if (typeof dfPopupHide === 'function') dfPopupHide();
+          }
+        });
+        railContainer.addEventListener('mouseleave', function () {
+          if (typeof dfPopup !== 'undefined' && dfPopup && dfPopup.item && railContainer.contains(dfPopup.item)) {
+            if (typeof dfPopupHide === 'function') dfPopupHide();
+          }
+        });
+      }
 
       // 绑定展开/收起按钮事件
       const toggleBtn = section.querySelector('.jhs-ltx-toggle-btn');
@@ -19925,39 +19949,57 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                 '</div>' +
               '</div>' +
               '<div style="font-size:11.5px;color:#999;margin-bottom:8px;">感谢技术平权与前沿大模型的架构协同协助：</div>' +
-              '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">' +
-                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:8px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;">' +
-                  '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">' +
-                    '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><circle cx="12" cy="12" fill="#0055E9" r="12"></circle><path d="M12 0c.518 0 1.028.033 1.528.096A6.188 6.188 0 0112.12 12.28l-.12.001c-2.99 0-5.242 2.179-5.554 5.11-.223 2.086.353 4.412 2.242 6.146C3.672 22.1 0 17.479 0 12 0 5.373 5.373 0 12 0z" fill="#A8DFF5"></path><path d="M5.286 5a2.438 2.438 0 01.682 3.38c-3.962 5.966-3.215 10.743 2.648 15.136C3.636 22.056 0 17.452 0 12c0-1.787.39-3.482 1.09-5.006.253-.435.525-.872.817-1.311A2.438 2.438 0 015.286 5z" fill="#0055E9"></path><path d="M12.98.04c.272.021.543.053.81.093.583.106 1.117.254 1.538.44 6.638 2.927 8.07 10.052 1.748 15.642a4.125 4.125 0 01-5.822-.358c-1.51-1.706-1.3-4.184.357-5.822.858-.848 3.108-1.223 4.045-2.441 1.257-1.634 2.122-6.009-2.523-7.506L12.98.039z" fill="#00BCFF"></path><path d="M13.528.096A6.187 6.187 0 0112 12.281a5.75 5.75 0 00-1.71.255c.147-.905.595-1.784 1.321-2.501.858-.848 3.108-1.223 4.045-2.441 1.27-1.651 2.14-6.104-2.676-7.554.184.014.367.033.548.056z" fill="#ECECEE"></path></svg>' +
-                    '<span>Tencent HY3</span>' +
+              '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">' +
+                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:10px 12px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:4px;">' +
+                  '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;">' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><circle cx="12" cy="12" fill="#0055E9" r="12"></circle><path d="M12 0c.518 0 1.028.033 1.528.096A6.188 6.188 0 0112.12 12.28l-.12.001c-2.99 0-5.242 2.179-5.554 5.11-.223 2.086.353 4.412 2.242 6.146C3.672 22.1 0 17.479 0 12 0 5.373 5.373 0 12 0z" fill="#A8DFF5"></path><path d="M5.286 5a2.438 2.438 0 01.682 3.38c-3.962 5.966-3.215 10.743 2.648 15.136C3.636 22.056 0 17.452 0 12c0-1.787.39-3.482 1.09-5.006.253-.435.525-.872.817-1.311A2.438 2.438 0 015.286 5z" fill="#0055E9"></path><path d="M12.98.04c.272.021.543.053.81.093.583.106 1.117.254 1.538.44 6.638 2.927 8.07 10.052 1.748 15.642a4.125 4.125 0 01-5.822-.358c-1.51-1.706-1.3-4.184.357-5.822.858-.848 3.108-1.223 4.045-2.441 1.257-1.634 2.122-6.009-2.523-7.506L12.98.039z" fill="#00BCFF"></path><path d="M13.528.096A6.187 6.187 0 0112 12.281a5.75 5.75 0 00-1.71.255c.147-.905.595-1.784 1.321-2.501.858-.848 3.108-1.223 4.045-2.441 1.27-1.651 2.14-6.104-2.676-7.554.184.014.367.033.548.056z" fill="#ECECEE"></path></svg>' +
+                      '<span>Tencent HY3</span>' +
+                    '</div>' +
                   '</div>' +
                   '<div style="font-size:10.5px;color:#888;">基础架构搭建初版完善</div>' +
                 '</div>' +
-                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:8px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;">' +
-                  '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">' +
-                    '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path fill="url(#about-gemini-sparkle)" d="M12 0C12 6.627 6.627 12 0 12C6.627 12 12 17.373 12 24C12 17.373 17.373 12 24 12C17.373 12 12 6.627 12 0Z"/><defs><linearGradient id="about-gemini-sparkle" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#9b72cb"/><stop offset="50%" stop-color="#d96570"/><stop offset="100%" stop-color="#1ea3e8"/></linearGradient></defs></svg>' +
-                    '<span>Google Gemini 3.8Flash / Gemini 4 Neon</span>' +
+                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:10px 12px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:4px;">' +
+                  '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;">' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g0)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g1)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g2)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="about-gemini-g0" x1="7" x2="11" y1="15.5" y2="12"><stop stop-color="#08B962"></stop><stop offset="1" stop-color="#08B962" stop-opacity="0"></stop></linearGradient><linearGradient gradientUnits="userSpaceOnUse" id="about-gemini-g1" x1="8" x2="11.5" y1="5.5" y2="11"><stop stop-color="#F94543"></stop><stop offset="1" stop-color="#F94543" stop-opacity="0"></stop></linearGradient><linearGradient gradientUnits="userSpaceOnUse" id="about-gemini-g2" x1="3.5" x2="17.5" y1="13.5" y2="12"><stop stop-color="#FABC12"></stop><stop offset=".46" stop-color="#FABC12" stop-opacity="0"></stop></linearGradient></defs></svg>' +
+                      '<span>Google Gemini 3.8Flash</span>' +
+                    '</div>' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g0)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g1)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g2)"></path></svg>' +
+                      '<span>Google Gemini 4 Neon</span>' +
+                    '</div>' +
                   '</div>' +
                   '<div style="font-size:10.5px;color:#888;">前端优化、核心开发</div>' +
                 '</div>' +
-                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:8px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;">' +
-                  '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">' +
-                    '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z" fill="#4D6BFE"></path></svg>' +
-                    '<span>DeepSeek v4.1Flash / Gemini 4 Hydrogen</span>' +
+                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:10px 12px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:4px;">' +
+                  '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;">' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z" fill="#4D6BFE"></path></svg>' +
+                      '<span>DeepSeek v4.1Flash</span>' +
+                    '</div>' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g0)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g1)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#about-gemini-g2)"></path></svg>' +
+                      '<span>Google Gemini 4 Hydrogen</span>' +
+                    '</div>' +
                   '</div>' +
                   '<div style="font-size:10.5px;color:#888;">对抗测试与自动化验证</div>' +
                 '</div>' +
-                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:8px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;">' +
-                  '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">' +
-                    '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><circle cx="12" cy="12" r="11" fill="#0F172A" stroke="#38BDF8" stroke-width="1.6"/><path d="M8 6.5v11M8 12l6.2-5.5M10.4 10.1L16 17.5" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="16.5" cy="7" r="1.4" fill="#E2E8F0"/></svg>' +
-                    '<span>Kimi 3.1 Pro</span>' +
+                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:10px 12px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:4px;">' +
+                  '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;">' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z" fill="#1783FF"></path><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z" fill="#E2E8F0"></path></svg>' +
+                      '<span>Moonshot AI Kimi K3.1 Pro</span>' +
+                    '</div>' +
                   '</div>' +
                   '<div style="font-size:10.5px;color:#888;">客观审计</div>' +
                 '</div>' +
-                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:8px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;">' +
-                  '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">' +
-                    '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path fill="#D97757" d="M12 1.8l1.6 6.6 5.4-4.2-2.9 6.1 6.7.7-6 3.1 4.6 4.9-6.4-2.1.6 6.8-3.6-5.7-3.6 5.7.6-6.8-6.4 2.1 4.6-4.9-6-3.1 6.7-.7-2.9-6.1 5.4 4.2z"/></svg>' +
-                    '<span>Claude Opus 5.5</span>' +
+                '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05);border-radius:6px;padding:10px 12px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:4px;">' +
+                  '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;">' +
+                    '<div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;">' +
+                      '<svg viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;flex-shrink:0;"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757" fill-rule="nonzero"></path></svg>' +
+                      '<span>Anthropic Claude Opus 5.5</span>' +
+                    '</div>' +
                   '</div>' +
                   '<div style="font-size:10.5px;color:#888;">重构项目开发文档、设计流程架构与编码规范</div>' +
                 '</div>' +
@@ -22945,7 +22987,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           try { if (g) updateDynamicFocusGrid(g, null); } catch (err) {}
           return;
         }
-        const cv = it.querySelector ? it.querySelector('.cover') : null;
+        const cv = it.querySelector ? it.querySelector('.cover, .rail-cover') : null;
         if (cv) {
           const cr = cv.getBoundingClientRect();
           const outCover = e.clientX < cr.left || e.clientX > cr.right || e.clientY < cr.top || e.clientY > cr.bottom;
@@ -23118,7 +23160,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const p = ensureDfPreview();
     const scrim = document.getElementById('emby-df-scrim');
     const img = p.querySelector('img');
-    const srcEl = item.querySelector('.cover img');
+    const srcEl = item.querySelector('.cover img, .rail-cover img');
     if (!srcEl) return;
     const src = srcEl.currentSrc || srcEl.src;
     if (!src) return;
@@ -23135,6 +23177,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const clone = titleEl.cloneNode(true);
       clone.querySelectorAll('strong, .efav-award-badge, .efav-award, .efav-dot').forEach(function (el) { el.remove(); });
       titleTxt = clone.textContent.trim();
+    } else {
+      const railCodeEl = item.querySelector('.rail-code');
+      const railTitleEl = item.querySelector('.rail-title');
+      const railCode = railCodeEl ? railCodeEl.textContent.trim() : ((item.dataset && item.dataset.code) || '');
+      let railTitle = railTitleEl ? railTitleEl.textContent.trim() : (item.getAttribute('data-df-title') || item.getAttribute('title') || '');
+      if (railCode) {
+        codeHtml = '<strong>' + escapeHtml(railCode) + '</strong>';
+        if (railTitle.toUpperCase().indexOf(railCode.toUpperCase()) === 0) {
+          railTitle = railTitle.slice(railCode.length).trim();
+        }
+      }
+      titleTxt = railTitle;
     }
     const titleSlot = info.querySelector('.dfp-title');
     if (titleSlot) {
@@ -23223,7 +23277,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!enabled || !dfPreviewOn()) return;
       if (!item || !item.isConnected) return;
       // 光标若已移出封面图片范围（如滑入文字区或移出卡片）则不开
-      const cv = item.querySelector ? item.querySelector('.cover') : null;
+      const cv = item.querySelector ? item.querySelector('.cover, .rail-cover') : null;
       if (cv) {
         const cr = cv.getBoundingClientRect();
         if (dfPopup.x < cr.left || dfPopup.x > cr.right || dfPopup.y < cr.top || dfPopup.y > cr.bottom) return;
@@ -23238,7 +23292,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
   // 判断当前鼠标事件目标是否落在卡片上方封面图区域（排除快捷标记按钮）
   function isCoverTarget(target) {
     if (!target || !target.closest) return false;
-    return !!(target.closest('.cover') && !target.closest('.cover-status-buttons'));
+    return !!(target.closest('.cover, .rail-cover') && !target.closest('.cover-status-buttons'));
   }
 
   function ensureDynamicFocusGrid(grid) {
@@ -34416,7 +34470,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     if (item.dataset && item.dataset.code) return item.dataset.code;
     const box = item.querySelector('a.box, .box');
     if (box && box.dataset && box.dataset.code) return box.dataset.code;
-    const titleEl = item.querySelector('.video-title strong, strong.video-number, .video-number');
+    const titleEl = item.querySelector('.video-title strong, strong.video-number, .video-number, .rail-code');
     if (titleEl && titleEl.textContent.trim()) return titleEl.textContent.trim();
     const candidateText = ((box && box.getAttribute('title')) || '') + ' ' + (item.textContent || '');
     const m = candidateText.match(/\b([A-Za-z]{2,8}[-_]?[0-9]{2,6}|[0-9]{6}[-_][0-9]{3}|FC2[-_]PPV[-_][0-9]{5,8}|HEYZO[-_][0-9]{4})\b/i);

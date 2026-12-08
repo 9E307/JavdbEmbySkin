@@ -821,10 +821,10 @@ TOP250 面板里的 **"筛选"** 按钮，用的就是收藏夹那套高级筛�
 | AI | 运作范围 |
 | :--- | :--- |
 | **Tencent HY3** | 基础架构搭建初版完善 |
-| **Google Gemini 3.8Flash / Gemini 4 Neon** | 前端优化、核心开发 |
-| **DeepSeek v4.1Flash / Gemini 4 Hydrogen** | 对抗测试与自动化验证 |
-| **Kimi 3.1 Pro** | 客观审计 |
-| **Claude Opus 5.5** | 重构项目开发文档、设计流程架构与编码规范 |
+| **Google Gemini 3.8Flash**<br>**Google Gemini 4 Neon** | 前端优化、核心开发 |
+| **DeepSeek v4.1Flash**<br>**Google Gemini 4 Hydrogen** | 对抗测试与自动化验证 |
+| **Moonshot AI Kimi K3.1 Pro** | 客观审计 |
+| **Anthropic Claude Opus 5.5** | 重构项目开发文档、设计流程架构与编码规范 |
 
 本项目积极参与并认可 [linux.do社区](https://linux.do/)
 
