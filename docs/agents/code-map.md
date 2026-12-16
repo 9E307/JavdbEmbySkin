@@ -99,7 +99,7 @@
 
 - 职责：收藏库 IndexedDB 的连接、结构升级、批量读写与清库，榜单缓存库，以及各模块的内存镜像和会话缓存上限。
 - 入口：`FAV —— 收藏夹数据模块`、`FAVUI —— 收藏夹界面模块`、`TOP250 与热播榜单管理器 (Top250ViewManager)`
-- 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`FAV_STORES_META`、`getStoreSummaryText`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`dbDeleteMeta`、`getAll`、`collectedSet`、`getGalleryState`、`ensureGalleryReady`、`broadcastFavSync`、`favSyncChannel`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`
+- 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`FAV_STORES_META`、`getStoreSummaryText`、`dbWriteTx`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`dbDeleteMeta`、`getAll`、`collectedSet`、`getGalleryState`、`ensureGalleryReady`、`broadcastFavSync`、`favSyncChannel`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`
 - 存储：IndexedDB `javdb_emby_fav`（仓库 `lists`、`movies`、`meta`、`actorGenders`、`gallery`、`notes`；`meta` 里有 `lastFullSync`、`lastImgHost`、`fav_actresses`、`jhs_prev_` 前缀的剧照缓存和 Gfriends 头像索引）；IndexedDB `javdb_top250_cache`（仓库 `cache_items`，键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；`localStorage` 的 `javdbEmbyConcurrency`；跨标签页同步频道 `BroadcastChannel('javdb_emby_fav_sync')`
 - 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`FAV_STORES_META`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`（设置面板 `#panel-data`、`#btn-data-clear` 与 `doImport` 通过 `getStoreSummaryText` 共用仓库清单）；写用户数据后派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册的监听防抖调用 `reload`；画廊与备注写入成功后经 `broadcastFavSync` 广播同源其他标签页，触发 `emby-gallery-changed` / `emby-notes-changed` 刷新内存镜像与界面。
 - 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)、[ADR-0038](../adr/0038-expose-fav-to-page-console.md)。

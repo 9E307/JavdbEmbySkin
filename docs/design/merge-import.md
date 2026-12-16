@@ -28,7 +28,7 @@
 
 图像字段规范化：`importJSON` 在计算 `fieldRichness` 前先对导入和本地的 `movies`（`normalizeMovieImgPaths`）及 `gallery`（`normalizeGalleryImgPaths`）剥离图床域名、`/rhe951l4q` 前缀与 `/small_covers/` 映射，导出省略 `lastImgHost` 并在导入后通过 `dbDeleteMeta('lastImgHost')` 清除旧图床记录，使跨设备恢复后重新校准图床。
 
-独立 `notes` 表不与旧版字符串共用算法：备份文件内部与合并写入均以 key 经 `updatedAt` 去重比较，合并模式下仅当本地 `updatedAt` 严格较大时保留本地，相等或仅备份存在时写回。合并模式在修改配置（`restoreAllConfig`）或写入任何仓库前先预读 `dbAllMovies()` 与 `dbAllNotes()`，任一读取失败立即中止整次导入，避免在读取异常时继续覆写备注或收藏。
+独立 `notes` 表不与旧版字符串共用算法：备份文件内部与合并写入均以 key 经 `updatedAt` 去重比较，合并模式下仅当本地 `updatedAt` 严格较大时保留本地，相等或仅备份存在时写回。合并模式在清空或写入任何仓库前先预读 `dbAllMovies()` 与（必要时）`dbAllNotes()` / `meta.fav_actresses`，任一读取失败立即中止整次导入；个性化配置与云同步设置（`restoreAllConfig`，其中 WebDAV 与 Git 的地址和凭据成组写入并在 `secretSet` 失败时回滚）延后到主要仓库全部写回成功之后执行，避免写库中途失败留下数据未还原却改写本机配置的混合状态。
 
 ## 三种恢复边界
 

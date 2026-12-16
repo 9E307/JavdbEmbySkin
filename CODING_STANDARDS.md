@@ -50,8 +50,8 @@
 
 ### 安全与转义
 
-- **ESCAPE-UNTRUSTED-HTML**：来自用户、备份或网络的字符串拼进 HTML 前必须经 `escapeHtml` / `escapeAttr`，拼进 `href` 的可配置地址必须经 `safeHref`（播放站模板经 `buildSitePlayUrl`）。否则一份恶意备份就能在 javdb.com 页面执行脚本，读取面板里回填的凭据。
-- **LINK-EXTERNAL-NOOPENER**：外部站外新标签跳转（`target="_blank"`，包含 `buildInfoSitesHtml`、外部 `#emby-play-btn`、LTX 外链与 javspyl 跳转）必须同时附带 `rel="noopener noreferrer"`。否则外部页面可通过 `window.opener` 操纵原标签页或获取来源 URL。
+- **ESCAPE-UNTRUSTED-HTML**：来自用户、备份、云端列表（`openCloudBackupListModal` 的服务名与时间字段）或网络（`syncRecentChangelogOnline` / `checkAboutVersionUpdate` 与 `renderGallery` 异常文案）的字符串拼进 HTML 前必须经 `escapeHtml` / `escapeAttr`，拼进 `href` 的可配置地址必须经 `safeHref`（播放站模板经 `buildSitePlayUrl`）；`formatMarkdownLine` 须先对原文调用 `escapeHtml` 再做受限 Markdown 替换，且 `sessionStorage` 只缓存原始 Markdown（`javdbEmbyRecentChangelogMd_v4`）而不直接缓存渲染后 HTML。否则一份恶意备份、篡改的远程响应或异常同源缓存就能在 javdb.com 页面执行脚本，读取面板里回填的凭据。
+- **LINK-EXTERNAL-NOOPENER**：外部站外新标签跳转（`target="_blank"`，包含 `buildInfoSitesHtml`、外部 `#emby-play-btn`、LTX 外链、javspyl 跳转以及「关于与说明」面板全部第三方链接）必须同时附带 `rel="noopener noreferrer"`；指向 JAVDB 同源页的新标签跳转（含官方 `#emby-play-btn`、金标榜单、元数据纠错番号链接、画廊代码链接与捕获委托的 `.efav-actor-badge`）使用 `rel="noopener"`（不加 `noreferrer` 以保留同源来源）。否则外部页面可通过 `window.opener` 操纵原标签页或获取来源 URL，而同源链接误加 `noreferrer` 会影响依赖来源判断的页面流程。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 
 ### 图片
 
@@ -97,10 +97,11 @@
 
 ### 本地存储（IndexedDB 与内存缓存）
 
-- **FAV-DB-VERSION-MONOTONIC**：`FAV_DB_VERSION` 只能增大，不得低于 14。否则 `open` 失败，收藏夹的全部读写报错。
-- **IDB-SCHEMA-UPGRADE**：新增仓库要提升版本号，并在 `onupgradeneeded` 里用 `objectStoreNames.contains` 守卫创建；给已有仓库加索引要经升级事务单独补建，不能只写进现有的 `if (!contains)` 分支。否则已安装用户的库里永远缺这个仓库或索引，调用时抛 `NotFoundError`。
+- **FAV-DB-VERSION-MONOTONIC**：`FAV_DB_VERSION` 只能增大，不得低于 15。否则 `open` 失败，收藏夹的全部读写报错。
+- **IDB-SCHEMA-UPGRADE**：新增仓库要提升版本号，并在 `onupgradeneeded` 里用 `objectStoreNames.contains` 守卫创建；对已有仓库增删索引要经升级事务通过 `e.target.transaction.objectStore(...)` 补建或清理（v15 已清理 `movies` 仓库六个零引用索引），不能只写进现有的 `if (!contains)` 分支。否则已安装用户的库里残留无效结构或缺少仓库，调用时抛 `NotFoundError` 或增加写入开销。
 - **IDB-BULK-MERGE**：多条记录的合并写入（导入、同步）先用一次 `dbAllMovies()` 读出全表在内存里合并，再经 `dbPutMovies` / `dbBulkPut` / `dbBulkDelete` 分批写回，不在循环里逐条 `await dbGetMovie` / `dbPutMovie` / `dbDeleteMovie`。否则上万条记录产生上万次事务，导入和同步期间页面长时间无响应。
-- **IDB-OPEN-RESET**：`dbOpen` 在打开失败、超时或连接关闭时清空 `favDbPromise`，收到 `onversionchange` 时关闭连接。否则后续调用永久拿到已 reject 的 Promise，或其他标签页的升级和删库一直被阻塞。
+- **IDB-OPEN-RESET**：`dbOpen` 在打开失败、超时或连接关闭时清空 `favDbPromise`，收到 `onversionchange` 时关闭连接；`req.onsuccess` 开头先检查 `settled`，超时转入重试后迟到的旧连接必须立即 `idb.close()` 并返回，不绑定监听也不调用 `clearFavDbError`。否则后续调用永久拿到已 reject 的 Promise，或其他标签页的升级和删库一直被阻塞、迟到旧连接泄漏并清空在用连接。
+- **IDB-WRITE-TX-COMPLETE**：所有读写路径（单条经 `dbWriteTx`，批量经 `dbBulkWrite` / `dbReplaceLists` / `dbClearNotes`、`clearAll` 单事务六表原子清空，以及 `javdb_top250_cache` 的写/删事务）须等待 `tx.oncomplete` 后 resolve 并在 `tx.onerror` / `tx.onabort` 时 reject；`runIntegrityCheck` 须覆盖 `FAV_STORES_META` 全部六个仓库（含 `notes`）；`FAV.getAll` 读取异常须保留 `.error` 字段，`FAVUI.reload` 遇错保留旧 `cache` 并渲染可重试错误态且跳过孤儿清洗。否则事务提交期中止会误报成功、永久挂起、半清空，或将读取失败误渲染为「尚无数据」诱导用户重同步。
 - **CACHE-SUCCESS-ONLY**：持久化缓存（`javdb_top250_cache`、`meta` 里的剧照嗅探缓存和 Gfriends 头像索引）只写成功结果，失败和空结果只留在会话内存。否则一次偶发的网络失败会被当作有效结果缓存数天。
 - **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbPutGalleries` / `dbDeleteGallery` / `dbClearGallery` 维护 `collectedSet` 并记录单调 `galleryMutationSeq` 与有序操作日志，`_gallerySyncFromRows` 按读前序号重放并发变更或重读，防止全量只读覆盖增量写），并派发 `emby-fav-changed`；画廊与备注持久化成功后同时经 `BroadcastChannel`（`javdb_emby_fav_sync`）向同源其他标签页广播变更以刷新内存镜像与界面。否则界面显示旧状态、跨标签页不同步，迟到的全量读会覆盖刚收藏的画廊项，或显示一个实际没有写进库的状态。
 - **MEMCACHE-CAPPED**：长会话的内存缓存经 `memCacheSetCapped` 设上限。否则无限滚动浏览几千张卡片后，内存持续增长。
@@ -169,13 +170,14 @@
 - **MERGE-VIEWS-MAX**：合并时 `views` 取两边最大值。否则浏览次数在导入后倒退。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-NULL-PROTO-INDEX**：`importJSON` 里以番号或备注 key 为键的索引和去重表（`oldById`、`decided`、备注索引）用 `Object.create(null)` 创建。否则备份文件里键名与 `__proto__`、`constructor` 等原型属性相同的行会命中原型，被误判为已存在或已定稿。
 - **MERGE-DECIDE-ONCE**：一次导入里同一番号只定稿一次，文件内重复出现的番号只取第一条。否则后一条重复行会覆盖前一条的合并结果。
-- **IMPORT-OVERWRITE-ALL-STORES**：覆盖导入先清空全部仓库再写入，合并导入写入任何配置或仓库前先预读 `dbAllMovies()`，并在导入含 `notes` 时预读 `dbAllNotes()`、含 `fav_actresses` 时预读 `meta.fav_actresses`（任一读取失败中止导入，同键备注按 `updatedAt` 去重比较）；`FAV_STORES_META` 与 `getStoreSummaryText` 作为六个仓库的摘要定义由 `#panel-data`、`#btn-data-clear` 与 `doImport` 共享，并与 `clearAll`、覆盖导入清空列表和 `getBackupDataObject` 的六仓库范围保持一致。否则还原后留下与备份不一致的数据、确认文案遗漏仓库，或在读取异常时继续覆盖写出。
+- **IMPORT-OVERWRITE-ALL-STORES**：覆盖导入先清空全部仓库再写入，合并导入写入任何配置或仓库前先预读 `dbAllMovies()`，并在导入含 `notes` 时预读 `dbAllNotes()`、含 `fav_actresses` 时预读 `meta.fav_actresses`（任一读取失败中止导入，同键备注按 `updatedAt` 去重比较）；`importJSON` 必须在全部主要仓库写回成功后才调用 `restoreAllConfig` 恢复个性化配置与云端设置；`FAV_STORES_META` 与 `getStoreSummaryText` 作为六个仓库的摘要定义由 `#panel-data`、`#btn-data-clear` 与 `doImport` 共享，并与 `clearAll`、覆盖导入清空列表和 `getBackupDataObject` 的六仓库范围保持一致。否则还原后留下与备份不一致的数据、写库失败却改写本机配置、确认文案遗漏仓库，或在读取异常时继续覆盖写出。
 - **GALLERY-SET-REBUILD**：批量写入画廊（`dbPutGalleries`）后调用一次 `dbAllGallery()`，由它的包装重建 `collectedSet`。否则详情页和灯箱的收藏按钮显示导入前的状态。
 
 ### 凭据与备份安全
 
 - **CRED-NEW-KEY-REGISTER**：新增凭据要同时加入 `SECRET_CREDENTIAL_KEYS`、`collectAllConfig` 的含凭据分支和 `restoreAllConfig` 的非空覆盖逻辑（当前涵盖 Git、WebDAV、移动端令牌及选填 DMM API 的 `javdb_dmm_api_id` / `javdb_dmm_affiliate_id`）。否则启动迁移漏掉旧明文，或者凭据被默认导出、被空值覆盖。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
-- **CRED-GM-NO-SILENT-FALLBACK**：`hasGmSecretStore()` 为真时，若 `GM_setValue` 抛异常，`secretSet` 必须返回 `false`、仅打印键名日志并提示保存失败，严禁静默降级写入 `localStorage`；仅在 `!hasGmSecretStore()` 时允许回退。`showLoginModal` 及 DMM 凭据保存等调用方须校验 `secretSet` 返回值，成对凭据写入第二项失败时须回滚第一项并展示行内错误。否则凭据在宿主同源存储泄露，或写入失败却伪装成功。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
+- **CRED-GM-NO-SILENT-FALLBACK**：`hasGmSecretStore()` 为真时，若 `GM_setValue` 抛异常，`secretSet` 必须返回 `false`、仅打印键名日志并提示保存失败，严禁静默降级写入 `localStorage`；仅在 `!hasGmSecretStore()` 时允许回退。`showLoginModal`、DMM 凭据保存与 `restoreAllConfig`（含 WebDAV/Git 成组提交）须校验 `secretSet` 返回值，凭据写入失败或后项写失败时回滚对应地址/用户名/前项凭据并在完成提示中显式告警，不返回静默成功。否则凭据在宿主同源存储泄露、形成「新地址 + 旧凭据」错配，或写入失败却伪装成功。（[ADR-0009](docs/adr/0009-credentials-in-gm-storage.md)）
+- **CLOUD-BACKUP-PATH-AUTH**：`WebDavClient` 解析列表（经 `decodeURIComponent` 后）与拼装路径时须通过 `isSafeCloudBackupFileName` 与分段校验拒绝 `.`、`..`、`/`、`\` 及控制字符；`GitBackupClient.isGitee` 须按 URL `hostname` 判断而非字符串包含，拉取 `download_url` 时仅允许 HTTP(S) 且只在与配置接口同源或从 `api.github.com` 跳往 `raw.githubusercontent.com` 时附带 `Authorization` 头。否则异常或被劫持的云端响应可借编码斜杠穿越备份目录或套取 Git 访问令牌。
 - **CRED-NO-LOG**：凭据不进状态提示、错误提示和其他界面文本，界面上最多显示截断预览（如 `StatisticsCenter` 的 `tokenPreview`）。否则截图或错误反馈会泄露凭据。
 - **BACKUP-EXCLUDE-CRED**：`collectAllConfig` 只在本机 `javdb_backup_include_auth === 'true'` 时写入 `auth`、`signature`、`webdav`、`git`、`dmmApi`，云端备份地址和用户名与凭据同进退。否则用户分享的备份文件会泄露凭据和私有服务的地址。
 - **BACKUP-AUTH-FLAG-LOCAL**：`javdb_backup_include_auth` 不得加入 `SET_KEYS` 或 `restoreAllConfig` 的 `settings` 白名单。否则一份备份就能替用户打开开关，之后的导出和云备份都带上凭据。
