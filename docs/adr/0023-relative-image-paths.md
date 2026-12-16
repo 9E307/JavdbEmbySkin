@@ -9,5 +9,5 @@ JAVDB 的图床域名会随 CDN 调整而更换，而作品记录要长期保存
 
 ## 后果
 
-- 这组头像与封面字段不承载第三方直链：非白名单的外部 URL 在 `stripHost` 阶段都会被剥成路径并在渲染时拼到 `IMG_HOST` 上；`TOP250` 回写已收藏记录时通过剥离域名的浅拷贝写回 `movies`，不污染 `javdb_top250_cache` 中的完整地址。
+- `FAV.stripHost` 仅对已知 JAVDB 图床/站点域名或符合站内图床路径特征（`/rhe951l4q`、`/covers/`、`/thumbs/`、`/small_covers/`、`/avatars/`、`/samples/`）的地址剥离域名并转为相对路径，其它合法的第三方外部 `http(s)` 地址（如外部演员头像链接）原样保留，由 `FAV.resolveImg` 直接渲染；`TOP250` 回写已收藏记录时通过剥离域名的浅拷贝写回 `movies`，不污染 `javdb_top250_cache` 中的完整地址。
 - `importJSON` 在计算 `fieldRichness` 前先对导入的 `movies` 和 `gallery` 做路径规范化，导出时省略 `lastImgHost` 并在导入后删除本地 `lastImgHost`，确保跨设备导入后重新触发一次 `ensureImgHost` 校准。

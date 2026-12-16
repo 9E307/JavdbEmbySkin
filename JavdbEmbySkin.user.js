@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.8.8
+// @version      7.8.9
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -280,7 +280,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.8';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.9';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -14178,19 +14178,33 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
     }
 
-    // 将单部作品详情存入 TOP250 独立缓存（多索引存储：番号大写、规范化番号、ID，单事务批量写入）
+    const TOP250_USER_ASSET_KEYS = [
+      'listIds', 'reviewStatus', 'reviewSyncedAt', 'userScore', 'reviewId',
+      'customMeta', 'notes', 'customCover', 'views', 'listSyncedAt', 'addedAt'
+    ];
+    function stripUserAssetFields(rec) {
+      if (!rec || typeof rec !== 'object') return rec;
+      const clean = Object.assign({}, rec);
+      for (let i = 0; i < TOP250_USER_ASSET_KEYS.length; i++) {
+        delete clean[TOP250_USER_ASSET_KEYS[i]];
+      }
+      return clean;
+    }
+
+    // 将单部作品详情存入 TOP250 独立缓存（多索引存储：番号大写、规范化番号、ID，单事务批量写入；严禁混入收藏库用户资产字段）
     async function cacheMovieDetail(rec, id) {
       if (!rec) return;
       const code = (rec.code || rec.number || '').trim();
       if (!code && !id) return;
+      const cleanRec = stripUserAssetFields(rec);
       const upperCode = code.toUpperCase();
       const normC = normCode(code);
       const entries = [];
-      if (upperCode) entries.push({ key: 't250_detail_' + upperCode, data: rec });
-      if (normC) entries.push({ key: 't250_detail_' + normC, data: rec });
+      if (upperCode) entries.push({ key: 't250_detail_' + upperCode, data: cleanRec });
+      if (normC) entries.push({ key: 't250_detail_' + normC, data: cleanRec });
       if (id) {
-        entries.push({ key: 't250_detail_' + id, data: rec });
-        entries.push({ key: 't250_detail_' + String(id).toLowerCase(), data: rec });
+        entries.push({ key: 't250_detail_' + id, data: cleanRec });
+        entries.push({ key: 't250_detail_' + String(id).toLowerCase(), data: cleanRec });
       }
       await setCachedMany(entries);
     }
@@ -14269,65 +14283,102 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               memCacheSetCapped(scoreMemCache, item.id, sInfo, 500);
 
               const curAward = { name: frozenAwardName, rank: item._topRank };
-              const mergedAwards = mergeMovieAwards(existingRec.awards || (item.itemRef && item.itemRef.awards), curAward);
+              const officialActors = (mov.actors || []).map(function (a) {
+                return {
+                  name: a.name || '',
+                  href: '/actors/' + (a.id || ''),
+                  avatar: updateImgServer(a.avatar_url || '')
+                };
+              });
+              const officialCats = (mov.tags || []).map(function (t) { return { text: t.name, href: '/tags/' + t.id }; });
+              const officialTitle = mov.origin_title || mov.title || item.title || existingRec.title || '';
+              const officialDate = mov.release_date || item.release_date || existingRec.date || '';
+              const officialDuration = mov.duration ? (mov.duration + ' 分鐘') : (existingRec.duration || '');
+              const officialThumb = updateImgServer(mov.thumb_url || item.thumb_url || existingRec.coverThumb || '');
+              const officialLarge = updateImgServer(mov.cover_url || item.cover_url || existingRec.coverLarge || '');
+              const officialMaker = mov.maker_name ? { text: mov.maker_name, href: '/makers/' + (mov.maker_id || '') } : (existingRec.maker || null);
+              const officialSeries = mov.series_name ? { text: mov.series_name, href: '/series/' + (mov.series_id || '') } : (existingRec.series || null);
+              const officialDirector = mov.director_name ? { text: mov.director_name, href: '/directors/' + (mov.director_id || '') } : (existingRec.director || null);
+              const officialRating = {
+                score: score,
+                count: watched,
+                text: (score > 0 ? score.toFixed(1) + '分' : '0.0分') + (watched ? '，由' + watched + '人評價' : '')
+              };
+              const detailSyncedAt = Date.now();
+              const mergedCacheAwards = mergeMovieAwards(existingRec.awards || (item.itemRef && item.itemRef.awards), curAward);
 
-              const record = Object.assign({}, existingRec, {
+              // TOP250 独立缓存仅保存官方元数据与榜单排名，严禁混入收藏库用户资产字段
+              const cacheRecord = stripUserAssetFields({
                 code: code,
-                title: mov.origin_title || mov.title || item.title || existingRec.title || '',
-                date: mov.release_date || item.release_date || existingRec.date || '',
-                duration: mov.duration ? (mov.duration + ' 分鐘') : (existingRec.duration || ''),
-                coverThumb: updateImgServer(mov.thumb_url || item.thumb_url || existingRec.coverThumb || ''),
-                coverLarge: updateImgServer(mov.cover_url || item.cover_url || existingRec.coverLarge || ''),
+                title: officialTitle,
+                date: officialDate,
+                duration: officialDuration,
+                coverThumb: officialThumb,
+                coverLarge: officialLarge,
                 detailHref: '/v/' + item.id,
-                rating: {
-                  score: score,
-                  count: watched,
-                  text: (score > 0 ? score.toFixed(1) + '分' : '0.0分') + (watched ? '，由' + watched + '人評價' : '')
-                },
-                actors: (mov.actors || []).map(function (a) {
-                  return {
-                    name: a.name || '',
-                    href: '/actors/' + (a.id || ''),
-                    avatar: updateImgServer(a.avatar_url || '')
-                  };
-                }),
-                maker: mov.maker_name ? { text: mov.maker_name, href: '/makers/' + (mov.maker_id || '') } : (existingRec.maker || null),
-                series: mov.series_name ? { text: mov.series_name, href: '/series/' + (mov.series_id || '') } : (existingRec.series || null),
-                director: mov.director_name ? { text: mov.director_name, href: '/directors/' + (mov.director_id || '') } : (existingRec.director || null),
-                categories: (mov.tags || []).map(function (t) { return { text: t.name, href: '/tags/' + t.id }; }),
-                awards: mergedAwards,
+                rating: officialRating,
+                actors: officialActors,
+                maker: officialMaker,
+                series: officialSeries,
+                director: officialDirector,
+                categories: officialCats,
+                awards: mergedCacheAwards,
                 has_cnsub: !!mov.has_cnsub,
                 magnets_count: mov.magnets_count || 0,
                 detailComplete: true,
                 detailError: null,
-                detailSyncedAt: Date.now(),
-                listIds: existingRec.listIds || []
+                detailSyncedAt: detailSyncedAt
               });
-              // 显式确保用户资产字段 100% 继承，杜绝被覆盖或在孤儿清理中被误删
-              if (existingRec.customMeta) record.customMeta = existingRec.customMeta;
-              if (existingRec.reviewStatus) record.reviewStatus = existingRec.reviewStatus;
-              if (typeof existingRec.userScore === 'number' && existingRec.userScore > 0) record.userScore = existingRec.userScore;
-              if (existingRec.reviewId) record.reviewId = existingRec.reviewId;
-              if (existingRec.reviewSyncedAt) record.reviewSyncedAt = existingRec.reviewSyncedAt;
-              if (typeof existingRec.views !== 'undefined') record.views = existingRec.views;
-              if (existingRec.notes) record.notes = existingRec.notes;
-              if (existingRec.customCover) record.customCover = existingRec.customCover;
-              if (existingRec.addedAt) record.addedAt = existingRec.addedAt;
 
-              // 关键安全隔离：仅当该作品原本就属于用户的真实收藏（归属于某个清单或带有想看/看過标记）时，
-              // 才允许写回收藏夹数据库（同步金标/排名与补全信息）；写回前须剥离图床域名与加密前缀。
-              const isUserFav = existingRec && (
-                (Array.isArray(existingRec.listIds) && existingRec.listIds.length > 0) ||
-                !!existingRec.reviewStatus
-              );
+              // 写回收藏库前重读最新库记录：仅当该作品当前仍属于真实收藏时，以最新库记录为基底合入官方元数据，100% 保留并发写入的用户资产
+              let latestFav = null;
+              let hasLiveDb = false;
+              if (typeof FAV !== 'undefined' && typeof FAV.dbGetMovie === 'function' && code) {
+                hasLiveDb = true;
+                try {
+                  latestFav = await FAV.dbGetMovie(code);
+                  if (!latestFav && upperCode && upperCode !== code) latestFav = await FAV.dbGetMovie(upperCode);
+                } catch (e) {
+                  hasLiveDb = false;
+                }
+              }
+              if (isRunStale()) break;
+              const liveBase = hasLiveDb ? latestFav : existingRec;
+              const isUserFav = !!(liveBase && (
+                (Array.isArray(liveBase.listIds) && liveBase.listIds.length > 0) ||
+                !!liveBase.reviewStatus
+              ));
+              let mergedDisplayRecord = cacheRecord;
               if (isUserFav) {
+                const favMergedAwards = mergeMovieAwards(liveBase.awards, curAward);
+                mergedDisplayRecord = Object.assign({}, liveBase, {
+                  code: liveBase.code || code,
+                  title: officialTitle || liveBase.title || '',
+                  date: officialDate || liveBase.date || '',
+                  duration: officialDuration || liveBase.duration || '',
+                  coverThumb: officialThumb || liveBase.coverThumb || '',
+                  coverLarge: officialLarge || liveBase.coverLarge || '',
+                  detailHref: '/v/' + item.id,
+                  rating: officialRating,
+                  actors: officialActors.length ? officialActors : (liveBase.actors || []),
+                  maker: officialMaker || liveBase.maker || null,
+                  series: officialSeries || liveBase.series || null,
+                  director: officialDirector || liveBase.director || null,
+                  categories: officialCats.length ? officialCats : (liveBase.categories || []),
+                  awards: favMergedAwards,
+                  has_cnsub: !!mov.has_cnsub,
+                  magnets_count: mov.magnets_count || 0,
+                  detailComplete: true,
+                  detailError: null,
+                  detailSyncedAt: detailSyncedAt
+                });
                 try {
                   if (typeof FAV !== 'undefined' && typeof FAV.dbPutMovie === 'function') {
                     const stripFn = typeof FAV.stripHost === 'function' ? FAV.stripHost : function (u) { return u; };
-                    const writeRec = Object.assign({}, record, {
-                      coverThumb: record.coverThumb ? stripFn(record.coverThumb) : '',
-                      coverLarge: record.coverLarge ? stripFn(record.coverLarge) : '',
-                      actors: (record.actors || []).map(function (act) {
+                    const writeRec = Object.assign({}, mergedDisplayRecord, {
+                      coverThumb: mergedDisplayRecord.coverThumb ? stripFn(mergedDisplayRecord.coverThumb) : '',
+                      coverLarge: mergedDisplayRecord.coverLarge ? stripFn(mergedDisplayRecord.coverLarge) : '',
+                      actors: (mergedDisplayRecord.actors || []).map(function (act) {
                         return Object.assign({}, act, { avatar: act.avatar ? stripFn(act.avatar) : '' });
                       })
                     });
@@ -14336,17 +14387,24 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                 } catch (e) {}
               }
 
-              // 核心持久化：无论是否属于用户收藏，一律写入 javdb_top250_cache 独立缓存库，确保跨页面、刷新、切换年份永不丢失！
-              await cacheMovieDetail(record, item.id);
+              // 核心持久化：无论是否属于用户收藏，一律写入 javdb_top250_cache 独立缓存库（纯官方元数据）
+              await cacheMovieDetail(cacheRecord, item.id);
 
               if (isRunStale()) break;
-              existingMap.set(upperCode, record);
-              if (normC) existingMap.set(normC, record);
+              if (isUserFav) {
+                existingMap.set(upperCode, mergedDisplayRecord);
+                if (normC) existingMap.set(normC, mergedDisplayRecord);
+              } else if (hasLiveDb) {
+                existingMap.delete(upperCode);
+                if (normC) existingMap.delete(normC);
+              }
 
               if (item.itemRef) {
-                Object.assign(item.itemRef, record);
+                if (!isUserFav && hasLiveDb) {
+                  TOP250_USER_ASSET_KEYS.forEach(function (k) { delete item.itemRef[k]; });
+                }
+                Object.assign(item.itemRef, mergedDisplayRecord);
                 item.itemRef._topRank = item._topRank;
-                item.itemRef.awards = mergedAwards;
                 updateTopCardInDom(item.itemRef);
               }
               syncedCount++;
@@ -14900,9 +14958,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               const normC = normCode(code);
               const href = m.id ? ('/v/' + m.id).toLowerCase() : '';
               const idKey = m.id ? String(m.id).toUpperCase() : '';
-              const existing = existingMap.get(code) || (normC ? existingMap.get(normC) : null) || (href ? existingMap.get(href) : null) ||
-                               cachedDetailsMap.get(code) || (normC ? cachedDetailsMap.get(normC) : null) ||
-                               (idKey ? cachedDetailsMap.get(idKey) : null) || (m.id ? cachedDetailsMap.get(m.id) : null);
+              const favRec = existingMap.get(code) || (normC ? existingMap.get(normC) : null) || (href ? existingMap.get(href) : null);
+              const rawCacheRec = cachedDetailsMap.get(code) || (normC ? cachedDetailsMap.get(normC) : null) ||
+                                  (idKey ? cachedDetailsMap.get(idKey) : null) || (m.id ? cachedDetailsMap.get(m.id) : null);
+              const cacheRec = rawCacheRec ? stripUserAssetFields(rawCacheRec) : null;
+              const existing = favRec || cacheRec;
               const curAward = { name: boardAwardName, rank: idx + 1 };
               m._topRank = idx + 1;
               if (existing && existing.detailComplete) {
@@ -17059,6 +17119,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     let dbReadOk = false;
     let loadPromise = null;
     let writeChain = Promise.resolve(true);
+    let resetGen = 0;
+    let syncPromise = null;
     const starIdNamesMap = new Map(); // starId -> Set<string>
     const uncollectedStarIds = new Set();
 
@@ -17093,11 +17155,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
 
     function persistFavSetWith(mutatorFn) {
+      const myResetGen = resetGen;
       writeChain = writeChain.catch(function () { return false; }).then(async function () {
-        const base = memFavs ? memFavs : getFavSet();
-        const nextSet = mutatorFn(new Set(base));
-        if (!nextSet) return true;
-        const arr = Array.from(nextSet);
+        if (myResetGen !== resetGen) return false;
         if (typeof FAV === 'undefined' || typeof FAV.dbSetMeta !== 'function') {
           log('收藏女优保存失败：FAV.dbSetMeta 尚未就绪');
           if (typeof showToast === 'function') {
@@ -17105,8 +17165,31 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           }
           return false;
         }
+        // 在串行链内重读 IndexedDB 最新基线，避免链外快照覆盖并发/跨标签变更
+        let base = new Set();
+        if (typeof FAV.dbGetMeta === 'function') {
+          try {
+            const latestRaw = await FAV.dbGetMeta(META_KEY);
+            if (myResetGen !== resetGen) return false;
+            if (Array.isArray(latestRaw)) absorbRawList(latestRaw, base);
+          } catch (readErr) {
+            log('收藏女优保存前重读 IndexedDB 失败: ' + ((readErr && readErr.message) || readErr));
+            if (typeof showToast === 'function') {
+              try { showToast('❌ 收藏女优读取失败，已中止覆盖以防丢失数据'); } catch (e) {}
+            }
+            return false;
+          }
+        } else {
+          const cur = memFavs ? memFavs : getFavSet();
+          base = new Set(cur);
+        }
+        const nextSet = mutatorFn(base);
+        if (!nextSet) return true;
+        if (myResetGen !== resetGen) return false;
+        const arr = Array.from(nextSet);
         try {
           await FAV.dbSetMeta(META_KEY, arr);
+          if (myResetGen !== resetGen) return false;
           memFavs = nextSet;
           return true;
         } catch (err) {
@@ -17165,7 +17248,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           dbReadOk = true;
           const needsPersist = hasLegacy || dbChangedByClean || cleanedLegacy || (!Array.isArray(dbRaw) && merged.size > 0);
           if (needsPersist) {
-            const saved = await saveFavSet();
+            const saved = await persistFavSetWith(function (base) {
+              merged.forEach(function (x) { base.add(x); });
+              return base;
+            });
             if (saved) {
               loadedFromDb = true;
               if (hasLegacy) {
@@ -17185,6 +17271,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
 
     async function reloadFromDb() {
+      resetGen++;
       if (typeof FAV === 'undefined' || typeof FAV.dbGetMeta !== 'function') return getFavSet();
       try {
         const dbRaw = await FAV.dbGetMeta(META_KEY);
@@ -17202,6 +17289,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
 
     function resetMemory() {
+      resetGen++;
       memFavs = new Set();
       dbReadOk = true;
       loadedFromDb = true;
@@ -17572,143 +17660,179 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return count;
     }
 
-    // 真正带 credentials: 'same-origin' 的安全拉取
+    // 真正带 credentials: 'same-origin' 与 15s 超时保护的安全拉取
     async function fetchPageHtml(url) {
-      const res = await fetch(url, {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: {
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'X-Requested-With': 'XMLHttpRequest'
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = setTimeout(function () {
+        try { if (ac) ac.abort(); } catch (e) {}
+      }, 15000);
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          credentials: 'same-origin',
+          signal: ac ? ac.signal : undefined,
+          headers: {
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        });
+        if (res.status === 401 || res.status === 403) throw new Error('HTTP ' + res.status + ' 拒绝访问（未登录或需人机验证）');
+        if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + res.statusText);
+        if (res.url) {
+          let pathname = '';
+          try {
+            const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
+            pathname = new URL(res.url, origin).pathname;
+          } catch (e) { pathname = String(res.url); }
+          if (!/\/users\/collection_actors\b/i.test(pathname)) {
+            throw new Error('收藏演员列表页被重定向至其他页面（请确认登录状态）');
+          }
         }
-      });
-      if (res.status === 401 || res.status === 403) throw new Error('HTTP ' + res.status + ' 拒绝访问（未登录或需人机验证）');
-      if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + res.statusText);
-      if (res.url) {
-        let pathname = '';
-        try {
-          const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
-          pathname = new URL(res.url, origin).pathname;
-        } catch (e) { pathname = String(res.url); }
-        if (!/\/users\/collection_actors\b/i.test(pathname)) {
-          throw new Error('收藏演员列表页被重定向至其他页面（请确认登录状态）');
+        const text = await res.text();
+        const head = text.slice(0, 3000);
+        if (/cf-challenge|Checking your browser|Just a moment|__cf_chl/i.test(head)) {
+          throw new Error('遭遇 Cloudflare 人机验证，请在新标签页打开 JAVDB 完成人机验证');
         }
+        if (/<title[^>]*>\s*(?:登入|登录|Sign\s*in)|\/login|\/sign_in/i.test(head) && /password|密碼|密码/i.test(text)) {
+          throw new Error('未检测到 JAVDB 登录状态，请先在当前浏览器登录 JAVDB 账号后再同步');
+        }
+        return text;
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          throw new Error('请求收藏演员列表页超时，请稍后重试');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
       }
-      const text = await res.text();
-      const head = text.slice(0, 3000);
-      if (/cf-challenge|Checking your browser|Just a moment|__cf_chl/i.test(head)) {
-        throw new Error('遭遇 Cloudflare 人机验证，请在新标签页打开 JAVDB 完成人机验证');
-      }
-      if (/<title[^>]*>\s*(?:登入|登录|Sign\s*in)|\/login|\/sign_in/i.test(head) && /password|密碼|密码/i.test(text)) {
-        throw new Error('未检测到 JAVDB 登录状态，请先在当前浏览器登录 JAVDB 账号后再同步');
-      }
-      return text;
     }
 
-    // 全量同步抓取已收藏演员（支持多达 300 页海量收藏，友好延时防 429 封禁，双向精准同步）
-    async function sync(progressCb) {
+    // 全量同步抓取已收藏演员（支持多达 300 页海量收藏，友好延时防 429 封禁，双向精准同步；在途单例防重）
+    function sync(progressCb) {
       if (!isJavdbUserLoggedIn()) {
-        throw new Error('未检测到 JAVDB 登录状态，请先在当前浏览器登录 JAVDB 账号后再同步');
+        return Promise.reject(new Error('未检测到 JAVDB 登录状态，请先在当前浏览器登录 JAVDB 账号后再同步'));
       }
-      await ensureLoaded();
-      let page = 1;
-      let total = 0;
-      let fetchedPages = 0;
-      const maxPages = 300;
-      let nextUrl = '/users/collection_actors';
-      let lastErr = null;
-      const onlineSet = new Set();
-      const onlineIds = new Set(); // 只记演员 ID，供熔断按同口径比较（onlineSet 里还混有姓名与别名）
+      if (syncPromise) return syncPromise;
+      syncPromise = (async function () {
+        await ensureLoaded();
+        let page = 1;
+        let total = 0;
+        let fetchedPages = 0;
+        const maxPages = 300;
+        let nextUrl = '/users/collection_actors';
+        let lastErr = null;
+        let truncatedByLoop = false;
+        const visited = Object.create(null);
+        const onlineSet = new Set();
+        const onlineIds = new Set(); // 只记演员 ID，供熔断按同口径比较（onlineSet 里还混有姓名与别名）
+        const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
 
-      while (nextUrl && page <= maxPages) {
-        try {
-          if (page > 1) {
-            // 友好延时：每页间隔 1200ms，杜绝高频连击触发 Cloudflare 429/403 风控
-            await new Promise(function (r) { setTimeout(r, 1200); });
+        while (nextUrl && page <= maxPages) {
+          let urlKey = String(nextUrl);
+          try {
+            const parsed = new URL(nextUrl, origin);
+            urlKey = parsed.pathname + parsed.search;
+          } catch (e) {}
+          if (visited[urlKey]) {
+            truncatedByLoop = true;
+            break;
           }
-          if (progressCb) progressCb('正在同步第 ' + page + ' 页已收藏女优…');
-          const html = await fetchPageHtml(nextUrl);
-          fetchedPages++;
-          const parser = new DOMParser();
-          const doc = parser.parseFromString(html, 'text/html');
-          const added = harvestFromDoc(doc, onlineSet, onlineIds);
-          total += added;
+          visited[urlKey] = 1;
 
-          // 寻找显式下一页链接
-          const nextA = doc.querySelector('.pagination a.pagination-next, a[rel="next"].pagination-next, a.pagination-next:not([disabled]):not(.is-disabled)');
-          let foundHref = '';
-          if (nextA && nextA.getAttribute('href') && !nextA.getAttribute('href').startsWith('javascript:')) {
-            foundHref = nextA.getAttribute('href');
-          }
+          try {
+            if (page > 1) {
+              // 友好延时：每页间隔 1200ms，杜绝高频连击触发 Cloudflare 429/403 风控
+              await new Promise(function (r) { setTimeout(r, 1200); });
+            }
+            if (progressCb) progressCb('正在同步第 ' + page + ' 页已收藏女优…');
+            const html = await fetchPageHtml(nextUrl);
+            fetchedPages++;
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(html, 'text/html');
+            const added = harvestFromDoc(doc, onlineSet, onlineIds);
+            total += added;
 
-          if (foundHref) {
-            nextUrl = toAbsUrl(foundHref);
-            page++;
-          } else {
-            nextUrl = null;
+            // 寻找显式下一页链接
+            const nextA = doc.querySelector('.pagination a.pagination-next, a[rel="next"].pagination-next, a.pagination-next:not([disabled]):not(.is-disabled)');
+            let foundHref = '';
+            if (nextA && nextA.getAttribute('href') && !nextA.getAttribute('href').startsWith('javascript:')) {
+              foundHref = nextA.getAttribute('href');
+            }
+
+            if (foundHref) {
+              nextUrl = toAbsUrl(foundHref);
+              page++;
+            } else {
+              nextUrl = null;
+            }
+          } catch (err) {
+            lastErr = err;
+            break;
           }
-        } catch (err) {
-          lastErr = err;
-          break;
         }
-      }
 
-      if (lastErr && fetchedPages === 0) {
-        throw lastErr;
-      }
+        if (lastErr && fetchedPages === 0) {
+          throw lastErr;
+        }
 
-      // 双向收敛：成功完成全量遍历且未触发熔断时，精准同步线上集合（含清空为 0 的情形）
-      const isComplete = !lastErr && nextUrl === null;
-      const isTruncated = !lastErr && nextUrl !== null;
-      const cur = getFavSet();
-      // 防灾熔断：线上演员数比上次完整同步时断崖式下跌（不足 30%）时不覆盖本地，避免网页临时改版或会话问题清空本地收藏。
-      // 比较必须同口径：有数值基线（即使 <10）时以基线为准；无基线记录时退回本地集合大小。
-      const rawLast = localStorage.getItem(LAST_ONLINE_COUNT_KEY);
-      const hasBaseline = rawLast !== null && rawLast !== '' && !isNaN(Number(rawLast));
-      const lastOnlineCount = hasBaseline ? parseInt(rawLast, 10) : 0;
-      const isCatastrophicDrop = !lastErr && (hasBaseline
-        ? (lastOnlineCount >= 10 && onlineIds.size < Math.floor(lastOnlineCount * 0.3))
-        : (cur.size >= 10 && onlineSet.size < Math.floor(cur.size * 0.3)));
+        // 双向收敛：成功完成全量遍历（未触发回路截断或熔断）时，精准同步线上集合（含清空为 0 的情形）
+        const isComplete = !lastErr && nextUrl === null && !truncatedByLoop;
+        const isTruncated = !lastErr && (nextUrl !== null || truncatedByLoop);
+        const cur = getFavSet();
+        // 防灾熔断：线上演员数比上次完整同步时断崖式下跌（不足 30%）时不覆盖本地，避免网页临时改版或会话问题清空本地收藏。
+        // 比较必须同口径：有数值基线（即使 <10）时以基线为准；无基线记录时退回本地集合大小。
+        const rawLast = localStorage.getItem(LAST_ONLINE_COUNT_KEY);
+        const hasBaseline = rawLast !== null && rawLast !== '' && !isNaN(Number(rawLast));
+        const lastOnlineCount = hasBaseline ? parseInt(rawLast, 10) : 0;
+        const isCatastrophicDrop = !lastErr && (hasBaseline
+          ? (lastOnlineCount >= 10 && onlineIds.size < Math.floor(lastOnlineCount * 0.3))
+          : (cur.size >= 10 && onlineSet.size < Math.floor(cur.size * 0.3)));
 
-      if (!dbReadOk && (!isComplete || isCatastrophicDrop)) {
-        throw lastErr || new Error('收藏女优数据库读取失败，已跳过部分同步以防覆盖原有记录');
-      }
+        if (!dbReadOk && (!isComplete || isCatastrophicDrop)) {
+          throw lastErr || new Error('收藏女优数据库读取失败，已跳过部分同步以防覆盖原有记录');
+        }
 
-      const nextFavs = (isComplete && !isCatastrophicDrop) ? new Set(onlineSet) : new Set(cur);
-      if (!(isComplete && !isCatastrophicDrop) && onlineSet.size > 0) {
-        // 若中间某页因网络异常中断、超出最大页数限制或触发熔断，则保守合并未完成的部分
-        onlineSet.forEach(function (x) { nextFavs.add(x); });
-      }
+        const useFullReplace = !!(isComplete && !isCatastrophicDrop);
+        const saved = await persistFavSetWith(function (base) {
+          if (useFullReplace) {
+            return new Set(onlineSet);
+          }
+          if (onlineSet.size > 0) {
+            onlineSet.forEach(function (x) { base.add(x); });
+          }
+          return base;
+        });
+        if (!saved) {
+          throw new Error('收藏女优写入本地数据库失败，请检查浏览器存储权限后重试');
+        }
+        dbReadOk = true;
+        loadedFromDb = true;
+        if (useFullReplace) {
+          uncollectedStarIds.clear();
+        } else {
+          onlineIds.forEach(function (sid) { uncollectedStarIds.delete(sid); });
+        }
+        const curCount = getCount();
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
 
-      const saved = await saveFavSet(nextFavs);
-      if (!saved) {
-        throw new Error('收藏女优写入本地数据库失败，请检查浏览器存储权限后重试');
-      }
-      memFavs = nextFavs;
-      dbReadOk = true;
-      loadedFromDb = true;
-      if (isComplete && !isCatastrophicDrop) {
-        uncollectedStarIds.clear();
-      } else {
-        onlineIds.forEach(function (sid) { uncollectedStarIds.delete(sid); });
-      }
-      const curCount = getCount();
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-
-      if (isComplete && !isCatastrophicDrop) {
-        localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
-        localStorage.setItem(LAST_ONLINE_COUNT_KEY, String(onlineIds.size));
-      }
-      markBadges(document);
-      return {
-        complete: !!(isComplete && !isCatastrophicDrop),
-        truncated: !!isTruncated,
-        circuitBroken: !!isCatastrophicDrop,
-        error: lastErr ? (lastErr.message || String(lastErr)) : null,
-        onlineCount: onlineIds.size,
-        localCount: curCount,
-        fetchedPages: fetchedPages
-      };
+        if (useFullReplace) {
+          localStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
+          localStorage.setItem(LAST_ONLINE_COUNT_KEY, String(onlineIds.size));
+        }
+        markBadges(document);
+        return {
+          complete: useFullReplace,
+          truncated: !!isTruncated,
+          circuitBroken: !!isCatastrophicDrop,
+          error: lastErr ? (lastErr.message || String(lastErr)) : null,
+          onlineCount: onlineIds.size,
+          localCount: curCount,
+          fetchedPages: fetchedPages
+        };
+      })().finally(function () {
+        syncPromise = null;
+      });
+      return syncPromise;
     }
 
     // 后台静默同步（每 24 小时至多 1 次）
@@ -17770,13 +17894,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         throw new Error('JAVDB 响应异常 (HTTP ' + res.status + ')');
       }
 
-      // 服务端成功写入，若初始读取尚未成功则跳过本地覆写以防丢失历史收藏
+      // 服务端成功写入，若初始读取尚未成功则跳过本地覆写并报错，避免返回伪成功
       if (!dbReadOk) {
         log('跳过收藏女优本地写入：IndexedDB 初始读取尚未成功，避免局部集合覆盖已有记录');
-        if (typeof showToast === 'function') {
-          try { showToast('⚠️ JAVDB 已更新，但本地数据库初始读取未就绪，已跳过本地覆写以防丢失记录'); } catch (e) {}
-        }
-        return willFav;
+        throw new Error('JAVDB 已更新，但本地数据库初始读取未就绪，已跳过本地覆写以防丢失记录');
       }
 
       const allNames = [];
@@ -17795,15 +17916,22 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         starIdNamesMap.delete(sid);
       }
 
-      const nextSet = new Set(s);
-      keys.forEach(function (k) {
-        if (willFav) nextSet.add(k); else nextSet.delete(k);
+      const saved = await persistFavSetWith(function (base) {
+        keys.forEach(function (k) {
+          if (willFav) base.add(k); else base.delete(k);
+        });
+        return base;
       });
-      const saved = await saveFavSet(nextSet);
-      if (saved) {
-        memFavs = nextSet;
-        markBadges(document);
+      if (!saved) {
+        if (willFav) {
+          uncollectedStarIds.add(sid);
+        } else {
+          uncollectedStarIds.delete(sid);
+          recordStarNames(sid, allNames);
+        }
+        throw new Error('JAVDB 已更新，但本地保存失败，请检查浏览器存储权限后重试');
       }
+      markBadges(document);
       return willFav;
     }
 
@@ -21360,36 +21488,36 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
 
     for (let i = 0; i < modifiedMovies.length; i++) {
       const m = modifiedMovies[i];
+      const code = m && m.code;
       checkedCount++;
       if (progEl) progEl.textContent = checkedCount + ' / ' + modifiedMovies.length;
-      if (msgEl) msgEl.textContent = '正在比对 [' + m.code + '] 官方云端数据...';
+      if (!code) continue;
+      if (msgEl) msgEl.textContent = '正在比对 [' + code + '] 官方云端数据...';
 
       try {
+        const snap = (typeof FAV.dbGetMovie === 'function') ? await FAV.dbGetMovie(code) : m;
+        if (!snap || !snap.customMeta) continue;
         const hasValidFn = typeof FAV !== 'undefined' && typeof FAV.isValidDetailHref === 'function';
         const hasResolveFn = typeof FAV !== 'undefined' && typeof FAV.resolveDetailHrefByCode === 'function';
-        let detailUrl = (hasValidFn ? FAV.isValidDetailHref(m.detailHref, m.code) : !!m.detailHref) ? m.detailHref : '';
-        let resolvedNewHref = false;
+        let detailUrl = (hasValidFn ? FAV.isValidDetailHref(snap.detailHref, code) : !!snap.detailHref) ? snap.detailHref : '';
+        let resolvedHref = '';
         if (!detailUrl && hasResolveFn) {
-          detailUrl = await FAV.resolveDetailHrefByCode(m.code, fetchDocViaGm);
-          if (detailUrl) {
-            m.detailHref = detailUrl;
-            resolvedNewHref = true;
-          }
+          detailUrl = await FAV.resolveDetailHrefByCode(code, fetchDocViaGm);
+          if (detailUrl) resolvedHref = detailUrl;
         }
         if (!detailUrl) {
           failedCount++;
-          log('比对番号 ' + m.code + ' 失败: 未解析到有效详情页地址');
+          log('比对番号 ' + code + ' 失败: 未解析到有效详情页地址');
         } else {
           let doc = null;
           try {
             doc = await fetchDocViaGm(detailUrl);
           } catch (reqErr) {
-            if (!resolvedNewHref && reqErr && Number(reqErr.status) === 404 && hasResolveFn) {
-              const altHref = await FAV.resolveDetailHrefByCode(m.code, fetchDocViaGm);
+            if (!resolvedHref && reqErr && Number(reqErr.status) === 404 && hasResolveFn) {
+              const altHref = await FAV.resolveDetailHrefByCode(code, fetchDocViaGm);
               if (altHref && altHref !== detailUrl) {
                 detailUrl = altHref;
-                m.detailHref = altHref;
-                resolvedNewHref = true;
+                resolvedHref = altHref;
                 doc = await fetchDocViaGm(detailUrl);
               } else {
                 throw reqErr;
@@ -21401,27 +21529,43 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           const officialDet = (doc && typeof FAV !== 'undefined' && typeof FAV.parseDetail === 'function') ? FAV.parseDetail(doc) : null;
           if (!officialDet || !officialDet.code) {
             failedCount++;
-            if (resolvedNewHref && typeof FAV.dbPutMovie === 'function') await FAV.dbPutMovie(m);
-            log('比对番号 ' + m.code + ' 失败: 详情页内容为空或未解析出番号');
+            if (resolvedHref && typeof FAV.dbGetMovie === 'function' && typeof FAV.dbPutMovie === 'function') {
+              const latest = await FAV.dbGetMovie(code);
+              if (latest && latest.detailHref !== resolvedHref) {
+                latest.detailHref = resolvedHref;
+                await FAV.dbPutMovie(latest);
+              }
+            }
+            log('比对番号 ' + code + ' 失败: 详情页内容为空或未解析出番号');
           } else {
+            // 网络请求结束后重读最新记录，仅在最新状态上执行自愈与合入，防止覆盖并发修改或复活已删除记录
+            const latest = (typeof FAV.dbGetMovie === 'function') ? await FAV.dbGetMovie(code) : snap;
+            if (!latest) continue;
+            let hrefChanged = false;
+            if (resolvedHref && latest.detailHref !== resolvedHref) {
+              latest.detailHref = resolvedHref;
+              hrefChanged = true;
+            }
             // runBatchCloudCheck 在 FAV 闭包之外，只能经导出的 FAV.tryAutoHealCustomMeta / fillDetailFromPage 调用
-            const healed = FAV.tryAutoHealCustomMeta(m, officialDet);
+            const healed = latest.customMeta ? FAV.tryAutoHealCustomMeta(latest, officialDet) : false;
             if (healed) {
               healedCount++;
               // 被官方吸收的纠错差量已删除，本地官方字段同步为非空官方数据，防止空解析抹除已有元数据
-              if (typeof FAV.fillDetailFromPage === 'function') FAV.fillDetailFromPage(m, officialDet);
-              await FAV.dbPutMovie(m);
+              if (typeof FAV.fillDetailFromPage === 'function') FAV.fillDetailFromPage(latest, officialDet);
+            }
+            if ((healed || hrefChanged) && typeof FAV.dbPutMovie === 'function') {
+              await FAV.dbPutMovie(latest);
+            }
+            if (healed) {
               try {
-                document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: m.code } }));
+                document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } }));
               } catch (e) {}
-            } else if (resolvedNewHref && typeof FAV.dbPutMovie === 'function') {
-              await FAV.dbPutMovie(m);
             }
           }
         }
       } catch (err) {
         failedCount++;
-        log('比对番号 ' + m.code + ' 失败: ' + err.message);
+        log('比对番号 ' + code + ' 失败: ' + err.message);
       }
       // 适度节流避免高频请求触发防爬
       await new Promise(function (res) { setTimeout(res, 400); });
@@ -23460,14 +23604,32 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (m) { IMG_HOST = m[1]; imgHostDetected = true; return; }
       }
     }
-    // 入库：完整 URL 或官方加密/旧缩略路径 → 规范相对路径（剥掉协议、域名、/rhe951l4q，并映射 small_covers → thumbs）；严禁非 http(s) 地址（blob:/data:/javascript:）入库
+    // 入库：JAVDB 图床与站内路径剥掉协议/域名、/rhe951l4q 并映射 small_covers → thumbs；非 JAVDB 的外部 http(s) 地址原样保留；严禁非 http(s) 地址（blob:/data:/javascript:）入库
     function stripHost(url) {
       if (!url || typeof url !== 'string') return '';
       let s = url.trim();
       if (!s) return '';
       if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:/i.test(s)) return '';
       if (/^(?:https?:)?\/\//i.test(s)) {
-        s = s.replace(/^(?:https?:)?\/\/[^/?#]+/i, '');
+        const abs = /^\/\//.test(s) ? ('https:' + s) : s;
+        try {
+          const parsed = new URL(abs);
+          const host = (parsed.hostname || '').toLowerCase();
+          const curHost = (typeof location !== 'undefined' && location && location.hostname) ? location.hostname.toLowerCase() : '';
+          const pathname = parsed.pathname || '';
+          const isJavdbHost = /(?:^|\.)jdbstatic\.com$/i.test(host)
+            || host === 'tp.spfcas.com'
+            || /^(?:www\.)?javdb\d*\.(?:com|me|life|party|today|vip)$/i.test(host)
+            || (!!curHost && host === curHost);
+          const isJavdbImgPath = /^\/rhe951l4q(?:\/|$)/i.test(pathname)
+            || /^\/(?:covers|thumbs|small_covers|avatars|samples)\//i.test(pathname);
+          if (!isJavdbHost && !isJavdbImgPath) {
+            return abs;
+          }
+          s = pathname + parsed.search + parsed.hash;
+        } catch (e) {
+          return '';
+        }
       }
       s = s.replace(/^\/?rhe951l4q(?=\/|$)/i, '');
       s = s.replace(/\/small_covers\//g, '/thumbs/');
@@ -23838,40 +24000,106 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return dbStore('movies', 'readwrite').then(function (s) { return dbReq(s.put(m)); });
     }
     function dbDeleteMovie(code) { return dbStore('movies', 'readwrite').then(function (s) { return dbReq(s.delete(code)); }); }
-    // 自动清洗误入库的非收藏孤儿记录与未登录残留作品
+    // 自动清洗误入库的非收藏孤儿记录与未登录残留作品（候选扫描后在单事务内原子重读 movies+notes 复核再删）
     async function dbPurgeOrphanMovies(cleanUnlinkedStatus, returnDetail) {
       const zeroRes = returnDetail ? { total: 0, pureOrphans: 0, unlinkedStatus: 0 } : 0;
       try {
         const all = await dbAllMovies();
         // 登录态未知（导航栏未渲染等）时只清理无清单且无标记的纯孤儿，不按「未登录」删除带标记的记录
         const loginState = getJavdbLoginState();
-        const loggedOut = loginState === 'out';
+        const allowUnlinkedStatus = !!cleanUnlinkedStatus && (loginState === 'out' || loginState === 'in');
         const notedCodes = await workNoteCodeSet();
-        const pureOrphans = [];
-        const unlinkedStatus = [];
+        const candidateCodes = [];
         (all || []).forEach(function (m) {
           if (!m || !m.code) return;
           if (m.customMeta || legacyWorkNote(m) || notedCodes.has(m.code)) return; // 保护拥有自定义元数据更正记录或本地备注的作品，不可作为孤儿被清除
           const hasList = Array.isArray(m.listIds) && m.listIds.length > 0;
           const hasStatus = !!m.reviewStatus;
-          // 1. 无清单且无标记的纯孤儿（如取消标记/移除清单后留下的空记录或历史缓存残留）
-          if (!hasList && !hasStatus) {
-            pureOrphans.push(m);
-            return;
-          }
-          // 2. 手动触发「清理残留」且登录态明确（已登录或已确认未登录）时，才按 opt-in 清除无清单归属的标记残留作品；
-          //    自动路径（cleanUnlinkedStatus 为假）在任何登录态下只清理纯孤儿，防止会话过期误删含浏览次数/自定义封面的作品记录。
-          if (!hasList && cleanUnlinkedStatus && (loggedOut || loginState === 'in')) {
-            unlinkedStatus.push(m);
+          if ((!hasList && !hasStatus) || (!hasList && allowUnlinkedStatus)) {
+            candidateCodes.push(m.code);
           }
         });
-        const orphans = pureOrphans.concat(unlinkedStatus);
-        if (!orphans.length) return zeroRes;
-        await dbBulkDelete('movies', orphans.map(function (m) { return m.code; }), 50);
-        log('已从收藏夹数据库清理 ' + orphans.length + ' 部无归属残留作品（纯孤儿 ' + pureOrphans.length + '，无清单仅标记 ' + unlinkedStatus.length + '）');
+        if (!candidateCodes.length) return zeroRes;
+        const CHUNK = 50;
+        let totalPure = 0;
+        let totalUnlinked = 0;
+        for (let i = 0; i < candidateCodes.length; i += CHUNK) {
+          const chunkCodes = candidateCodes.slice(i, i + CHUNK);
+          const idb = await dbOpen();
+          const chunkRes = await new Promise(function (resolve, reject) {
+            let tx;
+            try {
+              tx = idb.transaction(['movies', 'notes'], 'readwrite');
+            } catch (txErr) {
+              reject(txErr);
+              return;
+            }
+            const movieStore = tx.objectStore('movies');
+            const noteStore = tx.objectStore('notes');
+            let chunkPure = 0;
+            let chunkUnlinked = 0;
+            let aborted = false;
+            tx.oncomplete = function () {
+              resolve({ pure: chunkPure, unlinked: chunkUnlinked });
+            };
+            tx.onerror = function (e) {
+              reject((e && e.target && e.target.error) || new Error('orphan purge tx error'));
+            };
+            tx.onabort = function (e) {
+              reject((e && e.target && e.target.error) || new Error('orphan purge tx abort'));
+            };
+            chunkCodes.forEach(function (code) {
+              const state = { movieDone: false, noteDone: false, rec: null, noteRec: null };
+              const maybeDelete = function () {
+                if (!state.movieDone || !state.noteDone || aborted) return;
+                const rec = state.rec;
+                const noteRec = state.noteRec;
+                if (!rec) return;
+                if (rec.customMeta || legacyWorkNote(rec) || (noteRec && noteRec.content && String(noteRec.content).trim())) return;
+                const hasList = Array.isArray(rec.listIds) && rec.listIds.length > 0;
+                const hasStatus = !!rec.reviewStatus;
+                if (!hasList && !hasStatus) {
+                  const delReq = movieStore.delete(code);
+                  delReq.onsuccess = function () { chunkPure++; };
+                  delReq.onerror = function () { aborted = true; try { tx.abort(); } catch (_) {} };
+                } else if (!hasList && allowUnlinkedStatus) {
+                  const delReq = movieStore.delete(code);
+                  delReq.onsuccess = function () { chunkUnlinked++; };
+                  delReq.onerror = function () { aborted = true; try { tx.abort(); } catch (_) {} };
+                }
+              };
+              const mReq = movieStore.get(code);
+              mReq.onsuccess = function (e) {
+                state.movieDone = true;
+                state.rec = e.target.result || null;
+                maybeDelete();
+              };
+              mReq.onerror = function () {
+                aborted = true;
+                try { tx.abort(); } catch (_) {}
+              };
+              const nReq = noteStore.get('code:' + code);
+              nReq.onsuccess = function (e) {
+                state.noteDone = true;
+                state.noteRec = e.target.result || null;
+                maybeDelete();
+              };
+              nReq.onerror = function () {
+                state.noteDone = true;
+                state.noteRec = { content: '__READ_ERROR__' };
+                maybeDelete();
+              };
+            });
+          });
+          totalPure += chunkRes.pure;
+          totalUnlinked += chunkRes.unlinked;
+        }
+        const totalDeleted = totalPure + totalUnlinked;
+        if (!totalDeleted) return zeroRes;
+        log('已从收藏夹数据库清理 ' + totalDeleted + ' 部无归属残留作品（纯孤儿 ' + totalPure + '，无清单仅标记 ' + totalUnlinked + '）');
         return returnDetail
-          ? { total: orphans.length, pureOrphans: pureOrphans.length, unlinkedStatus: unlinkedStatus.length }
-          : orphans.length;
+          ? { total: totalDeleted, pureOrphans: totalPure, unlinkedStatus: totalUnlinked }
+          : totalDeleted;
       } catch (err) {
         log('清理无归属残留记录失败: ' + err.message);
         return zeroRes;
@@ -24113,13 +24341,40 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     let galleryState = 'loading'; // 'loading' | 'ready' | 'error'
     let galleryLoadPromise = null;
     let galleryLoadError = null;
+    let galleryMutationSeq = 0;
+    const galleryMutationLog = []; // { seq, op: 'put'|'delete'|'clear'|'bulk', id }
+    const GALLERY_MUTATION_LOG_MAX = 200;
+    function _recordGalleryMutation(op, id) {
+      galleryMutationSeq++;
+      galleryMutationLog.push({ seq: galleryMutationSeq, op: op, id: id || '' });
+      if (galleryMutationLog.length > GALLERY_MUTATION_LOG_MAX) {
+        galleryMutationLog.splice(0, galleryMutationLog.length - GALLERY_MUTATION_LOG_MAX);
+      }
+    }
     function isCollected(id) { return galleryState === 'ready' && id ? collectedSet.has(id) : false; }
     function getGalleryState() { return galleryState; }
-    function _gallerySyncFromRows(rows) {
+    function _gallerySyncFromRows(rows, readStartSeq) {
+      if (typeof readStartSeq === 'number' && readStartSeq !== galleryMutationSeq) {
+        const firstSeq = galleryMutationLog.length ? galleryMutationLog[0].seq : Infinity;
+        const pendingOps = galleryMutationLog.filter(function (o) { return o.seq > readStartSeq; });
+        const canReplay = firstSeq <= readStartSeq + 1 && !pendingOps.some(function (o) { return o.op === 'bulk'; });
+        if (!canReplay) return false;
+        collectedSet.clear();
+        (rows || []).forEach(function (r) { if (r && r.id) collectedSet.add(r.id); });
+        pendingOps.forEach(function (o) {
+          if (o.op === 'clear') collectedSet.clear();
+          else if (o.op === 'put' && o.id) collectedSet.add(o.id);
+          else if (o.op === 'delete' && o.id) collectedSet.delete(o.id);
+        });
+        galleryState = 'ready';
+        galleryLoadError = null;
+        return true;
+      }
       collectedSet.clear();
       (rows || []).forEach(function (r) { if (r && r.id) collectedSet.add(r.id); });
       galleryState = 'ready';
       galleryLoadError = null;
+      return true;
     }
     /* ---------- 跨标签页广播（BroadcastChannel）：画廊收藏与备注写入成功后通知同源其他标签页刷新内存镜像 ---------- */
     const CROSS_TAB_CHANNEL = 'javdb_emby_fav_sync';
@@ -24132,13 +24387,23 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       } catch (e) {}
     }
 
-    // 包装 DB 操作：持久化成功后同步维护 Set 并广播其他标签页（详情页按钮与画廊 lightbox 共用同一真相源）
+    // 包装 DB 操作：持久化成功后记录写序号、同步维护 Set 并广播其他标签页（详情页按钮与画廊 lightbox 共用同一真相源）
     const _dbPutGallery = dbPutGallery;
     dbPutGallery = function (rec) {
       return _dbPutGallery(rec).then(function (r) {
         if (rec && rec.id) {
+          _recordGalleryMutation('put', rec.id);
           collectedSet.add(rec.id);
           broadcastFavSync('gallery', 'put', rec.id);
+        }
+        return r;
+      });
+    };
+    const _dbPutGalleries = dbPutGalleries;
+    dbPutGalleries = function (recs) {
+      return _dbPutGalleries(recs).then(function (r) {
+        if (recs && recs.length) {
+          _recordGalleryMutation('bulk', '');
         }
         return r;
       });
@@ -24146,6 +24411,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const _dbDeleteGallery = dbDeleteGallery;
     dbDeleteGallery = function (id) {
       return _dbDeleteGallery(id).then(function (r) {
+        _recordGalleryMutation('delete', id);
         collectedSet.delete(id);
         broadcastFavSync('gallery', 'delete', id);
         return r;
@@ -24154,6 +24420,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const _dbClearGallery = dbClearGallery;
     dbClearGallery = function () {
       return _dbClearGallery().then(function (r) {
+        _recordGalleryMutation('clear', '');
         collectedSet.clear();
         galleryState = 'ready';
         galleryLoadError = null;
@@ -24166,10 +24433,19 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (galleryState === 'ready' && !forceRetry) return Promise.resolve(true);
       if (galleryLoadPromise) return galleryLoadPromise;
       galleryState = 'loading';
-      galleryLoadPromise = _dbAllGallery().then(function (rows) {
-        _gallerySyncFromRows(rows);
+      galleryLoadPromise = (async function () {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const startSeq = galleryMutationSeq;
+          const rows = await _dbAllGallery();
+          if (_gallerySyncFromRows(rows, startSeq)) return true;
+        }
+        const finalStart = galleryMutationSeq;
+        const finalRows = await _dbAllGallery();
+        _gallerySyncFromRows(finalRows, finalStart);
+        galleryState = 'ready';
+        galleryLoadError = null;
         return true;
-      }).catch(function (err) {
+      })().catch(function (err) {
         if (galleryState !== 'ready') {
           galleryState = 'error';
           galleryLoadError = err || new Error('读取失败');
@@ -24185,8 +24461,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return galleryLoadPromise;
     }
     dbAllGallery = function () {
+      const startSeq = galleryMutationSeq;
       return _dbAllGallery().then(function (rows) {
-        _gallerySyncFromRows(rows);
+        const applied = _gallerySyncFromRows(rows, startSeq);
+        if (!applied) {
+          Promise.resolve().then(function () { ensureGalleryReady(true); });
+        }
         return rows;
       }).catch(function (err) {
         if (galleryState !== 'ready') {
@@ -24214,13 +24494,20 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                 }));
               } catch (e) {}
             };
-            if (msg.op === 'put' && msg.id && galleryState === 'ready') {
-              collectedSet.add(msg.id);
-              dispatchGalleryChanged();
-            } else if (msg.op === 'delete' && msg.id && galleryState === 'ready') {
-              collectedSet.delete(msg.id);
-              dispatchGalleryChanged();
+            if (msg.op === 'put' && msg.id) {
+              _recordGalleryMutation('put', msg.id);
+              if (galleryState === 'ready') {
+                collectedSet.add(msg.id);
+                dispatchGalleryChanged();
+              }
+            } else if (msg.op === 'delete' && msg.id) {
+              _recordGalleryMutation('delete', msg.id);
+              if (galleryState === 'ready') {
+                collectedSet.delete(msg.id);
+                dispatchGalleryChanged();
+              }
             } else if (msg.op === 'clear') {
+              _recordGalleryMutation('clear', '');
               collectedSet.clear();
               galleryState = 'ready';
               galleryLoadError = null;
@@ -24384,9 +24671,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     // 与清单内页一致的容错：单页最多重试 3 次；风控自动暂停等待用户继续（不计入重试）；
     // 登录失效直接中止（重试无意义）。旧版裸调 throttledFetch，索引页一次抖动就中止整个同步。
     async function fetchAllListIndex(basePath) {
+      const LIST_INDEX_PAGE_LIMIT = 50;
       const all = []; const seen = {};
       let page = 1, hasNext = true;
-      while (hasNext && page <= 50) { // 50 页保险上限
+      while (hasNext && page <= LIST_INDEX_PAGE_LIMIT) { // 50 页保险上限
         if (page > 1) await sleep(queue.delay());
         await waitIfPaused();
         if (queue.abort) throw new Error('ABORT');
@@ -24413,6 +24701,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         hasNext = r.hasNext && r.lists.length > 0;
         page++;
       }
+      all.truncated = !!(hasNext && page > LIST_INDEX_PAGE_LIMIT);
       return all;
     }
     function parseListLink(a) {
@@ -24604,10 +24893,16 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       queue.running = true; queue.paused = false; queue.abort = false;
       queue.label = '同步清单'; queue.done = 0; queue.total = 1;
+      listsWriteVersion++;
       const syncStartAt = Date.now(); // 并发写入守卫基准：同步期间被改写的记录不做删除仲裁（见 diff 删除分支）
       try {
+        if (metaSyncRunning && metaSyncPromise) {
+          try { await metaSyncPromise; } catch (_) {}
+          if (queue.abort) throw new Error('ABORT');
+        }
         report('run', '获取清单索引…');
         const myLists = await fetchAllListIndex('/users/lists');
+        const indexTruncated = !!myLists.truncated;
         if (!myLists.length) { report('error', '未解析到任何清单，请确认已登录且有清单'); queue.running = false; return; }
         // 选定要同步的清单：selectedIds 有值 → 只同步勾选的；否则（省略/空）→ 全量同步（向后兼容）
         const selectedSet = {};
@@ -24632,14 +24927,17 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         const truncatedLists = [];
         const truncatedListIds = [];
         const pageLimitLists = [];
+        const emptyAnomalyLists = [];
         const MAX_LIST_PAGES = 300;
         function isSameListFinalUrl(finalUrl, listId) {
           if (!finalUrl) return true; // 测试桩未设置 resp.url 时放行
+          const escaped = String(listId || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp('(?:^|/)lists/' + escaped + '(?:/|$)');
           try {
             const pathname = new URL(finalUrl, typeof location !== 'undefined' ? location.origin : 'https://javdb.com').pathname;
-            return pathname.indexOf('/lists/' + listId) !== -1;
+            return re.test(pathname);
           } catch (e) {
-            return String(finalUrl).indexOf('/lists/' + listId) !== -1;
+            return re.test(String(finalUrl).split(/[?#]/)[0]);
           }
         }
         async function fetchListDocWithRetry(targetUrl, labelText, retryOnError) {
@@ -24742,7 +25040,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             if (truncatedListIds.indexOf(list.id) === -1) truncatedListIds.push(list.id);
             log('清单「' + list.name + '」分页存在 ' + dupInList + ' 条重复' + (list.count > 0 ? ('并导致缺口(' + itemCount + '/' + list.count + ')') : '') + '，已启用本地条目保护');
           }
-          list.scrapedCount = listFailed ? 0 : itemCount;
+          let emptyAnomaly = false;
+          if (!listFailed && list.count > 0 && itemCount === 0) {
+            emptyAnomaly = true;
+            emptyAnomalyLists.push(list.name + '(0/' + list.count + ')');
+            if (truncatedListIds.indexOf(list.id) === -1) truncatedListIds.push(list.id);
+            log('清单「' + list.name + '」索引显示 ' + list.count + ' 部但实抓 0 部，已启用本地条目保护');
+          }
+          list._preserveLocalMeta = !!(listFailed || emptyAnomaly);
+          list.scrapedCount = list._preserveLocalMeta ? 0 : itemCount;
           list.lastSynced = Date.now();
         }
         // diff：仅对「选中清单」范围内的记录仲裁——
@@ -24750,8 +25056,29 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         //   本地有、本次未抓到 → 只在记录与选中清单有交集时处理：失败/分页缺失清单保留归属 / 仅标记保留 /
         //   并发写入保留 / 其余从选中部分移除——若移出后仍有未选清单归属则保留更新，否则删除。
         //   完全不属于选中清单的记录（未选清单的归属）→ 本次同步绝不触碰。
-        const protectedListIds = failedListIds.concat(truncatedListIds);
+        const freshCodes = Object.keys(freshMovies);
         const localMovies = await dbAllMovies();
+        const localLists = await dbAllLists();
+        // 全量空抓保护：选中全部清单却 0 部入网且本地原本有归属清单作品时，视作异常响应/改版，中止删除仲裁与写回
+        if (selectedAll && freshCodes.length === 0 && localMovies.some(function (m) { return Array.isArray(m.listIds) && m.listIds.length > 0; })) {
+          log('全量清单同步未解析到任何作品，已中止写入并保留本地收藏记录');
+          report('error', '同步未解析到任何作品，已保护本地收藏记录未删除，请核查页面状态');
+          return;
+        }
+        const protectedListIds = failedListIds.concat(truncatedListIds);
+        if (indexTruncated) {
+          const indexIdSet = Object.create(null);
+          myLists.forEach(function (l) { indexIdSet[l.id] = 1; });
+          localLists.forEach(function (l) {
+            if (l && l.id && !indexIdSet[l.id] && protectedListIds.indexOf(l.id) === -1) protectedListIds.push(l.id);
+          });
+          localMovies.forEach(function (m) {
+            (m.listIds || []).forEach(function (lid) {
+              if (lid && !indexIdSet[lid] && protectedListIds.indexOf(lid) === -1) protectedListIds.push(lid);
+            });
+          });
+          log('清单索引达到 50 页上限，已保护未被索引覆盖的本地清单与作品归属');
+        }
         const localMap = {};
         localMovies.forEach(function (m) { localMap[m.code] = m; });
         const toPut = [], toDelete = [];
@@ -24800,7 +25127,6 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             }
           }
         });
-        const freshCodes = Object.keys(freshMovies);
         freshCodes.forEach(function (code) {
           const fresh = freshMovies[code];
           if (localMap[code]) {
@@ -24826,28 +25152,34 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         });
         await dbPutMovies(toPut);
         if (toDelete.length) await dbBulkDelete('movies', toDelete, 50);
-        // 我的清单写库：选中的用本次抓取数；未选中的保留本地旧值（避免计数被清 0）
-        const localLists = await dbAllLists();
+        // 我的清单写库：选中且成功非空的用本次抓取数；未选中、失败或异常空抓的保留本地旧值（避免计数被清 0）
         const localListMap = {};
         localLists.forEach(function (l) { localListMap[l.id] = l; });
         const allLists = myLists.map(function (l) {
           const synced = selectedAll || !!selectedSet[l.id];
+          const keepLocalMeta = !synced || !!l._preserveLocalMeta;
           const ex = localListMap[l.id];
           return {
             id: l.id, name: l.name, type: 'mine',
-            scrapedCount: synced ? (l.scrapedCount || 0) : (ex ? (ex.scrapedCount || 0) : 0),
-            lastSynced: synced ? (l.lastSynced || Date.now()) : (ex ? (ex.lastSynced || 0) : 0),
+            scrapedCount: keepLocalMeta ? (ex ? (ex.scrapedCount || 0) : 0) : (l.scrapedCount || 0),
+            lastSynced: keepLocalMeta ? (ex ? (ex.lastSynced || 0) : 0) : (l.lastSynced || Date.now()),
             base: l.base || (ex && ex.base) || ''
           };
         });
-        await dbReplaceLists(allLists);
+        if (indexTruncated) {
+          await dbPutLists(allLists);
+        } else {
+          await dbReplaceLists(allLists);
+        }
         await dbSetMeta('lastFullSync', Date.now());
         let doneMsg = '同步完成：' + syncLists.length + ' 个清单，' + freshCodes.length + ' 部作品';
         if (failedLists.length) doneMsg += '（' + failedLists.length + ' 个清单抓取失败已跳过：' + failedLists.join('、') + '，可稍后重新同步）';
+        if (emptyAnomalyLists.length) doneMsg += '（以下清单抓到 0 条作品，已保留本地旧条目：' + emptyAnomalyLists.join('、') + '）';
         if (truncatedLists.length) doneMsg += '（以下私人清单服务端分页有重复偏移，已保留本地旧条目：' + truncatedLists.join('、') + '）';
         if (pageLimitLists.length) doneMsg += '（以下清单超过单次 ' + MAX_LIST_PAGES + ' 页上限，已保留本地旧条目：' + pageLimitLists.join('、') + '）';
+        if (indexTruncated) doneMsg += '（清单索引达到 50 页上限，未列出的本地清单与作品已保护）';
         if (keptMarked || keptConcurrent) doneMsg += '（保留 ' + keptMarked + ' 条仅标记记录、' + keptConcurrent + ' 条同步期间变更记录）';
-        report(failedLists.length ? 'error' : 'done', doneMsg);
+        report((failedLists.length || emptyAnomalyLists.length) ? 'error' : 'done', doneMsg);
       } catch (err) {
         if (String(err.message) === 'ABORT') report('done', '已取消');
         else { log('同步失败: ' + err.message); report('error', '同步失败：' + friendlyError(err)); }
@@ -24869,6 +25201,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
      * 注意：javdb 索引页的 fetch 偶发瞬时失败（Cloudflare/网络抖动），
      * 因此计数兜底必须与网络解耦——这是本版重构的核心。 */
     let metaSyncRunning = false;
+    let metaSyncPromise = null;
+    let listsWriteVersion = 0;
     // 抓取超时保护：javdb 的 fetch 偶发挂起（Cloudflare/网络抖动，实测可达 30s+ 不返回），
     // 自动后台同步绝不能因此卡死（否则 metaSyncRunning 永久为 true，后续触发全被阻塞）
     function fetchWithTimeout(url, ms) {
@@ -24879,93 +25213,105 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         })
       ]);
     }
-    async function syncListMeta() {
-      if (metaSyncRunning || queue.running) return;
-      if (!isJavdbUserLoggedIn()) return; // 严格守卫：未登录不执行轻量清单元数据同步
+    function syncListMeta() {
+      if (metaSyncRunning || queue.running) return Promise.resolve();
+      if (!isJavdbUserLoggedIn()) return Promise.resolve(); // 严格守卫：未登录不执行轻量清单元数据同步
       metaSyncRunning = true;
-      try {
-        const local = await dbAllLists();
-        const localMap = {};
-        local.forEach(function (l) { localMap[l.id] = l; });
-        const puts = [];
-
-        // —— 阶段①：本地计数兜底（零请求）——
-        // 先于抓索引执行：本地计数为 0 的「我的清单」直接用本地作品归属数回填。
-        // 即使 /users/lists 抓取失败（fetch 瞬时抖动），计数也能恢复，不再依赖网络。
-        const zeroIds = [];
-        local.forEach(function (l) {
-          if (l.type !== 'favorited' && !(l.scrapedCount || 0)) zeroIds.push(l.id);
-        });
-        if (zeroIds.length) {
-          try {
-            const allM = await dbAllMovies();
-            const counter = {};
-            zeroIds.forEach(function (id) { counter[id] = 0; });
-            allM.forEach(function (m) {
-              (m.listIds || []).forEach(function (id) { if (counter[id] !== undefined) counter[id]++; });
-            });
-            zeroIds.forEach(function (id) {
-              const ex = localMap[id];
-              if (!ex || ex.type === 'favorited') return;
-              if (counter[id] > 0) {
-                ex.scrapedCount = counter[id];
-                ex.lastSynced = Date.now();
-                puts.push(ex);
-              }
-            });
-          } catch (e) { log('轻量清单元数据同步：本地计数兜底失败（静默）: ' + e.message); }
-        }
-
-        // —— 阶段②：抓索引 + 名字/链接/数量对比（网络，失败不阻塞）——
-        const lists = [];
-        const seen = {};
-        let fetchFailed = false;
+      const myListsVer = listsWriteVersion;
+      metaSyncPromise = (async function () {
         try {
-          let page = 1, hasNext = true;
-          while (hasNext && page <= 50) { // 50 页保险上限但实际通常 1~3 页
-            if (page > 1) await sleep(300);
-            let doc = null, tries = 0;
-            while (tries < 3 && !doc) { // 单页最多重试 3 次（瞬时抖动通常一次即过）
-              try { doc = await fetchWithTimeout('/users/lists' + (page === 1 ? '' : '?page=' + page), 12000); }
-              catch (err) { tries++; if (tries < 3) await sleep(1200 * tries); }
-            }
-            if (!doc) { fetchFailed = true; break; }
-            const r = parseListIndex(doc);
-            r.lists.forEach(function (l) { if (!seen[l.id]) { seen[l.id] = 1; lists.push(l); } });
-            hasNext = r.hasNext && r.lists.length > 0;
-            page++;
-          }
-        } catch (e) {
-          fetchFailed = true;
-          log('轻量清单元数据同步：索引抓取失败（本地计数兜底已执行）: ' + e.message);
-        }
-        if (lists.length) {
-          lists.forEach(function (nl) {
-            const ex = localMap[nl.id];
-            if (!ex || ex.type === 'favorited') return;
-            let diff = false;
-            if (ex.name !== nl.name) { ex.name = nl.name; diff = true; }
-            if (ex.base !== nl.base) { ex.base = nl.base; diff = true; }
-            // 计数保守策略：scrapedCount 是「上次同步实际抓到的作品数」，绝不覆盖已有计数；
-            // 本地仍为 0 且索引页明确解析出数量（>0）时回填（本地兜底没补上的情况）
-            if (!(ex.scrapedCount || 0) && (nl.count || 0) > 0) { ex.scrapedCount = nl.count; diff = true; }
-            if (diff) { ex.lastSynced = Date.now(); if (puts.indexOf(ex) === -1) puts.push(ex); }
-          });
-        } else if (fetchFailed) {
-          log('轻量清单元数据同步：索引抓取失败（' + lists.length + ' 条），仅本地计数兜底生效');
-        }
+          const local = await dbAllLists();
+          if (queue.running || myListsVer !== listsWriteVersion) return;
+          const localMap = {};
+          local.forEach(function (l) { localMap[l.id] = l; });
+          const puts = [];
 
-        if (!puts.length) { log('轻量清单元数据同步：无变化'); return; }
-        // 批量写入（清单数通常在几十以内，一次事务搞定；原为逐条 await）
-        await dbPutLists(puts);
-        log('轻量清单元数据同步：更新 ' + puts.length + ' 个清单（' + puts.map(function (p) { return p.name; }).join('、') + '）');
-        try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { metaSync: true } })); } catch (e) {}
-        try { if (typeof showToast === 'function') showToast('清单名称/数量已同步：' + puts.length + ' 个'); } catch (e) {}
-      } catch (e) {
-        log('轻量清单元数据同步失败（静默）: ' + e.message);
-      } finally {
-        metaSyncRunning = false;
-      }
+          // —— 阶段①：本地计数兜底（零请求）——
+          // 先于抓索引执行：本地计数为 0 的「我的清单」直接用本地作品归属数回填。
+          // 即使 /users/lists 抓取失败（fetch 瞬时抖动），计数也能恢复，不再依赖网络。
+          const zeroIds = [];
+          local.forEach(function (l) {
+            if (l.type !== 'favorited' && !(l.scrapedCount || 0)) zeroIds.push(l.id);
+          });
+          if (zeroIds.length) {
+            try {
+              const allM = await dbAllMovies();
+              if (queue.running || myListsVer !== listsWriteVersion) return;
+              const counter = {};
+              zeroIds.forEach(function (id) { counter[id] = 0; });
+              allM.forEach(function (m) {
+                (m.listIds || []).forEach(function (id) { if (counter[id] !== undefined) counter[id]++; });
+              });
+              zeroIds.forEach(function (id) {
+                const ex = localMap[id];
+                if (!ex || ex.type === 'favorited') return;
+                if (counter[id] > 0) {
+                  ex.scrapedCount = counter[id];
+                  ex.lastSynced = Date.now();
+                  puts.push(ex);
+                }
+              });
+            } catch (e) { log('轻量清单元数据同步：本地计数兜底失败（静默）: ' + e.message); }
+          }
+
+          // —— 阶段②：抓索引 + 名字/链接/数量对比（网络，失败不阻塞）——
+          const lists = [];
+          const seen = {};
+          let fetchFailed = false;
+          try {
+            let page = 1, hasNext = true;
+            while (hasNext && page <= 50) { // 50 页保险上限但实际通常 1~3 页
+              if (queue.running || myListsVer !== listsWriteVersion) return;
+              if (page > 1) await sleep(300);
+              if (queue.running || myListsVer !== listsWriteVersion) return;
+              let doc = null, tries = 0;
+              while (tries < 3 && !doc) { // 单页最多重试 3 次（瞬时抖动通常一次即过）
+                if (queue.running || myListsVer !== listsWriteVersion) return;
+                try { doc = await fetchWithTimeout('/users/lists' + (page === 1 ? '' : '?page=' + page), 12000); }
+                catch (err) { tries++; if (tries < 3) await sleep(1200 * tries); }
+              }
+              if (!doc) { fetchFailed = true; break; }
+              const r = parseListIndex(doc);
+              r.lists.forEach(function (l) { if (!seen[l.id]) { seen[l.id] = 1; lists.push(l); } });
+              hasNext = r.hasNext && r.lists.length > 0;
+              page++;
+            }
+          } catch (e) {
+            fetchFailed = true;
+            log('轻量清单元数据同步：索引抓取失败（本地计数兜底已执行）: ' + e.message);
+          }
+          if (queue.running || myListsVer !== listsWriteVersion) return;
+          if (lists.length) {
+            lists.forEach(function (nl) {
+              const ex = localMap[nl.id];
+              if (!ex || ex.type === 'favorited') return;
+              let diff = false;
+              if (ex.name !== nl.name) { ex.name = nl.name; diff = true; }
+              if (ex.base !== nl.base) { ex.base = nl.base; diff = true; }
+              // 计数保守策略：scrapedCount 是「上次同步实际抓到的作品数」，绝不覆盖已有计数；
+              // 本地仍为 0 且索引页明确解析出数量（>0）时回填（本地兜底没补上的情况）
+              if (!(ex.scrapedCount || 0) && (nl.count || 0) > 0) { ex.scrapedCount = nl.count; diff = true; }
+              if (diff) { ex.lastSynced = Date.now(); if (puts.indexOf(ex) === -1) puts.push(ex); }
+            });
+          } else if (fetchFailed) {
+            log('轻量清单元数据同步：索引抓取失败（' + lists.length + ' 条），仅本地计数兜底生效');
+          }
+
+          if (!puts.length) { log('轻量清单元数据同步：无变化'); return; }
+          if (queue.running || myListsVer !== listsWriteVersion) return;
+          // 批量写入（清单数通常在几十以内，一次事务搞定；原为逐条 await）
+          await dbPutLists(puts);
+          log('轻量清单元数据同步：更新 ' + puts.length + ' 个清单（' + puts.map(function (p) { return p.name; }).join('、') + '）');
+          try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { metaSync: true } })); } catch (e) {}
+          try { if (typeof showToast === 'function') showToast('清单名称/数量已同步：' + puts.length + ' 个'); } catch (e) {}
+        } catch (e) {
+          log('轻量清单元数据同步失败（静默）: ' + e.message);
+        } finally {
+          metaSyncRunning = false;
+          metaSyncPromise = null;
+        }
+      })();
+      return metaSyncPromise;
     }
 
     function isValidDetailHref(href, code) {
@@ -25007,6 +25353,23 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return '';
     }
 
+    // 按最新记录原地增量写回，记录已不存在时跳过以避免并发删除后复活
+    async function patchMovieIfExists(code, mutator) {
+      const latest = await dbGetMovie(code);
+      if (!latest) return null;
+      mutator(latest);
+      await dbPutMovie(latest);
+      return latest;
+    }
+
+    // 严格未标记 DOM 守卫：仅当详情操作区不存在任何激活态标记按钮且无 .review-title 时，才允许认定线上已取消标记
+    function isStrictlyUnmarkedOnDetail(root) {
+      if (!root || typeof root.querySelector !== 'function') return false;
+      const activeMarkBtn = root.querySelector('.review-buttons a.is-active, .review-buttons button.is-active, a[data-action*="unwatch"], a[data-action*="unwish"]');
+      const reviewTitle = root.querySelector('.review-title');
+      return !activeMarkBtn && !reviewTitle;
+    }
+
     // 补全：拉取 detailComplete=false 且非 404 的详情。
     // refreshAll=true 时为「全量刷新」：重抓库内全部番号详情（元数据保鲜,演员改名/信息补录跟进线上）
     async function runComplete(refreshAll) {
@@ -25028,13 +25391,21 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           // 单条最多重试 3 次（含风控）；abort 由 runPool 外层 while 检测
           let tries = 0;
           let searchedHref = false;
+          let curHref = v.detailHref;
+          let fetchStartAt = 0;
           while (tries <= 3) {
             await waitIfPaused();
             if (queue.abort) throw new Error('ABORT');
             await sleep(queue.delay());
             let doc;
             try {
-              if (!isValidDetailHref(v.detailHref, v.code)) {
+              const freshPre = await dbGetMovie(v.code);
+              if (!freshPre) {
+                queue.done++;
+                return;
+              }
+              curHref = freshPre.detailHref;
+              if (!isValidDetailHref(curHref, v.code)) {
                 const resolved = await resolveDetailHrefByCode(v.code);
                 searchedHref = true;
                 if (!resolved) {
@@ -25042,11 +25413,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                   queue.done++; report('run', v.code + ' (未找到)');
                   return;
                 }
-                v.detailHref = resolved;
-                if (v.detailError === '404') { v.detailError = null; v.detailComplete = false; }
-                await dbPutMovie(v);
+                curHref = resolved;
+                const updated = await patchMovieIfExists(v.code, function (latest) {
+                  latest.detailHref = resolved;
+                  if (latest.detailError === '404') { latest.detailError = null; latest.detailComplete = false; }
+                });
+                if (!updated) {
+                  queue.done++;
+                  return;
+                }
               }
-              doc = await throttledFetch(v.detailHref);
+              fetchStartAt = Date.now();
+              doc = await throttledFetch(curHref);
             } catch (err) {
               if (String(err.message).indexOf('RATELIMIT') === 0) {
                 report('pause', '疑似触发风控，已自动暂停。稍后点击「继续」重试。');
@@ -25075,21 +25453,29 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                       queue.abort = true; throw new Error('ABORT');
                     }
                   }
-                  if (resolvedAlt && resolvedAlt !== v.detailHref) {
-                    v.detailHref = resolvedAlt;
-                    v.detailError = null;
-                    v.detailComplete = false;
-                    await dbPutMovie(v);
+                  if (resolvedAlt && resolvedAlt !== curHref) {
+                    curHref = resolvedAlt;
+                    const updated = await patchMovieIfExists(v.code, function (latest) {
+                      latest.detailHref = resolvedAlt;
+                      latest.detailError = null;
+                      latest.detailComplete = false;
+                    });
+                    if (!updated) {
+                      queue.done++;
+                      return;
+                    }
                     tries = 0; continue;
                   }
-                  const vm = (v.detailHref || '').match(/\/v\/([^/?#]+)/);
+                  const vm = (curHref || '').match(/\/v\/([^/?#]+)/);
                   if (vm && v.code && vm[1].toUpperCase() === String(v.code).trim().toUpperCase()) {
                     queue.done++; report('run', v.code + ' (未找到)');
                     return;
                   }
                 }
-                v.detailComplete = true; v.detailError = '404';
-                await dbPutMovie(v);
+                await patchMovieIfExists(v.code, function (latest) {
+                  latest.detailComplete = true;
+                  latest.detailError = '404';
+                });
                 queue.done++; report('run', v.code + ' (404)');
                 return; // 404 不再重试
               }
@@ -25099,12 +25485,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               queue.done++; return; // 单条失败跳过
             }
             const det = parseDetail(doc);
-            const pageSt = detectPageReviewStatus(doc);
-            const pageScore = detectPageUserScore(doc);
-            // 与被动采集相同的判断：抓回的页面带有原生标记操作区时，页面上的标记状态才可信
+            const detailRoot = doc.querySelector('.video-detail') || doc;
+            const pageSt = detectPageReviewStatus(detailRoot);
+            const pageScore = detectPageUserScore(detailRoot);
+            // 与被动采集相同的判断：抓回的页面带有原生标记操作区时，页面上的标记状态才可信；清除标记额外受严格未标记 DOM 守卫约束
             const docLoggedIn = !!doc.querySelector('.navbar a[href*="/logout"], .navbar a[href*="/sign_out"], .navbar a[href*="/users/profile"], .navbar a[href*="/users/lists"]');
-            const reviewTrusted = !!pageSt || (docLoggedIn && !!doc.querySelector('.review-buttons, .panel-block .buttons, #save-list-button, .user-actions, .review-title, a[href*="/reviews"]'));
-            await applyDetail(v.code, det, pageSt, pageScore, reviewTrusted);
+            const hasActionArea = !!doc.querySelector('.review-buttons, .panel-block .buttons, #save-list-button, .user-actions, .review-title, a[href*="/reviews"]');
+            const reviewTrusted = !!pageSt || (docLoggedIn && hasActionArea);
+            const allowClearReview = !pageSt && docLoggedIn && hasActionArea && isStrictlyUnmarkedOnDetail(detailRoot);
+            await applyDetail(v.code, det, pageSt, pageScore, reviewTrusted, fetchStartAt, allowClearReview);
             queue.done++; report('run', v.code);
             return;
           }
@@ -25198,15 +25587,38 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
      * JAVDB 提供两个专属页面：/users/want_watch_videos 与 /users/watched_videos，
      * 卡片结构与清单页同款（复用 parseListPage），分页参数 page=N（cp=1 是「可播放」筛选，不是页码）。
      * 两页通常几秒抓完，代替“逐个访问详情页”获取标记状态。 */
+    function preserveBaseQueryParams(nextUrl, base) {
+      if (!nextUrl || !base || base.indexOf('?') === -1) return nextUrl;
+      try {
+        const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
+        const baseParsed = new URL(base, origin);
+        const nextParsed = new URL(nextUrl, origin);
+        let changed = false;
+        baseParsed.searchParams.forEach(function (val, key) {
+          if (key === 'page') return;
+          if (!nextParsed.searchParams.has(key)) {
+            nextParsed.searchParams.set(key, val);
+            changed = true;
+          }
+        });
+        if (!changed) return nextUrl;
+        if (/^https?:\/\//i.test(nextUrl)) return nextParsed.href;
+        return nextParsed.pathname + nextParsed.search + nextParsed.hash;
+      } catch (e) {
+        return nextUrl;
+      }
+    }
     function findReviewNextPage(doc, curUrl, base) {
       // 优先常规 pagination-next；兜底解析分页容器里的 page=N 链接（兼容 ?star=N 等既有查询参数）
       const nx = doc.querySelector('a.pagination-next, .pagination-next');
       if (nx && !nx.classList.contains('is-disabled')) {
         const h = nx.getAttribute('href') || '';
         if (h) {
-          if (h.charAt(0) === '?') return base.split('?')[0] + h;
-          if (/^https?:\/\//i.test(h)) return h;
-          return h.charAt(0) === '/' ? h : ('/' + h);
+          let candidate = '';
+          if (h.charAt(0) === '?') candidate = base.split('?')[0] + h;
+          else if (/^https?:\/\//i.test(h)) candidate = h;
+          else candidate = h.charAt(0) === '/' ? h : ('/' + h);
+          return preserveBaseQueryParams(candidate, base);
         }
       }
       const curM = curUrl.match(/[?&]page=(\d+)/);
@@ -25230,6 +25642,22 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (parsed.origin === origin) return parsed.pathname + parsed.search;
         return parsed.href;
       } catch (e) { return String(u); }
+    }
+    function isSameReviewFinalUrl(finalUrl, base) {
+      if (!finalUrl) return true; // 测试桩未设置 resp.url 时放行
+      try {
+        const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
+        const exp = new URL(base, origin);
+        const act = new URL(finalUrl, origin);
+        const expPath = exp.pathname.replace(/\/+$/, '');
+        const actPath = act.pathname.replace(/\/+$/, '');
+        if (actPath !== expPath) return false;
+        const expStar = exp.searchParams.get('star');
+        if (expStar && act.searchParams.get('star') !== expStar) return false;
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
     async function fetchReviewVideos(kindOrPath) { // 'want' | 'watched' | '/users/watched_videos?star=N'
       const base = kindOrPath.charAt(0) === '/'
@@ -25260,6 +25688,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           }
         }
         if (!doc) throw new Error('标记页连续失败：' + url);
+        if (doc._finalUrl && !isSameReviewFinalUrl(doc._finalUrl, base)) {
+          if (/\/(?:login|sign_in)(?:[/?#]|$)/i.test(String(doc._finalUrl))) {
+            throw new Error('LOGIN_REQUIRED');
+          }
+          throw new Error('标记页发生意外跳转：' + doc._finalUrl);
+        }
         const r = parseListPage(doc);
         r.items.forEach(function (it) { if (it.code && !seen[it.code]) { seen[it.code] = 1; all.push(it); } });
         url = findReviewNextPage(doc, url, base);
@@ -25285,8 +25719,6 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         queue.done = 1; report('run', '获取看過清单…');
         const watchedRes = await fetchReviewVideos('watched');
         const watcheds = watchedRes.items;
-        // 任一清单不完整时，缺失项可能只是没翻到，禁止据此清除状态或删库
-        const listsComplete = !wantRes.truncated && !watchedRes.truncated;
         queue.done = 2;
         // 普通看过列表展示的评分不能可靠推断个人星级；个人评分经五个星级分桶聚合。
         // 任一桶缺页或失败时，桶内查无此片不等于用户清除了评分，所以必须保留本地分。
@@ -25319,32 +25751,53 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         }
         report('run', '写库…');
         const localMovies = await dbAllMovies();
-        const localMap = {}; localMovies.forEach(function (m) { localMap[m.code] = m; });
+        const localHasReviewed = localMovies.some(function (m) { return !!m.reviewStatus; });
+        const emptyReviewAnomaly = (wants.length === 0 && watcheds.length === 0 && localHasReviewed);
+        // 任一清单不完整或异常空抓取（线上 0 条但本地已有标记记录）时，禁止据此清除状态或删库
+        const listsComplete = !wantRes.truncated && !watchedRes.truncated && !emptyReviewAnomaly;
+        const localMap = {};
+        const origReviewAtMap = Object.create(null);
+        localMovies.forEach(function (m) {
+          if (!m || !m.code) return;
+          localMap[m.code] = m;
+          origReviewAtMap[m.code] = m.reviewSyncedAt || 0;
+        });
         const wantSet = {}, watchedSet = {};
         wants.forEach(function (it) { wantSet[it.code] = it; });
         watcheds.forEach(function (it) { watchedSet[it.code] = it; });
         const toPut = [], toDelete = [];
+        let keptConcurrent = 0;
+        const concurrentKeptCodes = Object.create(null);
         function upsert(it, status) {
           let v = localMap[it.code];
           if (!v) {
             v = newMovieRecord(it); // 仅标记作品也入库（与拦截器语义一致），可在收藏夹按想看/看過筛出
             localMap[it.code] = v;
           }
-          const prevReviewAt = v.reviewSyncedAt || 0;
-          v.reviewStatus = status;
-          v.reviewSyncedAt = Date.now();
           // 顺路刷新列表页可见字段（不覆盖详情字段，与同步清单的合并策略一致）
           if (it.title) v.title = it.title;
           if (it.date) v.date = it.date;
           if (it.coverThumb) v.coverThumb = it.coverThumb;
-          if (it.detailHref) v.detailHref = it.detailHref;
+          if (it.detailHref && isValidDetailHref(it.detailHref, it.code)) v.detailHref = it.detailHref;
+          const origReviewAt = origReviewAtMap[it.code] || 0;
+          if (origReviewAt > syncStartAt) {
+            // 同步期间本地有更新的标记写入：保留较新的 reviewStatus / userScore / reviewId，只刷新官方列表字段
+            if (!concurrentKeptCodes[it.code]) {
+              concurrentKeptCodes[it.code] = true;
+              keptConcurrent++;
+            }
+            toPut.push(v);
+            return;
+          }
+          v.reviewStatus = status;
+          v.reviewSyncedAt = Date.now();
           // 同步个人评分：若标记从看過变为想看，清除评分；若为看過，则用 star=5..1 分桶写入，
           // 仅在全部星级分桶抓取成功且期间未被并发修改时清理已取消的过期评分
           if (status !== 'watched') {
             delete v.userScore;
           } else if (scoreMap[it.code]) {
             v.userScore = scoreMap[it.code];
-          } else if (starFetchComplete && prevReviewAt <= syncStartAt) {
+          } else if (starFetchComplete && origReviewAt <= syncStartAt) {
             delete v.userScore;
           }
           toPut.push(v);
@@ -25353,16 +25806,19 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         watcheds.forEach(function (it) { upsert(it, 'watched'); });
         // 线上已取消标记：两份清单都不在 → 清除状态；若同时无清单归属、纠错与备注 → 移除记录（跳过同步期间并发新写的记录）
         const notedCodes = listsComplete ? await workNoteCodeSet() : null;
-        let keptConcurrent = 0;
         if (listsComplete) localMovies.forEach(function (m) {
           if (m.reviewStatus && !wantSet[m.code] && !watchedSet[m.code]) {
             if ((m.reviewSyncedAt || 0) > syncStartAt || (m.updatedAt || 0) > syncStartAt) {
-              keptConcurrent++;
+              if (!concurrentKeptCodes[m.code]) {
+                concurrentKeptCodes[m.code] = true;
+                keptConcurrent++;
+              }
               return;
             }
             if ((m.listIds || []).length || m.customMeta || legacyWorkNote(m) || notedCodes.has(m.code)) {
               m.reviewStatus = null;
               delete m.userScore;
+              delete m.reviewId;
               m.reviewSyncedAt = Date.now();
               toPut.push(m);
             } else {
@@ -25381,11 +25837,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         const truncatedByLoop = !!(wantRes.truncatedByLoop || watchedRes.truncatedByLoop);
         const truncNote = listsComplete
           ? ''
-          : (truncatedByLoop
-            ? '。分页出现重复下一页链接，本次只写入新标记，未清理线上已取消的记录'
-            : '。标记数量超过单次同步上限，本次只写入新标记，未清理线上已取消的记录');
+          : (emptyReviewAnomaly
+            ? '。未解析到任何线上想看/看過标记，已保护本地既有标记记录未清理，请核查页面状态或登录态'
+            : (truncatedByLoop
+              ? '。分页出现重复下一页链接，本次只写入新标记，未清理线上已取消的记录'
+              : '。标记数量超过单次同步上限，本次只写入新标记，未清理线上已取消的记录'));
         const concurrentNote = keptConcurrent ? ('，并发保留 ' + keptConcurrent + ' 条') : '';
-        report('done', '标记同步完成：想看 ' + wants.length + ' 部、看過 ' + watcheds.length +
+        report(emptyReviewAnomaly ? 'error' : 'done', '标记同步完成：想看 ' + wants.length + ' 部、看過 ' + watcheds.length +
           ' 部（含评分 ' + scoredCount + ' 部，取消 ' + (toDelete.length) + ' 条仅标记记录' + concurrentNote + '）' + truncNote);
       } catch (err) {
         if (String(err.message) === 'ABORT') report('done', '已取消');
@@ -25396,24 +25854,36 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
 
     // 详情写库；
-    // pageStatus = 本次抓取页面的想看/看過标记（null=未标记，如实覆盖库内状态）
+    // pageStatus = 本次抓取页面的想看/看過标记（null=未标记，仅在 allowClearReview 为真且无并发新写时才清除）
     // pageUserScore = 本次抓取页面的用户个人评分（1-5，null=未评分）
     // reviewTrusted 为假时（例如登录已失效、抓回的是游客页面）不改动本地的标记与评分
-    async function applyDetail(code, det, pageStatus, pageUserScore, reviewTrusted) {
+    // fetchStartAt = 发起抓取时间戳；若本地 reviewSyncedAt 晚于抓取起点，说明抓取期间有并发标记修改，保留本地状态
+    async function applyDetail(code, det, pageStatus, pageUserScore, reviewTrusted, fetchStartAt, allowClearReview) {
       const v = await dbGetMovie(code);
       if (!v) return;
       if (det && det.code) {
         fillDetailFromPage(v, det);
         if (reviewTrusted) {
-          v.reviewStatus = pageStatus || null;
-          if (pageStatus === 'watched') {
-            if (typeof pageUserScore === 'number' && pageUserScore > 0) {
-              v.userScore = pageUserScore;
+          const startAt = (typeof fetchStartAt === 'number' && fetchStartAt > 0) ? fetchStartAt : 0;
+          const isConcurrentNewer = startAt > 0 && (v.reviewSyncedAt || 0) > startAt;
+          if (!isConcurrentNewer) {
+            if (pageStatus) {
+              v.reviewStatus = pageStatus;
+              if (pageStatus === 'watched') {
+                if (typeof pageUserScore === 'number' && pageUserScore > 0) {
+                  v.userScore = pageUserScore;
+                }
+              } else {
+                delete v.userScore;
+              }
+              v.reviewSyncedAt = Date.now();
+            } else if (allowClearReview === true) {
+              v.reviewStatus = null;
+              delete v.userScore;
+              delete v.reviewId;
+              v.reviewSyncedAt = Date.now();
             }
-          } else {
-            delete v.userScore;
           }
-          v.reviewSyncedAt = Date.now();
         }
       } else {
         v.detailError = 'parse_error';
@@ -25484,9 +25954,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             detailHref: videoId ? ('/v/' + videoId) : ''
           });
         }
-        if (status) v.reviewStatus = status;
-        if (typeof userScore === 'number' && userScore > 0) v.userScore = userScore;
-        v.reviewSyncedAt = Date.now();
+        if (status) {
+          v.reviewStatus = status;
+          if (status === 'watched') {
+            if (typeof userScore === 'number' && userScore > 0) v.userScore = userScore;
+          } else {
+            delete v.userScore;
+          }
+        } else if (typeof userScore === 'number' && userScore > 0) {
+          v.userScore = userScore;
+        }
+        const fetchStartAt = Date.now();
+        v.reviewSyncedAt = fetchStartAt;
         if (videoId && !isValidDetailHref(v.detailHref, code)) {
           v.detailHref = '/v/' + videoId;
         }
@@ -25499,37 +25978,54 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (!targetHref && code) {
           try {
             const resolved = await resolveDetailHrefByCode(code);
-            if (resolved) {
-              targetHref = resolved;
-              v.detailHref = resolved;
-            }
+            if (resolved) targetHref = resolved;
           } catch (se) {}
         }
         if (targetHref) {
           const doc = await throttledFetch(targetHref);
           if (doc) {
+            // 网络回包后重读最新记录：若期间已被删除则放弃写回，避免用旧快照复活记录或覆盖并发资产
+            const latest = await dbGetMovie(code);
+            if (!latest) return null;
+            if (isValidDetailHref(targetHref, code) && !isValidDetailHref(latest.detailHref, code)) {
+              latest.detailHref = targetHref;
+            }
             const det = parseDetail(doc);
             if (det && det.code) {
-              fillDetailFromPage(v, det);
-              if (det.coverLarge && (!v.coverThumb || /^blob:/i.test(v.coverThumb))) {
-                v.coverThumb = det.coverLarge;
+              fillDetailFromPage(latest, det);
+              if (det.coverLarge && (!latest.coverThumb || /^blob:/i.test(latest.coverThumb))) {
+                latest.coverThumb = det.coverLarge;
               }
             }
-            // 抓取页面可能存在的 reviewId
-            const delLink = doc.querySelector('a[data-method="delete"][href*="/reviews/"]');
-            if (delLink) {
-              const rMatch = delLink.href.match(/\/reviews\/(\d+)/);
-              if (rMatch && rMatch[1]) v.reviewId = rMatch[1];
+            // 若拉取期间本地没有更新的标记写入，则按页面权威状态校准 reviewStatus / userScore / reviewId
+            const isConcurrentNewer = (latest.reviewSyncedAt || 0) > fetchStartAt;
+            if (!isConcurrentNewer) {
+              const detailRoot = doc.querySelector('.video-detail') || doc;
+              const pageSt = detectPageReviewStatus(detailRoot);
+              if (pageSt) {
+                if (latest.reviewStatus !== pageSt) {
+                  latest.reviewStatus = pageSt;
+                  latest.reviewSyncedAt = Date.now();
+                }
+                if (pageSt === 'watched') {
+                  if (!latest.userScore) {
+                    const pageScore = detectPageUserScore(detailRoot);
+                    if (typeof pageScore === 'number' && pageScore > 0) latest.userScore = pageScore;
+                  }
+                } else {
+                  delete latest.userScore;
+                }
+              }
+              if (latest.reviewStatus) {
+                const delLink = doc.querySelector('a[data-method="delete"][href*="/reviews/"]');
+                if (delLink) {
+                  const rMatch = (delLink.href || '').match(/\/reviews\/(\d+)/);
+                  if (rMatch && rMatch[1]) latest.reviewId = rMatch[1];
+                }
+              }
             }
-            // 如果页面上有官方标记状态且本地未定，自动校准
-            const pageSt = detectPageReviewStatus(doc.querySelector('.video-detail') || doc);
-            if (pageSt) v.reviewStatus = pageSt;
-            if (pageSt === 'watched' && !v.userScore) {
-              const pageScore = detectPageUserScore(doc.querySelector('.video-detail') || doc);
-              if (typeof pageScore === 'number' && pageScore > 0) v.userScore = pageScore;
-            }
-
-            await dbPutMovie(v);
+            await dbPutMovie(latest);
+            v = latest;
             log('即时补全番号详情成功: ' + code);
           }
         }
@@ -25549,9 +26045,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!v || !v.customMeta || !det) return false;
       let healed = false;
       const cm = v.customMeta;
-      // 1. 演员自愈
-      if (cm.actors) {
-        const offActorNames = new Set((det.actors || []).map(function (a) { return a.name; }));
+      // 1. 演员自愈（仅在页面解析出非空演员列表时比对，避免空解析误删 deleted 纠错）
+      if (cm.actors && Array.isArray(det.actors) && det.actors.length > 0) {
+        const offActorNames = new Set(det.actors.map(function (a) { return a.name; }));
         if (Array.isArray(cm.actors.added)) {
           const beforeLen = cm.actors.added.length;
           cm.actors.added = cm.actors.added.filter(function (a) { return !offActorNames.has(a.name); });
@@ -25563,9 +26059,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           if (cm.actors.deleted.length !== beforeLen) healed = true;
         }
       }
-      // 2. 类别自愈
-      if (cm.categories) {
-        const offCatTexts = new Set((det.categories || []).map(function (c) { return c.text; }));
+      // 2. 类别自愈（仅在页面解析出非空类别列表时比对，避免空解析误删 deleted 纠错）
+      if (cm.categories && Array.isArray(det.categories) && det.categories.length > 0) {
+        const offCatTexts = new Set(det.categories.map(function (c) { return c.text; }));
         if (Array.isArray(cm.categories.added)) {
           const beforeLen = cm.categories.added.length;
           cm.categories.added = cm.categories.added.filter(function (c) { return !offCatTexts.has(c.text); });
@@ -25578,15 +26074,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         }
       }
       // 3. 导演、片商、系列自愈
-      if (cm.director && det.director && cm.director.text === det.director.text) {
+      if (cm.director && det.director && det.director.text && cm.director.text === det.director.text) {
         delete cm.director;
         healed = true;
       }
-      if (cm.maker && det.maker && cm.maker.text === det.maker.text) {
+      if (cm.maker && det.maker && det.maker.text && cm.maker.text === det.maker.text) {
         delete cm.maker;
         healed = true;
       }
-      if (cm.series && det.series && cm.series.text === det.series.text) {
+      if (cm.series && det.series && det.series.text && cm.series.text === det.series.text) {
         delete cm.series;
         healed = true;
       }
@@ -25640,6 +26136,26 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return clone;
     }
 
+    // 金标合并：按名称去重，保留既有榜单排名并在同榜时以新抓排名补全/更新，空数组不清空既有金标
+    function mergeAwardsList(existingAwards, incomingAwards) {
+      const map = new Map();
+      function addAw(aw, preferIncomingRank) {
+        if (!aw || !aw.name) return;
+        let k = String(aw.name).trim();
+        if (!k) return;
+        if (/^top\s*250$/i.test(k)) k = 'JavDB 影片TOP250';
+        const r = (typeof aw.rank === 'number' && aw.rank > 0) ? aw.rank : null;
+        if (!map.has(k)) {
+          map.set(k, { name: k, rank: r });
+        } else if (r) {
+          const cur = map.get(k);
+          if (preferIncomingRank || !cur.rank) cur.rank = r;
+        }
+      }
+      if (Array.isArray(existingAwards)) existingAwards.forEach(function (aw) { addAw(aw, false); });
+      if (Array.isArray(incomingAwards)) incomingAwards.forEach(function (aw) { addAw(aw, true); });
+      return Array.from(map.values());
+    }
     // 对比库记录与网页详情，返回有变化的人类可读字段（演员按 href 比名，支持改名）
     function diffDetail(v, det) {
       const changes = [];
@@ -25653,7 +26169,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       diff('片商', v.maker && v.maker.text, det.maker && det.maker.text);
       diff('系列', v.series && v.series.text, det.series && det.series.text);
       if (ratingHasScore(det.rating) && (!ratingHasScore(v.rating) || v.rating.score !== det.rating.score)) changes.push('評分');
-      if (det.awards && JSON.stringify(v.awards || []) !== JSON.stringify(det.awards)) changes.push('金标');
+      if (Array.isArray(det.awards) && det.awards.length > 0) {
+        const mergedAwards = mergeAwardsList(v.awards, det.awards);
+        if (JSON.stringify(v.awards || []) !== JSON.stringify(mergedAwards)) changes.push('金标');
+      }
       // 演员改名与增删：仅在页面实际解析出非空演员列表时比对（与 fillDetailFromPage 非空才覆盖契约一致，避免空解析循环触发刷新）
       const oldActors = v.actors || [];
       if (Array.isArray(det.actors) && det.actors.length > 0) {
@@ -25697,8 +26216,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       if (Array.isArray(det.categories) && det.categories.length > 0) v.categories = det.categories;
       if (Array.isArray(det.actors) && det.actors.length > 0) v.actors = det.actors;
-      if (Array.isArray(det.awards)) v.awards = det.awards;
-      else if (!Array.isArray(v.awards)) v.awards = [];
+      if (Array.isArray(det.awards) && det.awards.length > 0) {
+        v.awards = mergeAwardsList(v.awards, det.awards);
+      } else if (!Array.isArray(v.awards)) {
+        v.awards = [];
+      }
       v.awardsChecked = true;
       if (det.title) v.title = det.title;
       if (det.date) v.date = det.date;
@@ -25837,11 +26359,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             changes.push(pageStatus === 'watched' ? '标记状态→看過' : '标记状态→想看');
           } else if (!pageStatus && oldStatus) {
             // 防误清守卫：仅当明确检测到未激活的原生想看/看过按钮且无 review-title 时，才视为取消标记
-            const activeMarkBtn = root.querySelector('.review-buttons a.is-active, .review-buttons button.is-active, a[data-action*="unwatch"], a[data-action*="unwish"]');
-            const reviewTitle = root.querySelector('.review-title');
-            if (!activeMarkBtn && !reviewTitle) {
+            if (isStrictlyUnmarkedOnDetail(root)) {
               v.reviewStatus = null;
               delete v.userScore;
+              delete v.reviewId;
               v.reviewSyncedAt = Date.now();
               reviewDecision = 'clear';
               scoreChanged = true;
@@ -25905,6 +26426,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             if (reviewDecision === 'clear') {
               toKeep.reviewStatus = null;
               delete toKeep.userScore;
+              delete toKeep.reviewId;
               toKeep.reviewSyncedAt = Date.now();
             } else if (reviewDecision === 'set' || scoreChanged) {
               toKeep.reviewStatus = v.reviewStatus;
@@ -25966,6 +26488,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           if (reviewDecision === 'clear') {
             toWrite.reviewStatus = null;
             delete toWrite.userScore;
+            delete toWrite.reviewId;
             toWrite.reviewSyncedAt = Date.now();
           } else if (reviewDecision === 'set' || scoreChanged || (pageStatus && !toWrite.reviewSyncedAt)) {
             if (v.reviewStatus !== undefined) toWrite.reviewStatus = v.reviewStatus;
@@ -26069,6 +26592,25 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (LIST_REMOVE_RX.test(url)) return false; // 排除收藏他人清单
       return /^(POST|PUT|PATCH|DELETE)$/.test(m);
     }
+    // 按番号串行化单条列表/弹窗/标记写入队列，避免快速勾选与定时器/观察器并发相互覆盖
+    const movieWriteQueues = Object.create(null);
+    const pendingModalSyncByCode = Object.create(null);
+    function enqueueMovieWrite(code, taskFn) {
+      const key = String(code || '').trim().toUpperCase();
+      if (!key || typeof taskFn !== 'function') return Promise.resolve();
+      delete pendingModalSyncByCode[key];
+      const prev = movieWriteQueues[key] || Promise.resolve();
+      const next = prev.then(
+        function () { return taskFn(); },
+        function () { return taskFn(); }
+      );
+      movieWriteQueues[key] = next;
+      const cleanup = function () {
+        if (movieWriteQueues[key] === next) delete movieWriteQueues[key];
+      };
+      next.then(cleanup, cleanup);
+      return next;
+    }
     async function applyAndCommitListChange(code, opts) {
       const addIds = ((opts && opts.addIds) || []).map(String).filter(Boolean);
       const removeSet = new Set(((opts && opts.removeIds) || []).map(String).filter(Boolean));
@@ -26077,7 +26619,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const pageScore = (opts && typeof opts.pageScore === 'number') ? opts.pageScore : null;
       const det = opts && opts.det;
       const hasDetail = !!(opts && opts.hasDetail && det && det.code === code);
-      const locHref = isValidDetailHref(location.pathname || '', code) ? location.pathname : '';
+      const rawPath = (opts && typeof opts.detailPathname === 'string') ? opts.detailPathname : (location.pathname || '');
+      const locHref = isValidDetailHref(rawPath, code) ? rawPath : '';
 
       const latest = await dbGetMovie(code);
       if (!latest && !addIds.length) {
@@ -26146,77 +26689,120 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         return { outcome: 'saved', record: keepRec, listIds: nextIds2, listChanged: true };
       }
 
-      if (opts && opts.skipWriteIfUnchanged && !listChanged && latest) {
-        return { outcome: 'saved', record: latest, listIds: nextIds, listChanged: false };
+      // 普通保存分支同样在写前重读最新记录并重算清单归属，避免 await hasWorkNote 窗口内并发写入被旧快照覆盖
+      const latest2 = await dbGetMovie(code);
+      if (!latest2 && !addIds.length) {
+        return { outcome: 'already_deleted', listIds: [], listChanged: false };
+      }
+      const finalRec = latest2 ? Object.assign({}, latest2) : Object.assign({}, base);
+      const prevIds2 = (finalRec.listIds || []).map(String);
+      const nextIds2 = prevIds2.filter(function (id) { return !removeSet.has(id); });
+      addIds.forEach(function (id) {
+        if (nextIds2.indexOf(id) === -1) nextIds2.push(id);
+      });
+      const listChanged2 = prevIds2.slice().sort().join(',') !== nextIds2.slice().sort().join(',');
+      const applyPageReview = !!(pageStatus && (!finalRec.reviewStatus || (finalRec.reviewSyncedAt || 0) <= prevReviewSyncedAt));
+
+      if (latest2 && !nextIds2.length && !finalRec.reviewStatus && !applyPageReview && !finalRec.customMeta && !(await hasWorkNote(finalRec))) {
+        await dbDeleteMovie(code);
+        return { outcome: 'deleted', listIds: [], listChanged: listChanged2 };
       }
 
-      base.listIds = nextIds;
+      if (opts && opts.skipWriteIfUnchanged && !listChanged2 && latest2) {
+        return { outcome: 'saved', record: latest2, listIds: nextIds2, listChanged: false };
+      }
+
+      if (applyPageReview) {
+        finalRec.reviewStatus = pageStatus;
+        if (pageStatus === 'watched') {
+          if (typeof pageScore === 'number' && pageScore > 0) finalRec.userScore = pageScore;
+        } else {
+          delete finalRec.userScore;
+        }
+        finalRec.reviewSyncedAt = Date.now();
+      }
+      finalRec.listIds = nextIds2;
       if (hasDetail) {
-        fillDetailFromPage(base, det);
-      } else if (!latest) {
-        base.detailComplete = base.detailComplete || false;
+        fillDetailFromPage(finalRec, det);
+      } else if (!latest2) {
+        finalRec.detailComplete = finalRec.detailComplete || false;
       }
-      if (locHref && !isValidDetailHref(base.detailHref, code)) {
-        base.detailHref = locHref;
+      if (locHref && !isValidDetailHref(finalRec.detailHref, code)) {
+        finalRec.detailHref = locHref;
       }
-      base.listSyncedAt = Date.now();
-      await dbPutMovie(base);
-      return { outcome: 'saved', record: base, listIds: nextIds, listChanged: listChanged };
+      finalRec.listSyncedAt = Date.now();
+      await dbPutMovie(finalRec);
+      return { outcome: 'saved', record: finalRec, listIds: nextIds2, listChanged: listChanged2 };
     }
-    async function handleListWrite(url, bodyText, method) {
+    async function handleListWrite(url, bodyText, method, capturedCtx) {
       if (!isJavdbUserLoggedIn()) return; // 严格守卫：未登录不将清单数据写入本地库
-      const code = currentDetailCode();
-      if (!code) return; // 不在详情页，跳过
+      const code = capturedCtx ? capturedCtx.code : currentDetailCode();
+      if (!code) return; // 不在详情页或上下文与请求不匹配，跳过
       const listIds = parseListIdsFromText(bodyText);
       if (!listIds || !listIds.length) return;
       // save_video_to_list 用 checked 区分加入/移出（body: {"video_id":..,"checked":false,"list_id":..}），
       // checked=false 或 checked=0 必须视为移出，否则取消勾选会被误写成“加入该清单”。
       const isRemove = /^(delete)$/i.test(method) || /remove/.test(url) || /remove/.test(bodyText || '') ||
         /checked["']?\s*[:=]\s*(false|0|"false"|'false')/i.test(bodyText || '');
-      const v = await dbGetMovie(code);
-      if (!v && isRemove) return; // 库里没有且是移除，没意义
-      const before = v ? (v.listIds || []).map(String) : [];
-      const wouldChange = isRemove
-        ? listIds.some(function (id) { return before.indexOf(String(id)) !== -1; })
-        : listIds.some(function (id) { return before.indexOf(String(id)) === -1; });
-      if (!wouldChange && v) return; // 无变化
 
-      const detailRoot = document.querySelector('.video-detail');
-      const pageStatus = detectPageReviewStatus(detailRoot);
-      const pageScore = (pageStatus === 'watched') ? detectPageUserScore(detailRoot) : null;
-      const det = parseDetail(document); // 当前页 DOM 顺手解析，零额外请求
-      const hasDetail = det && det.code === code;
-      const res = await applyAndCommitListChange(code, {
-        addIds: isRemove ? [] : listIds,
-        removeIds: isRemove ? listIds : [],
-        prevReviewSyncedAt: (v && v.reviewSyncedAt) || 0,
-        pageStatus: pageStatus,
-        pageScore: pageScore,
-        det: det,
-        hasDetail: hasDetail
-      });
-      if (res.outcome === 'deleted') {
-        log('移出全部清单，自动删除记录: ' + code);
-        try { if (typeof showToast === 'function') showToast('已移出清单：' + code + '（已从收藏夹移除）'); } catch (e) {}
+      let pageStatus, pageScore, det, hasDetail, detailPathname;
+      if (capturedCtx) {
+        pageStatus = capturedCtx.pageStatus;
+        pageScore = capturedCtx.pageScore;
+        det = capturedCtx.det;
+        hasDetail = !!(det && det.code === code);
+        detailPathname = capturedCtx.detailPathname || '';
+      } else {
+        const detailRoot = document.querySelector('.video-detail');
+        pageStatus = detectPageReviewStatus(detailRoot);
+        pageScore = (pageStatus === 'watched') ? detectPageUserScore(detailRoot) : null;
+        det = parseDetail(document); // 当前页 DOM 顺手解析，零额外请求
+        hasDetail = !!(det && det.code === code);
+        detailPathname = location.pathname || '';
+      }
+
+      return enqueueMovieWrite(code, async function () {
+        const v = await dbGetMovie(code);
+        if (!v && isRemove) return; // 库里没有且是移除，没意义
+        const before = v ? (v.listIds || []).map(String) : [];
+        const wouldChange = isRemove
+          ? listIds.some(function (id) { return before.indexOf(String(id)) !== -1; })
+          : listIds.some(function (id) { return before.indexOf(String(id)) === -1; });
+        if (!wouldChange && v) return; // 无变化
+
+        const res = await applyAndCommitListChange(code, {
+          addIds: isRemove ? [] : listIds,
+          removeIds: isRemove ? listIds : [],
+          prevReviewSyncedAt: (v && v.reviewSyncedAt) || 0,
+          pageStatus: pageStatus,
+          pageScore: pageScore,
+          det: det,
+          hasDetail: hasDetail,
+          detailPathname: detailPathname
+        });
+        if (res.outcome === 'deleted') {
+          log('移出全部清单，自动删除记录: ' + code);
+          try { if (typeof showToast === 'function') showToast('已移出清单：' + code + '（已从收藏夹移除）'); } catch (e) {}
+          try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
+          try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+          return;
+        }
+        if (res.outcome !== 'saved') return;
+        // 若清单 id 在库里还没有，补一条记录，使收藏夹「按清单筛选」可用
+        try {
+          const known = (await dbAllLists()).filter(function (l) { return l.type !== 'favorited'; })
+            .map(function (l) { return String(l.id); });
+          const missing = listIds.filter(function (id) { return known.indexOf(String(id)) === -1; });
+          for (let i = 0; i < missing.length; i++) {
+            await dbPutList({ id: String(missing[i]), name: '清单' + missing[i], type: 'mine', count: null, base: '/users/list_detail?id=' + missing[i] });
+          }
+          if (missing.length) log('即时入库：补建未知清单记录 ' + missing.join(','));
+        } catch (e) {}
+        log('即时入库[' + (isRemove ? '移出' : '存入') + '] ' + code + ' → 清单 ' + res.listIds.join(','));
+        try { if (typeof showToast === 'function') showToast((isRemove ? '已移出清单：' : '已加入清单：') + code); } catch (e) {}
         try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
         try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
-        return;
-      }
-      if (res.outcome !== 'saved') return;
-      // 若清单 id 在库里还没有，补一条记录，使收藏夹「按清单筛选」可用
-      try {
-        const known = (await dbAllLists()).filter(function (l) { return l.type !== 'favorited'; })
-          .map(function (l) { return String(l.id); });
-        const missing = listIds.filter(function (id) { return known.indexOf(String(id)) === -1; });
-        for (let i = 0; i < missing.length; i++) {
-          await dbPutList({ id: String(missing[i]), name: '清单' + missing[i], type: 'mine', count: null, base: '/users/list_detail?id=' + missing[i] });
-        }
-        if (missing.length) log('即时入库：补建未知清单记录 ' + missing.join(','));
-      } catch (e) {}
-      log('即时入库[' + (isRemove ? '移出' : '存入') + '] ' + code + ' → 清单 ' + res.listIds.join(','));
-      try { if (typeof showToast === 'function') showToast((isRemove ? '已移出清单：' : '已加入清单：') + code); } catch (e) {}
-      try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
-      try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+      });
     }
 
     /* ---------- DOM 弹窗复选框级即时入库（直接响应用户在存入清单弹窗中的点击） ---------- */
@@ -26224,48 +26810,51 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!isJavdbUserLoggedIn()) return; // 严格守卫：未登录不将清单数据写入本地库
       if (!code || !listId) return;
       const isRemove = !isChecked;
-      const v = await dbGetMovie(code);
-      if (!v && isRemove) return;
-      const before = v ? (v.listIds || []).map(String) : [];
-      const hasLid = before.indexOf(String(listId)) !== -1;
-      if (v && ((isRemove && !hasLid) || (!isRemove && hasLid))) return; // 无变化
-
       const detailRoot = document.querySelector('.video-detail');
       const pageStatus = detectPageReviewStatus(detailRoot);
       const pageScore = (pageStatus === 'watched') ? detectPageUserScore(detailRoot) : null;
       const det = parseDetail(document);
       const hasDetail = det && det.code === code;
-      const res = await applyAndCommitListChange(code, {
-        addIds: isRemove ? [] : [String(listId)],
-        removeIds: isRemove ? [String(listId)] : [],
-        prevReviewSyncedAt: (v && v.reviewSyncedAt) || 0,
-        pageStatus: pageStatus,
-        pageScore: pageScore,
-        det: det,
-        hasDetail: hasDetail
-      });
-      if (res.outcome === 'deleted') {
-        log('DOM移出全部清单，自动删除记录: ' + code);
-        try { if (typeof showToast === 'function') showToast('已移出清单：' + (listName ? (listName + ' · ') : '') + code); } catch (e) {}
+
+      return enqueueMovieWrite(code, async function () {
+        const v = await dbGetMovie(code);
+        if (!v && isRemove) return;
+        const before = v ? (v.listIds || []).map(String) : [];
+        const hasLid = before.indexOf(String(listId)) !== -1;
+        if (v && ((isRemove && !hasLid) || (!isRemove && hasLid))) return; // 无变化
+
+        const res = await applyAndCommitListChange(code, {
+          addIds: isRemove ? [] : [String(listId)],
+          removeIds: isRemove ? [String(listId)] : [],
+          prevReviewSyncedAt: (v && v.reviewSyncedAt) || 0,
+          pageStatus: pageStatus,
+          pageScore: pageScore,
+          det: det,
+          hasDetail: hasDetail
+        });
+        if (res.outcome === 'deleted') {
+          log('DOM移出全部清单，自动删除记录: ' + code);
+          try { if (typeof showToast === 'function') showToast('已移出清单：' + (listName ? (listName + ' · ') : '') + code); } catch (e) {}
+          try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
+          try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+          return;
+        }
+        if (res.outcome !== 'saved') return;
+        // 补充清单基本信息（优先用界面上的真实清单名称，如「日本之外」）
+        try {
+          const known = (await dbAllLists()).filter(function (l) { return l.type !== 'favorited'; })
+            .map(function (l) { return String(l.id); });
+          if (known.indexOf(String(listId)) === -1) {
+            const finalName = (listName && listName.length > 0 && listName.length < 50) ? listName : ('清单' + listId);
+            await dbPutList({ id: String(listId), name: finalName, type: 'mine', count: null, base: '/users/list_detail?id=' + listId });
+            log('即时入库：补建未知清单记录 ' + finalName + '(' + listId + ')');
+          }
+        } catch (e) {}
+        log('DOM即时入库[' + (isRemove ? '移出' : '存入') + '] ' + code + ' → 清单 ' + res.listIds.join(',') + (listName ? (' (' + listName + ')') : ''));
+        try { if (typeof showToast === 'function') showToast((isRemove ? '已移出清单：' : '已加入清单：') + (listName ? (listName + ' · ') : '') + code); } catch (e) {}
         try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
         try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
-        return;
-      }
-      if (res.outcome !== 'saved') return;
-      // 补充清单基本信息（优先用界面上的真实清单名称，如「日本之外」）
-      try {
-        const known = (await dbAllLists()).filter(function (l) { return l.type !== 'favorited'; })
-          .map(function (l) { return String(l.id); });
-        if (known.indexOf(String(listId)) === -1) {
-          const finalName = (listName && listName.length > 0 && listName.length < 50) ? listName : ('清单' + listId);
-          await dbPutList({ id: String(listId), name: finalName, type: 'mine', count: null, base: '/users/list_detail?id=' + listId });
-          log('即时入库：补建未知清单记录 ' + finalName + '(' + listId + ')');
-        }
-      } catch (e) {}
-      log('DOM即时入库[' + (isRemove ? '移出' : '存入') + '] ' + code + ' → 清单 ' + res.listIds.join(',') + (listName ? (' (' + listName + ')') : ''));
-      try { if (typeof showToast === 'function') showToast((isRemove ? '已移出清单：' : '已加入清单：') + (listName ? (listName + ' · ') : '') + code); } catch (e) {}
-      try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
-      try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+      });
     }
 
     /* ---------- 从复选框元素中多维度稳健提取真实清单 ID ---------- */
@@ -26293,95 +26882,107 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return '';
     }
 
-    /* ---------- 存入清单弹窗真实云端状态实时校准（比对线上勾选并自愈/删除） ---------- */
-    async function syncWithSaveListModal(modal) {
-      if (!isJavdbUserLoggedIn()) return;
+    /* ---------- 存入清单弹窗真实云端状态实时校准（按番号串行并合并排队中的重复弹窗校准） ---------- */
+    function syncWithSaveListModal(modal) {
+      if (!isJavdbUserLoggedIn()) return Promise.resolve();
       const code = currentDetailCode();
-      if (!code) return;
-      if (!modal) modal = document.querySelector('#modal-save-list, .modal-save-list, [id*="save-list"], [id*="save_list"]');
-      if (!modal) return;
+      if (!code) return Promise.resolve();
+      const queueKey = String(code).trim().toUpperCase();
+      if (pendingModalSyncByCode[queueKey]) {
+        return pendingModalSyncByCode[queueKey];
+      }
+      const p = enqueueMovieWrite(code, async function () {
+        if (pendingModalSyncByCode[queueKey] === p) delete pendingModalSyncByCode[queueKey];
+        if (!isJavdbUserLoggedIn() || currentDetailCode() !== code) return;
+        const liveModal = (modal && modal.isConnected)
+          ? modal
+          : document.querySelector('#modal-save-list, .modal-save-list, [id*="save-list"], [id*="save_list"]');
+        if (!liveModal) return;
 
-      const cbs = Array.from(modal.querySelectorAll('input[type="checkbox"]'));
-      if (!cbs.length) return; // 弹窗尚未渲染复选框
+        const cbs = Array.from(liveModal.querySelectorAll('input[type="checkbox"]'));
+        if (!cbs.length) return; // 弹窗尚未渲染复选框
 
-      const checkedListIds = [];
-      const uncheckedListIds = [];
-      const listNameMap = {};
+        const checkedListIds = [];
+        const uncheckedListIds = [];
+        const listNameMap = {};
 
-      cbs.forEach(function (cb) {
-        const lid = extractListIdFromCheckbox(cb);
-        if (!lid) return;
-        const label = (cb.closest && cb.closest('label')) || cb.parentElement;
-        const name = label ? label.textContent.trim().replace(/^[\s\r\n\t]+/, '') : '';
-        if (name) listNameMap[lid] = name;
+        cbs.forEach(function (cb) {
+          const lid = extractListIdFromCheckbox(cb);
+          if (!lid) return;
+          const label = (cb.closest && cb.closest('label')) || cb.parentElement;
+          const name = label ? label.textContent.trim().replace(/^[\s\r\n\t]+/, '') : '';
+          if (name) listNameMap[lid] = name;
 
-        if (cb.checked) {
-          if (checkedListIds.indexOf(lid) === -1) checkedListIds.push(lid);
-        } else {
-          if (uncheckedListIds.indexOf(lid) === -1) uncheckedListIds.push(lid);
+          if (cb.checked) {
+            if (checkedListIds.indexOf(lid) === -1) checkedListIds.push(lid);
+          } else {
+            if (uncheckedListIds.indexOf(lid) === -1) uncheckedListIds.push(lid);
+          }
+        });
+
+        if (!checkedListIds.length && !uncheckedListIds.length) return;
+
+        const v = await dbGetMovie(code);
+        const detailRoot = document.querySelector('.video-detail');
+        const pageStatus = detectPageReviewStatus(detailRoot);
+        const pageScore = (pageStatus === 'watched') ? detectPageUserScore(detailRoot) : null;
+        const det = parseDetail(document);
+        const hasDetail = det && det.code === code;
+
+        if (v) {
+          const oldListIds = (v.listIds || []).map(String);
+          const updatedListIds = oldListIds.filter(function (id) {
+            return uncheckedListIds.indexOf(id) === -1;
+          });
+          checkedListIds.forEach(function (id) {
+            if (updatedListIds.indexOf(id) === -1) updatedListIds.push(id);
+          });
+          const listChanged = updatedListIds.slice().sort().join(',') !== oldListIds.slice().sort().join(',');
+          const shouldCheckDelete = !updatedListIds.length && !v.reviewStatus && !pageStatus && !v.customMeta && !(await hasWorkNote(v));
+          if (!listChanged && !shouldCheckDelete) return;
+
+          const prevReviewSyncedAt = v.reviewSyncedAt || 0;
+          const res = await applyAndCommitListChange(code, {
+            addIds: checkedListIds,
+            removeIds: uncheckedListIds,
+            prevReviewSyncedAt: prevReviewSyncedAt,
+            pageStatus: pageStatus,
+            pageScore: pageScore,
+            det: det,
+            hasDetail: hasDetail,
+            skipWriteIfUnchanged: true
+          });
+          if (res.outcome === 'deleted') {
+            log('[存入清单实时校准] 线上全部清单已取消且无标记与自定义数据，自动从本地数据库彻底清除: ' + code);
+            try { if (typeof showToast === 'function') showToast('已从收藏夹清除：' + code + '（线上已无任何清单归属）'); } catch (e) {}
+            try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
+            try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+          } else if (res.outcome === 'saved' && res.listChanged) {
+            log('[存入清单实时校准] 清单归属已自动对齐: ' + code + ' → ' + res.listIds.join(','));
+            try { if (typeof showToast === 'function') showToast('已根据线上清单状态实时同步：' + code); } catch (e) {}
+            try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
+            try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+          }
+        } else if (checkedListIds.length > 0) {
+          const res = await applyAndCommitListChange(code, {
+            addIds: checkedListIds,
+            removeIds: [],
+            prevReviewSyncedAt: 0,
+            pageStatus: pageStatus,
+            pageScore: pageScore,
+            det: det,
+            hasDetail: hasDetail
+          });
+          if (res.outcome === 'saved') {
+            log('[存入清单实时校准] 发现线上已有勾选清单，自动补录入库: ' + code + ' → ' + res.listIds.join(','));
+            try { if (typeof showToast === 'function') showToast('已自动同步线上已加清单：' + code); } catch (e) {}
+            try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
+            try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+          }
         }
       });
-
-      if (!checkedListIds.length && !uncheckedListIds.length) return;
-
-      let v = await dbGetMovie(code);
-      const detailRoot = document.querySelector('.video-detail');
-      const pageStatus = detectPageReviewStatus(detailRoot);
-      const pageScore = (pageStatus === 'watched') ? detectPageUserScore(detailRoot) : null;
-      const det = parseDetail(document);
-      const hasDetail = det && det.code === code;
-
-      if (v) {
-        const oldListIds = (v.listIds || []).map(String);
-        let updatedListIds = oldListIds.filter(function (id) {
-          return uncheckedListIds.indexOf(id) === -1;
-        });
-        checkedListIds.forEach(function (id) {
-          if (updatedListIds.indexOf(id) === -1) updatedListIds.push(id);
-        });
-        const listChanged = updatedListIds.slice().sort().join(',') !== oldListIds.slice().sort().join(',');
-        const shouldCheckDelete = !updatedListIds.length && !v.reviewStatus && !pageStatus && !v.customMeta && !(await hasWorkNote(v));
-        if (!listChanged && !shouldCheckDelete) return;
-
-        const prevReviewSyncedAt = v.reviewSyncedAt || 0;
-        const res = await applyAndCommitListChange(code, {
-          addIds: checkedListIds,
-          removeIds: uncheckedListIds,
-          prevReviewSyncedAt: prevReviewSyncedAt,
-          pageStatus: pageStatus,
-          pageScore: pageScore,
-          det: det,
-          hasDetail: hasDetail,
-          skipWriteIfUnchanged: true
-        });
-        if (res.outcome === 'deleted') {
-          log('[存入清单实时校准] 线上全部清单已取消且无标记与自定义数据，自动从本地数据库彻底清除: ' + code);
-          try { if (typeof showToast === 'function') showToast('已从收藏夹清除：' + code + '（线上已无任何清单归属）'); } catch (e) {}
-          try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
-          try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
-        } else if (res.outcome === 'saved' && res.listChanged) {
-          log('[存入清单实时校准] 清单归属已自动对齐: ' + code + ' → ' + res.listIds.join(','));
-          try { if (typeof showToast === 'function') showToast('已根据线上清单状态实时同步：' + code); } catch (e) {}
-          try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
-          try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
-        }
-      } else if (checkedListIds.length > 0) {
-        const res = await applyAndCommitListChange(code, {
-          addIds: checkedListIds,
-          removeIds: [],
-          prevReviewSyncedAt: 0,
-          pageStatus: pageStatus,
-          pageScore: pageScore,
-          det: det,
-          hasDetail: hasDetail
-        });
-        if (res.outcome === 'saved') {
-          log('[存入清单实时校准] 发现线上已有勾选清单，自动补录入库: ' + code + ' → ' + res.listIds.join(','));
-          try { if (typeof showToast === 'function') showToast('已自动同步线上已加清单：' + code); } catch (e) {}
-          try { if (typeof refreshFavStatus === 'function') refreshFavStatus(); } catch (e) {}
-          try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
-        }
-      }
+      pendingModalSyncByCode[queueKey] = p;
+      return p;
     }
     /* ---------- 想看/看過 标记即时入库（拦截 review 写请求，与清单拦截同源） ---------- */
     function isReviewWrite(url, method) {
@@ -26411,10 +27012,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       return null;
     }
-    async function handleReviewWrite(url, bodyText, method) {
+    async function handleReviewWrite(url, bodyText, method, capturedCtx) {
       if (!isJavdbUserLoggedIn()) return; // 严格守卫：未登录不将标记数据写入本地库
-      const code = currentDetailCode();
-      if (!code) return;                    // 不在详情页，跳过
+      const code = capturedCtx ? capturedCtx.code : currentDetailCode();
+      if (!code) return;                    // 不在详情页或上下文与请求不匹配，跳过
+      const detailPathname = capturedCtx ? (capturedCtx.detailPathname || '') : (location.pathname || '');
       const isDelete = /^(delete)$/i.test(method) || /_method=delete/i.test(bodyText || '');
       let status = null, isStatusChange = false;
       if (isDelete && /\/reviews\/\d+/.test(url || '')) {
@@ -26429,103 +27031,131 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         else if (/^(post)$/i.test(method) && /\/reviews$/.test(url || '')) { status = 'watched'; isStatusChange = true; }
       }
       if (!isStatusChange) return;           // 普通评分/评论提交不改标记
-      let v = await dbGetMovie(code);
-      if (!v && !status) return;
-      const prevReviewSyncedAt = (v && v.reviewSyncedAt) || 0;
-      const det = parseDetail(document);
-      const hasDetail = det && det.code === code;
-      if (!v) {
-        v = newMovieRecord({
-          code: code,
-          title: hasDetail ? det.title : '',
-          date: hasDetail ? det.date : '',
-          coverThumb: hasDetail ? det.coverLarge : '',
-          detailHref: (isValidDetailHref(location.pathname || '', code) ? location.pathname : '')
-        });
-      }
-      v.reviewStatus = status;
-      if (status === 'watched') {
-        const submittedScore = parseReviewScore(bodyText || '');
-        if (submittedScore) {
-          v.userScore = submittedScore;
-        } else if (!v.userScore) {
-          const pageScore = detectPageUserScore(document.querySelector('.video-detail') || document);
-          if (typeof pageScore === 'number' && pageScore > 0) v.userScore = pageScore;
-        }
-      } else {
-        delete v.userScore;
-      }
-      v.reviewSyncedAt = Date.now();
-      if (hasDetail) {
-        fillDetailFromPage(v, det);
-      }
-      // 取消标记且不在任何清单、也没有纠错与作品备注 → 写前按最新库记录复核后再删，防止并发新增清单/纠错/备注被误删
-      if (!status && !(v.listIds || []).length && !v.customMeta && !(await hasWorkNote(v))) {
+
+      const submittedScore = (status === 'watched') ? parseReviewScore(bodyText || '') : null;
+      const fallbackPageScore = (status === 'watched' && !submittedScore)
+        ? (capturedCtx ? capturedCtx.pageScore : detectPageUserScore(document.querySelector('.video-detail') || document))
+        : null;
+      const det = capturedCtx ? capturedCtx.det : parseDetail(document);
+      const hasDetail = !!(det && det.code === code);
+      const validLocHref = isValidDetailHref(detailPathname, code) ? detailPathname : '';
+
+      return enqueueMovieWrite(code, async function () {
+        const applyReviewFields = function (rec) {
+          rec.reviewStatus = status;
+          if (status === 'watched') {
+            if (submittedScore) {
+              rec.userScore = submittedScore;
+            } else if (!rec.userScore && typeof fallbackPageScore === 'number' && fallbackPageScore > 0) {
+              rec.userScore = fallbackPageScore;
+            }
+          } else {
+            delete rec.userScore;
+            if (!status) delete rec.reviewId;
+          }
+          rec.reviewSyncedAt = Date.now();
+        };
+
         const latest = await dbGetMovie(code);
-        if (latest) {
+        if (!latest && !status) return;
+        const prevReviewSyncedAt = (latest && latest.reviewSyncedAt) || 0;
+
+        if (!status) {
           const alreadyKeptByFields = !!(
             (latest.listIds && latest.listIds.length) ||
             latest.customMeta ||
             legacyWorkNote(latest) ||
             (latest.reviewStatus && (latest.reviewSyncedAt || 0) > prevReviewSyncedAt)
           );
-          const hasConcurrentKeep = alreadyKeptByFields || !!(await hasWorkNote(latest));
-          if (!hasConcurrentKeep) {
+          await hasWorkNote(latest);
+          const latest2 = await dbGetMovie(code);
+          if (!latest2) return;
+          const keepLatest2 = !!(
+            (latest2.listIds && latest2.listIds.length) ||
+            latest2.customMeta ||
+            legacyWorkNote(latest2) ||
+            (latest2.reviewStatus && (latest2.reviewSyncedAt || 0) > prevReviewSyncedAt) ||
+            (await hasWorkNote(latest2))
+          );
+          if (!keepLatest2) {
             await dbDeleteMovie(code);
           } else {
-            if ((latest.reviewSyncedAt || 0) <= prevReviewSyncedAt) {
-              latest.reviewStatus = null;
-              delete latest.userScore;
-              latest.reviewSyncedAt = Date.now();
+            const toKeep = Object.assign({}, latest2);
+            if ((toKeep.reviewSyncedAt || 0) <= prevReviewSyncedAt) {
+              applyReviewFields(toKeep);
             }
-            if (isValidDetailHref(location.pathname || '', code) && !isValidDetailHref(latest.detailHref, code)) {
-              latest.detailHref = location.pathname;
+            if (hasDetail) fillDetailFromPage(toKeep, det);
+            if (validLocHref && !isValidDetailHref(toKeep.detailHref, code)) {
+              toKeep.detailHref = validLocHref;
             }
-            await dbPutMovie(latest);
+            await dbPutMovie(toKeep);
           }
-        }
-      } else {
-        const latest = await dbGetMovie(code);
-        let toWrite = v;
-        if (latest) {
-          toWrite = Object.assign({}, latest, v);
-          toWrite.listIds = Array.isArray(latest.listIds) ? latest.listIds.slice() : [];
-          if (latest.customMeta || v.customMeta) {
-            const latestMetaTs = (latest.customMeta && latest.customMeta.updatedAt) || 0;
-            const vMetaTs = (v.customMeta && v.customMeta.updatedAt) || 0;
-            toWrite.customMeta = (!v.customMeta || (latest.customMeta && latestMetaTs >= vMetaTs))
-              ? latest.customMeta
-              : v.customMeta;
-          }
-          if (!legacyWorkNote(v) && legacyWorkNote(latest)) toWrite.notes = latest.notes;
-          if (!v.customCover && latest.customCover) toWrite.customCover = latest.customCover;
-          const maxViews = Math.max(Number(latest.views) || 0, Number(v.views) || 0);
-          if (maxViews > 0 || latest.views !== undefined || v.views !== undefined) toWrite.views = maxViews;
-          if (latest.reviewStatus && (latest.reviewSyncedAt || 0) > prevReviewSyncedAt && (latest.reviewSyncedAt || 0) >= (v.reviewSyncedAt || 0)) {
-            toWrite.reviewStatus = latest.reviewStatus;
-            toWrite.reviewSyncedAt = latest.reviewSyncedAt;
-            if (typeof latest.userScore === 'number' && latest.userScore > 0) toWrite.userScore = latest.userScore;
-            else delete toWrite.userScore;
-          } else if (toWrite.reviewStatus !== 'watched') {
-            delete toWrite.userScore;
-          }
-          if (!isValidDetailHref(toWrite.detailHref, code) && isValidDetailHref(latest.detailHref, code)) {
-            toWrite.detailHref = latest.detailHref;
+        } else {
+          // 仅以 latest 为基底，局部应用本次变更的标记/评分字段，不整行覆写旧快照
+          const toWrite = latest
+            ? Object.assign({}, latest)
+            : newMovieRecord({
+              code: code,
+              title: hasDetail ? det.title : '',
+              date: hasDetail ? det.date : '',
+              coverThumb: hasDetail ? det.coverLarge : '',
+              detailHref: validLocHref
+            });
+          if (!latest || (toWrite.reviewSyncedAt || 0) <= prevReviewSyncedAt) {
+            applyReviewFields(toWrite);
           }
           if (hasDetail) fillDetailFromPage(toWrite, det);
+          if (validLocHref && !isValidDetailHref(toWrite.detailHref, code)) {
+            toWrite.detailHref = validLocHref;
+          }
+          await dbPutMovie(toWrite);
         }
-        if (isValidDetailHref(location.pathname || '', code) && !isValidDetailHref(toWrite.detailHref, code)) {
-          toWrite.detailHref = location.pathname;
+
+        log('标记即时入库[' + (status || '取消') + '] ' + code);
+        try {
+          if (typeof showToast === 'function') showToast(status
+            ? ('已加入' + (status === 'watched' ? '看過' : '想看') + '：' + code)
+            : ('已取消标记：' + code));
+        } catch (e) {}
+        try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+      });
+    }
+    function isInterceptAuthRedirect(responseUrl, redirected) {
+      if (responseUrl) {
+        try {
+          const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
+          const p = new URL(responseUrl, origin).pathname;
+          if ((typeof isAuthRoute === 'function' && isAuthRoute(p)) || /\/(?:login|sign_in)(?:\/|$)/i.test(p)) return true;
+          if (redirected && (p === '/' || p === '')) return true;
+        } catch (e) {
+          if (/\/(?:login|sign_in)(?:[/?#]|$)/i.test(String(responseUrl))) return true;
         }
-        await dbPutMovie(toWrite);
       }
-      log('标记即时入库[' + (status || '取消') + '] ' + code);
+      return false;
+    }
+    function captureWriteContext(reqUrl) {
+      const curPath = (typeof location !== 'undefined' && location && location.pathname) ? location.pathname : '';
+      const curVidMatch = curPath.match(/^\/v\/([^/?#]+)/);
+      const reqVidMatch = String(reqUrl || '').match(/\/v\/([^/?#]+)/);
+      if (!curVidMatch) {
+        return { code: null, detailPathname: '', det: null, pageStatus: null, pageScore: null };
+      }
+      if (reqVidMatch && reqVidMatch[1] !== curVidMatch[1]) {
+        return { code: null, detailPathname: '', det: null, pageStatus: null, pageScore: null };
+      }
+      const code = currentDetailCode();
+      if (!code) {
+        return { code: null, detailPathname: curPath, det: null, pageStatus: null, pageScore: null };
+      }
+      let det = null, pageStatus = null, pageScore = null;
       try {
-        if (typeof showToast === 'function') showToast(status
-          ? ('已加入' + (status === 'watched' ? '看過' : '想看') + '：' + code)
-          : ('已取消标记：' + code));
+        const detailRoot = document.querySelector('.video-detail');
+        pageStatus = detectPageReviewStatus(detailRoot);
+        pageScore = (pageStatus === 'watched') ? detectPageUserScore(detailRoot) : null;
+        const parsed = parseDetail(document);
+        if (parsed && parsed.code === code) det = parsed;
       } catch (e) {}
-      try { document.dispatchEvent(new CustomEvent('emby-fav-changed', { bubbles: true, detail: { code: code } })); } catch (e) {}
+      return { code: code, detailPathname: curPath, det: det, pageStatus: pageStatus, pageScore: pageScore };
     }
     function installListIntercept() {
       if (interceptInstalled) return; interceptInstalled = true;
@@ -26567,27 +27197,39 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           if (origFetch) {
             targetWin.fetch = function (input, init) {
               init = init || {};
+              const skipIntercept = !!init.__embySkipIntercept;
+              let fetchInit = init;
+              if (skipIntercept) {
+                fetchInit = Object.assign({}, init);
+                delete fetchInit.__embySkipIntercept;
+              }
               const url = (typeof input === 'string') ? input : (input && input.url) || '';
-              const method = (init.method || (input && input.method) || 'GET').toUpperCase();
-              const req = origFetch(input, init);
+              const method = (fetchInit.method || (input && input.method) || 'GET').toUpperCase();
+              const req = origFetch(input, fetchInit);
+              if (skipIntercept) return req;
               try {
-                const body = init.body;
+                const body = fetchInit.body;
                 let txt = extractBodyText(body);
                 if (isListWrite(url, method) || isReviewWrite(url, method)) {
+                  const capturedCtx = captureWriteContext(url);
                   const doWrite = function (t) {
-                    if (isListWrite(url, method)) handleListWrite(url, t, method);
-                    if (isReviewWrite(url, method)) handleReviewWrite(url, t, method);
+                    if (isListWrite(url, method)) handleListWrite(url, t, method, capturedCtx);
+                    if (isReviewWrite(url, method)) handleReviewWrite(url, t, method, capturedCtx);
                   };
-                  // 可靠性保障：待服务端响应成功后再写库
+                  // 可靠性保障：待服务端响应成功且未重定向至鉴权页后再写库
                   if (req && typeof req.then === 'function') {
                     req.then(function (res) {
-                      if (res && (res.ok || (res.status >= 200 && res.status < 400))) {
-                        if (txt) doWrite(txt);
-                        else if (body && typeof body.text === 'function') {
-                          body.text().then(doWrite).catch(function () {});
-                        }
-                      } else {
+                      if (!res || !(res.ok || (res.status >= 200 && res.status < 400))) {
                         log('[存入清单拦截] 服务端响应异常: ' + (res ? res.status : 'unknown'));
+                        return;
+                      }
+                      if (isInterceptAuthRedirect(res.url, !!res.redirected)) {
+                        log('[存入清单拦截] 响应被重定向至登录/异常页，跳过本地写库: ' + (res.url || ''));
+                        return;
+                      }
+                      if (txt) doWrite(txt);
+                      else if (body && typeof body.text === 'function') {
+                        body.text().then(doWrite).catch(function () {});
                       }
                     }).catch(function () {});
                   } else {
@@ -26614,11 +27256,23 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                 if (isListWrite(this.__emby_url, this.__emby_method) || isReviewWrite(this.__emby_url, this.__emby_method)) {
                   const txt = extractBodyText(body);
                   const u = this.__emby_url, m = this.__emby_method;
+                  const capturedCtx = captureWriteContext(u);
                   this.addEventListener('load', function () {
                     try {
                       if (this.status >= 200 && this.status < 400) {
-                        if (isListWrite(u, m)) { handleListWrite(u, txt, m); log('[存入清单拦截] URL=' + u + ' METHOD=' + m); }
-                        if (isReviewWrite(u, m)) handleReviewWrite(u, txt, m);
+                        let xhrRedirected = false;
+                        try {
+                          if (this.responseURL && u) {
+                            const orig = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
+                            xhrRedirected = new URL(this.responseURL, orig).pathname !== new URL(u, orig).pathname;
+                          }
+                        } catch (_) {}
+                        if (isInterceptAuthRedirect(this.responseURL, xhrRedirected)) {
+                          log('[存入清单拦截] XHR 响应被重定向至登录/异常页，跳过本地写库: ' + (this.responseURL || ''));
+                          return;
+                        }
+                        if (isListWrite(u, m)) { handleListWrite(u, txt, m, capturedCtx); log('[存入清单拦截] URL=' + u + ' METHOD=' + m); }
+                        if (isReviewWrite(u, m)) handleReviewWrite(u, txt, m, capturedCtx);
                       } else {
                         log('[存入清单拦截] XHR 返回异常状态码: ' + this.status);
                       }
@@ -26942,22 +27596,27 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const nvHasStatus = !!nv.reviewStatus;
       let finalReviewStatus = null;
       let finalReviewSyncedAt = null;
+      let reviewWinner = null;
       if (oldHasStatus && nvHasStatus) {
         const oldTs = old.reviewSyncedAt || 0;
         const nvTs = nv.reviewSyncedAt || 0;
         if (nvTs > oldTs) {
           finalReviewStatus = nv.reviewStatus;
           finalReviewSyncedAt = nv.reviewSyncedAt || null;
+          reviewWinner = 'nv';
         } else {
           finalReviewStatus = old.reviewStatus;
           finalReviewSyncedAt = old.reviewSyncedAt || nv.reviewSyncedAt || null;
+          reviewWinner = 'old';
         }
       } else if (oldHasStatus) {
         finalReviewStatus = old.reviewStatus;
         finalReviewSyncedAt = old.reviewSyncedAt || null;
+        reviewWinner = 'old';
       } else if (nvHasStatus) {
         finalReviewStatus = nv.reviewStatus;
         finalReviewSyncedAt = nv.reviewSyncedAt || null;
+        reviewWinner = 'nv';
       } else {
         const maxTs = Math.max(old.reviewSyncedAt || 0, nv.reviewSyncedAt || 0);
         finalReviewSyncedAt = maxTs || null;
@@ -26969,6 +27628,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         const oldScore = old.reviewStatus === 'watched' ? validUserScore(old.userScore) : null;
         const nvScore = nv.reviewStatus === 'watched' ? validUserScore(nv.userScore) : null;
         finalUserScore = oldScore !== null ? oldScore : nvScore;
+      }
+      // reviewId 保护与裁决：有最终标记时优先取获胜标记方的非空数字 reviewId，否则回退另一侧；无标记时清除
+      function validReviewId(rid) {
+        if (rid === null || rid === undefined) return '';
+        const s = String(rid).trim();
+        return /^\d+$/.test(s) ? s : '';
+      }
+      let finalReviewId = '';
+      if (finalReviewStatus) {
+        const oldRid = validReviewId(old.reviewId);
+        const nvRid = validReviewId(nv.reviewId);
+        finalReviewId = (reviewWinner === 'nv') ? (nvRid || oldRid) : (oldRid || nvRid);
       }
 
       const finalViews = Math.max(nv.views || 0, old.views || 0);
@@ -26986,6 +27657,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       winner.reviewSyncedAt = finalReviewSyncedAt;
       if (finalUserScore !== null) winner.userScore = finalUserScore;
       else delete winner.userScore;
+      if (finalReviewId) winner.reviewId = finalReviewId;
+      else delete winner.reviewId;
       winner.views = finalViews;
       if (chosenCustomMeta) winner.customMeta = chosenCustomMeta;
       if (finalNotes) winner.notes = finalNotes;
@@ -32942,8 +33615,49 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
   const PreviewSys = {
     cache: new Map(),
     pending: new Map(),
+    reqGen: new Map(),
+    pendingAbort: new Map(),
     TTL_MS: 7 * 24 * 60 * 60 * 1000, // 7 天本地持久化缓存，秒开
     NO_DATA_TTL_MS: 60 * 1000,       // 60 秒内存短期负缓存（仅限明确无剧照，不落 IndexedDB）
+
+    _nextGen(pKey) {
+      const next = (this.reqGen.get(pKey) || 0) + 1;
+      this.reqGen.set(pKey, next);
+      return next;
+    },
+
+    _isGenCurrent(pKey, gen) {
+      return (this.reqGen.get(pKey) || 0) === gen;
+    },
+
+    _abortKey(pKey) {
+      const prevAc = this.pendingAbort.get(pKey);
+      if (prevAc) {
+        this.pendingAbort.delete(pKey);
+        try { prevAc.abort(); } catch (e) {}
+      }
+    },
+
+    _bumpAndAbortForForce(normCode, siteId) {
+      const allKey = 'all:' + normCode;
+      this._nextGen(allKey);
+      this._abortKey(allKey);
+      if (siteId) {
+        const sKey = 'site:' + normCode + ':' + siteId;
+        this._nextGen(sKey);
+        this._abortKey(sKey);
+        return;
+      }
+      const prefix = 'site:' + normCode + ':';
+      const keys = new Set();
+      this.pending.forEach(function (_, k) { if (k.indexOf(prefix) === 0) keys.add(k); });
+      this.pendingAbort.forEach(function (_, k) { if (k.indexOf(prefix) === 0) keys.add(k); });
+      const self = this;
+      keys.forEach(function (k) {
+        self._nextGen(k);
+        self._abortKey(k);
+      });
+    },
 
     _getL1NoData(key) {
       if (!this.cache.has(key)) return false;
@@ -33084,7 +33798,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     async fetch(code, force) {
       if (!code) return { status: 'no-data' };
       const normCode = String(code).trim().toUpperCase();
+      const pKey = 'all:' + normCode;
       if (force) {
+        this._bumpAndAbortForForce(normCode);
         await this.invalidateCache(normCode);
       }
       // 1. L1 内存镜像缓存
@@ -33102,13 +33818,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           return dbCached;
         }
       }
-      const pKey = 'all:' + normCode;
       if (!force && this.pending.has(pKey)) {
         return await this.pending.get(pKey);
       }
 
       const self = this;
+      const myGen = this._nextGen(pKey);
+      this._abortKey(pKey);
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      if (ac) this.pendingAbort.set(pKey, ac);
       const sig = ac ? ac.signal : null;
       const work = (async function () {
         const sites = getPreviewSiteConfigs().filter(function (s) { return s.enabled !== false; });
@@ -33116,12 +33834,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         let timedOut = false;
         const deadline = Date.now() + 15000;
         for (let i = 0; i < sites.length; i++) {
-          if (sig && sig.aborted) { timedOut = true; break; }
+          if (!self._isGenCurrent(pKey, myGen) || (sig && sig.aborted)) { timedOut = true; break; }
           const s = sites[i];
           const siteCacheKey = normCode + ':' + s.id;
           if (!force && self.cache.has(siteCacheKey)) {
             const sc = self.cache.get(siteCacheKey);
             if (sc && sc.status === 'success' && sc.img) {
+              if (!self._isGenCurrent(pKey, myGen)) return { status: 'no-data', stale: true };
               memCacheSetCapped(self.cache, normCode, sc, 400);
               return sc;
             }
@@ -33150,12 +33869,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           } finally {
             if (sig && siteAc) sig.removeEventListener('abort', forwardAbort);
           }
-          if (sig && sig.aborted) {
+          if (!self._isGenCurrent(pKey, myGen) || (sig && sig.aborted)) {
             timedOut = true;
             hadError = true;
             break;
           }
           if (res && res.img) {
+            if (!self._isGenCurrent(pKey, myGen) || (sig && sig.aborted)) {
+              return { status: 'no-data', stale: true };
+            }
             const out = { status: 'success', img: res.img, gallery: res.gallery || [res.img], source: s.name, siteId: s.id };
             memCacheSetCapped(self.cache, normCode, out, 400);
             memCacheSetCapped(self.cache, siteCacheKey, out, 400);
@@ -33165,18 +33887,22 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           }
           if (siteErr || siteTimedOut) {
             hadError = true;
-            const prevSc = self.cache.get(siteCacheKey);
-            if (prevSc && prevSc.status === 'no-data') self.cache.delete(siteCacheKey);
-          } else {
+            if (self._isGenCurrent(pKey, myGen)) {
+              const prevSc = self.cache.get(siteCacheKey);
+              if (prevSc && prevSc.status === 'no-data') self.cache.delete(siteCacheKey);
+            }
+          } else if (self._isGenCurrent(pKey, myGen)) {
             memCacheSetCapped(self.cache, siteCacheKey, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
           }
         }
         const noData = { status: 'no-data' };
-        if (!hadError && !timedOut) {
-          memCacheSetCapped(self.cache, normCode, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
-        } else {
-          const prevAgg = self.cache.get(normCode);
-          if (prevAgg && prevAgg.status === 'no-data') self.cache.delete(normCode);
+        if (self._isGenCurrent(pKey, myGen) && !(sig && sig.aborted)) {
+          if (!hadError && !timedOut) {
+            memCacheSetCapped(self.cache, normCode, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
+          } else {
+            const prevAgg = self.cache.get(normCode);
+            if (prevAgg && prevAgg.status === 'no-data') self.cache.delete(normCode);
+          }
         }
         return noData;
       })();
@@ -33184,8 +33910,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const raced = netTimeoutRace(work, 15000, 'PreviewSys.fetch').catch(function (e) {
         try { if (ac) ac.abort(); } catch (err) {}
         log('预览图拉取总时限或异常: ' + (e && e.message ? e.message : e));
-        const prevAgg = self.cache.get(normCode);
-        if (prevAgg && prevAgg.status === 'no-data') self.cache.delete(normCode);
+        if (self._isGenCurrent(pKey, myGen)) {
+          const prevAgg = self.cache.get(normCode);
+          if (prevAgg && prevAgg.status === 'no-data') self.cache.delete(normCode);
+        }
         return { status: 'no-data' };
       });
 
@@ -33194,6 +33922,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         return await raced;
       } finally {
         if (this.pending.get(pKey) === raced) this.pending.delete(pKey);
+        if (ac && this.pendingAbort.get(pKey) === ac) this.pendingAbort.delete(pKey);
       }
     },
 
@@ -33201,7 +33930,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!code || !siteId) return { status: 'no-data' };
       const normCode = String(code).trim().toUpperCase();
       const cacheKey = normCode + ':' + siteId;
+      const pKey = 'site:' + cacheKey;
       if (force) {
+        this._bumpAndAbortForForce(normCode, siteId);
         await this.invalidateCache(normCode, siteId);
       }
       // 1. L1 内存镜像缓存
@@ -33218,7 +33949,6 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           return dbCached;
         }
       }
-      const pKey = 'site:' + cacheKey;
       if (!force && this.pending.has(pKey)) {
         return await this.pending.get(pKey);
       }
@@ -33227,13 +33957,19 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!s) return { status: 'no-data' };
 
       const self = this;
+      const myGen = this._nextGen(pKey);
+      this._abortKey(pKey);
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      if (ac) this.pendingAbort.set(pKey, ac);
       const sig = ac ? ac.signal : null;
       const siteBudget = 11000;
       const work = (async function () {
         let hadError = false;
         try {
           const res = await self._fetchBySiteConfig(s, normCode, sig, siteBudget);
+          if (!self._isGenCurrent(pKey, myGen) || (sig && sig.aborted)) {
+            return { status: 'no-data', stale: true };
+          }
           if (res && res.img) {
             const out = { status: 'success', img: res.img, gallery: res.gallery || [res.img], source: s.name, siteId: s.id };
             memCacheSetCapped(self.cache, cacheKey, out, 400);
@@ -33248,11 +33984,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           hadError = true;
           log('指定站点 [' + s.name + '] 抓取异常: ' + (e && e.message ? e.message : e));
         }
-        if (!hadError && !(sig && sig.aborted)) {
-          memCacheSetCapped(self.cache, cacheKey, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
-        } else {
-          const prev = self.cache.get(cacheKey);
-          if (prev && prev.status === 'no-data') self.cache.delete(cacheKey);
+        if (self._isGenCurrent(pKey, myGen) && !(sig && sig.aborted)) {
+          if (!hadError) {
+            memCacheSetCapped(self.cache, cacheKey, { status: 'no-data', expires: Date.now() + self.NO_DATA_TTL_MS }, 400);
+          } else {
+            const prev = self.cache.get(cacheKey);
+            if (prev && prev.status === 'no-data') self.cache.delete(cacheKey);
+          }
         }
         return { status: 'no-data' };
       })();
@@ -33260,8 +33998,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const raced = netTimeoutRace(work, 12000, 'PreviewSys.fetchFromSite').catch(function (e) {
         try { if (ac) ac.abort(); } catch (err) {}
         log('指定站点预览超时或异常: ' + (e && e.message ? e.message : e));
-        const prev = self.cache.get(cacheKey);
-        if (prev && prev.status === 'no-data') self.cache.delete(cacheKey);
+        if (self._isGenCurrent(pKey, myGen)) {
+          const prev = self.cache.get(cacheKey);
+          if (prev && prev.status === 'no-data') self.cache.delete(cacheKey);
+        }
         return { status: 'no-data' };
       });
 
@@ -33270,6 +34010,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         return await raced;
       } finally {
         if (this.pending.get(pKey) === raced) this.pending.delete(pKey);
+        if (ac && this.pendingAbort.get(pKey) === ac) this.pendingAbort.delete(pKey);
       }
     },
 
@@ -34574,6 +35315,53 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
   }
 
+  function extractOwnReviewIdFromDetailHtml(html, videoId) {
+    if (!html || !videoId) return '';
+    const escVid = String(videoId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pathRe = new RegExp('^(?:https?:\\/\\/[^/]+)?\\/v\\/' + escVid + '\\/reviews\\/(\\d+)(?:[/?#]|$)', 'i');
+    try {
+      if (typeof DOMParser !== 'undefined') {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const delLinks = doc.querySelectorAll('a[data-method="delete"][href*="/reviews/"]');
+        for (let i = 0; i < delLinks.length; i++) {
+          const href = delLinks[i].getAttribute('href') || '';
+          const m = href.match(pathRe);
+          if (m && m[1]) return m[1];
+        }
+        const forms = doc.querySelectorAll('form[action*="/reviews/"]');
+        for (let i = 0; i < forms.length; i++) {
+          const form = forms[i];
+          const action = form.getAttribute('action') || '';
+          const m = action.match(pathRe);
+          if (!m || !m[1]) continue;
+          if (form.querySelector('input[name^="video_review["], textarea[name^="video_review["], input[name="_method"]')) {
+            return m[1];
+          }
+        }
+        return '';
+      }
+    } catch (e) {}
+    const attrRe1 = new RegExp('href=["\'](?:https?:\\/\\/[^"\']+)?\\/v\\/' + escVid + '\\/reviews\\/(\\d+)["\'][^>]*data-method=["\']delete["\']', 'i');
+    const attrRe2 = new RegExp('data-method=["\']delete["\'][^>]*href=["\'](?:https?:\\/\\/[^"\']+)?\\/v\\/' + escVid + '\\/reviews\\/(\\d+)["\']', 'i');
+    const m1 = String(html).match(attrRe1) || String(html).match(attrRe2);
+    return (m1 && m1[1]) ? m1[1] : '';
+  }
+
+  function hasActiveReviewInDetailHtml(html) {
+    if (!html) return false;
+    try {
+      if (typeof DOMParser !== 'undefined') {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        if (doc.querySelector('.review-title, a[data-method="delete"][href*="/reviews/"], a[data-action*="unwatch"], a[data-action*="unwish"]')) {
+          return true;
+        }
+        const btns = doc.querySelectorAll('.review-buttons a.is-active, .review-buttons button.is-active');
+        return !!(btns && btns.length);
+      }
+    } catch (e) {}
+    return /class=["'][^"']*review-title/i.test(String(html));
+  }
+
   async function updateCoverReviewStatus(action, videoId, item, code, rating) {
     if (!videoId && item) videoId = extractVideoIdFromItem(item);
     if (!code && item) code = extractCodeFromItem(item);
@@ -34637,21 +35425,24 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       } catch (e) {}
     }
 
-    // 当需要删除标记但没有 reviewId 时，尝试抓取详情页查找真实的 reviewId
+    // 当需要删除标记但没有 reviewId 时，尝试抓取详情页查找当前用户自己的评价 ID（严禁宽松匹配他人评价）
     if (action === 'delete' && videoId && !reviewId) {
-      try {
-        const dRes = await fetch(fullUrl('/v/' + videoId), { credentials: 'same-origin' });
-        if (dRes.ok) {
-          const dHtml = await dRes.text();
-          const delMatch = dHtml.match(/href=["']\/v\/[^"']+\/reviews\/(\d+)["'][^>]*data-method=["']delete["']/i) ||
-                           dHtml.match(/href=["'](\/v\/[^"']+\/reviews\/(\d+))["'][^>]*data-method=["']delete["']/i) ||
-                           dHtml.match(/\/reviews\/(\d+)/);
-          if (delMatch) {
-            reviewId = delMatch[delMatch.length - 1];
-            if (item) item.dataset.reviewId = reviewId;
-          }
-        }
-      } catch (e) {}
+      const dRes = await fetch(fullUrl('/v/' + videoId), { credentials: 'same-origin' });
+      if (dRes.redirected || (dRes.url && /\/(?:login|sign_in)(?:[/?#]|$)/i.test(dRes.url))) {
+        if (typeof showToast === 'function') showToast('⚠️ 未检测到登录状态或登录已过期，请重新登录 JAVDB');
+        return;
+      }
+      if (!dRes.ok) {
+        if (typeof showToast === 'function') showToast('获取作品详情失败 (HTTP ' + dRes.status + ')，请稍后重试');
+        return;
+      }
+      const dHtml = await dRes.text();
+      reviewId = extractOwnReviewIdFromDetailHtml(dHtml, videoId);
+      if (reviewId && item) item.dataset.reviewId = reviewId;
+      if (!reviewId && hasActiveReviewInDetailHtml(dHtml)) {
+        if (typeof showToast === 'function') showToast('未能识别该作品的个人评价 ID，请进入详情页手动取消标记');
+        return;
+      }
     }
 
     // 针对 action === 'delete'：如果云端根本没有评价记录（reviewId 为空），直接做本地清理，避免 POST /v/:videoId/reviews 报 404
@@ -34700,6 +35491,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return;
     }
 
+    let clearedStaleReviewId = false;
+    let deletedAlreadyOnline = false;
     try {
       if (typeof showToast === 'function') showToast('正在同步标记状态至 JAVDB 云端...');
 
@@ -34712,19 +35505,29 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           'Accept': 'text/javascript, application/javascript, application/ecmascript, application/x-ecmascript, */*; q=0.01'
         },
         body: body,
-        credentials: 'same-origin'
+        credentials: 'same-origin',
+        __embySkipIntercept: true
       });
 
-      // 如果返回 422 且未指定 reviewId，说明 JAVDB 线上该作品已存在评价记录，必须使用 PATCH 更新
-      if (!res.ok && res.status === 422 && action === 'watched' && !reviewId) {
+      // 422（线上已有评价却无 reviewId）或 404/422（本地 reviewId 已过期）：重抓详情页校验自己的 reviewId 并自愈重试
+      if (!res.ok && action === 'watched' && ((res.status === 422 && !reviewId) || ((res.status === 404 || res.status === 422) && !!reviewId))) {
+        const hadCachedReviewId = !!reviewId;
+        if (hadCachedReviewId) {
+          reviewId = '';
+          clearedStaleReviewId = true;
+          if (item && item.dataset) delete item.dataset.reviewId;
+        }
         try {
           const detailRes = await fetch(fullUrl('/v/' + videoId), { credentials: 'same-origin' });
+          if (detailRes.redirected || (detailRes.url && /\/(?:login|sign_in)(?:[/?#]|$)/i.test(detailRes.url))) {
+            throw new Error('未检测到登录状态或登录已过期，请重新登录 JAVDB');
+          }
           if (detailRes.ok) {
             const detailHtml = await detailRes.text();
-            const delMatch = detailHtml.match(/href=["']\/v\/[^"']+\/reviews\/(\d+)["'][^>]*data-method=["']delete["']/i) ||
-                             detailHtml.match(/\/reviews\/(\d+)/);
-            if (delMatch && delMatch[1]) {
-              reviewId = delMatch[1];
+            const freshId = extractOwnReviewIdFromDetailHtml(detailHtml, videoId);
+            if (freshId) {
+              reviewId = freshId;
+              clearedStaleReviewId = false;
               if (item) item.dataset.reviewId = reviewId;
               const patchUrl = '/v/' + videoId + '/reviews/' + reviewId;
               const patchBody = 'authenticity_token=' + encodeURIComponent(csrf) +
@@ -34738,25 +35541,84 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                   'Accept': 'text/javascript, application/javascript, application/ecmascript, application/x-ecmascript, */*; q=0.01'
                 },
                 body: patchBody,
-                credentials: 'same-origin'
+                credentials: 'same-origin',
+                __embySkipIntercept: true
               });
+            } else if (hadCachedReviewId && !hasActiveReviewInDetailHtml(detailHtml)) {
+              const postBody = 'authenticity_token=' + encodeURIComponent(csrf) +
+                '&video_review[status]=watched&video_review[score]=' + rating + '&video_review[content]=';
+              res = await fetch(fullUrl('/v/' + videoId + '/reviews'), {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                  'X-CSRF-Token': csrf,
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'Accept': 'text/javascript, application/javascript, application/ecmascript, application/x-ecmascript, */*; q=0.01'
+                },
+                body: postBody,
+                credentials: 'same-origin',
+                __embySkipIntercept: true
+              });
+            } else if (!hadCachedReviewId) {
+              throw new Error('未能识别该作品的个人评价 ID，请进入详情页修改评分');
             }
           }
         } catch (subErr) {
-          log('自动重试 PATCH 评价记录异常: ' + subErr.message);
+          if (/登录|个人评价 ID/.test(subErr.message || '')) throw subErr;
+          log('自动重试评价记录异常: ' + subErr.message);
+        }
+      } else if (!res.ok && action === 'delete' && !!reviewId && res.status === 404) {
+        reviewId = '';
+        clearedStaleReviewId = true;
+        if (item && item.dataset) delete item.dataset.reviewId;
+        try {
+          const detailRes = await fetch(fullUrl('/v/' + videoId), { credentials: 'same-origin' });
+          if (detailRes.redirected || (detailRes.url && /\/(?:login|sign_in)(?:[/?#]|$)/i.test(detailRes.url))) {
+            throw new Error('未检测到登录状态或登录已过期，请重新登录 JAVDB');
+          }
+          if (detailRes.ok) {
+            const detailHtml = await detailRes.text();
+            const freshId = extractOwnReviewIdFromDetailHtml(detailHtml, videoId);
+            if (freshId) {
+              reviewId = freshId;
+              clearedStaleReviewId = false;
+              if (item) item.dataset.reviewId = reviewId;
+              res = await fetch(fullUrl('/v/' + videoId + '/reviews/' + reviewId), {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                  'X-CSRF-Token': csrf,
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'Accept': 'text/javascript, application/javascript, application/ecmascript, application/x-ecmascript, */*; q=0.01'
+                },
+                body: 'authenticity_token=' + encodeURIComponent(csrf) + '&_method=delete',
+                credentials: 'same-origin',
+                __embySkipIntercept: true
+              });
+            } else if (!hasActiveReviewInDetailHtml(detailHtml)) {
+              deletedAlreadyOnline = true;
+            } else {
+              throw new Error('未能识别该作品的个人评价 ID，请进入详情页手动取消标记');
+            }
+          }
+        } catch (subErr) {
+          if (/登录|个人评价 ID/.test(subErr.message || '')) throw subErr;
+          log('删除标记 404 自愈异常: ' + subErr.message);
         }
       }
 
-      if (res.redirected || (res.url && /sign_in|login/i.test(res.url))) {
-        throw new Error('未检测到登录状态或登录已过期，请重新登录 JAVDB');
-      }
+      if (!deletedAlreadyOnline) {
+        if (res.redirected || (res.url && /sign_in|login/i.test(res.url))) {
+          throw new Error('未检测到登录状态或登录已过期，请重新登录 JAVDB');
+        }
 
-      if (res.status === 422) {
-        throw new Error('登录状态或页面安全令牌可能已失效 (HTTP 422)，请刷新页面或重新登录后重试');
-      }
+        if (res.status === 422) {
+          throw new Error('登录状态或页面安全令牌可能已失效 (HTTP 422)，请刷新页面或重新登录后重试');
+        }
 
-      if (!res.ok) {
-        throw new Error('HTTP ' + res.status + ': ' + (res.statusText || 'Request failed'));
+        if (!res.ok) {
+          throw new Error('HTTP ' + res.status + ': ' + (res.statusText || 'Request failed'));
+        }
       }
 
       // 更新卡片 UI（仅在 hover 时显现，不常驻卡片）
@@ -34851,6 +35713,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             } else if (action !== 'watched') {
               delete m.userScore;
             }
+            if (reviewId) m.reviewId = reviewId;
+            else if (clearedStaleReviewId) delete m.reviewId;
             m.reviewSyncedAt = Date.now();
             await FAV.dbPutMovie(m);
           } catch (e) {}

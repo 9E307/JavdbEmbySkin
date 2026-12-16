@@ -1,6 +1,6 @@
 # 合并导入按字段丰富度整条选基底，再按字段规则回填用户资产
 
-两台设备的快照可能对同一番号各有新写入，而作品记录的 `updatedAt` 只是首次入库时间，不能用来判断新旧。`importJSON` 的合并模式因此先对图像路径规范化并过滤合法 `userScore`，再用 `fieldRichness` 在本地与导入记录之间整条选出基底：普通官方字段存在值各计 1 分，演员、类别非空各加 2 分，`detailComplete` 加 5 分；随后通过 `mergeMovieRecords` 按各自规则回填用户资产：`listIds` 取并集，`customMeta` 与备注按自身 `updatedAt` 取新，`reviewStatus` 与 `reviewSyncedAt` 成对按时间戳比较，`userScore` 仅在最终 `reviewStatus === 'watched'` 且通过 `validUserScore`（严格 1～5 整数）校验时保留（本地有效分优先），本地非空 `customCover` 与旧版 `notes` 字符串优先保留，`meta.fav_actresses` 取并集合并。从云端备份恢复只走合并模式，会清空全部仓库的覆盖导入只留给本地文件导入，并需要确认。
+两台设备的快照可能对同一番号各有新写入，而作品记录的 `updatedAt` 只是首次入库时间，不能用来判断新旧。`importJSON` 的合并模式因此先对图像路径规范化并过滤合法 `userScore`，再用 `fieldRichness` 在本地与导入记录之间整条选出基底：普通官方字段存在值各计 1 分，演员、类别非空各加 2 分，`detailComplete` 加 5 分；随后通过 `mergeMovieRecords` 按各自规则回填用户资产：`listIds` 取并集，`customMeta` 与备注按自身 `updatedAt` 取新，`reviewStatus`、`reviewSyncedAt` 与 `reviewId` 按时间戳联动合并（最终有标记时优先保留胜出方或本地 `reviewId`，无标记时清除残留 `reviewId`），`userScore` 仅在最终 `reviewStatus === 'watched'` 且通过 `validUserScore`（严格 1～5 整数）校验时保留（本地有效分优先），本地非空 `customCover` 与旧版 `notes` 字符串优先保留，`meta.fav_actresses` 取并集合并。从云端备份恢复只走合并模式，会清空全部仓库的覆盖导入只留给本地文件导入，并需要确认。
 
 ## 备选方案
 

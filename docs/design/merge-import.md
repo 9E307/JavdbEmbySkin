@@ -17,6 +17,7 @@
 | `customMeta` | 仅一方存在则取该方；双方存在按自身 `updatedAt` 取新，相等取本地 | 一方缺失不删除另一方；没有逐差量字段合并 |
 | `reviewStatus` | 与 `reviewSyncedAt` 成对按时间戳比较，较新一方优先；无时间戳差异时取非空 | 导入空值不能撤销本地标记；两方时间相等且均有值时保留本地，两方都为空时置 `null` |
 | `reviewSyncedAt` | 跟随上一步获胜标记方的时间戳 | 成对比较，不再与 `reviewStatus` 来源脱节 |
+| `reviewId` | `finalReviewStatus` 非空时优先取获胜标记方的非空数字 `reviewId`（回退另一侧）；无最终标记时删除 | 避免高丰富度快照不含 `reviewId` 时丢失本机评价 ID，或残留已取消评价的旧 ID |
 | `userScore` | 仅当最终 `reviewStatus === 'watched'` 时保留；先经 `validUserScore` 校验 1～5 整数，本地有效分优先 | 两端都无效、非 1～5 整数或最终标记不是 `'watched'` 时删除字段，防止游离或越界评分扩散 |
 | `views` | 两边取最大值，缺省按 0 | 最大值会写回任一基底，包括 0 |
 | 旧版 `notes` 字符串 | 本地非空（`trim()` 非空）优先，否则取导入非空值 | 空串不清空本地；避免旧快照覆盖本机保留的旧版备注 |

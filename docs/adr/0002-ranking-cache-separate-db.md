@@ -10,3 +10,4 @@ TOP250、热播榜及其补全详情都能重新获取，而且其中大部分�
 
 - 被动采集遇到不在收藏库的作品时，也只把页面数据写进这个缓存库，纯浏览不会在收藏夹里留下记录。
 - 缓存库可以整体丢弃：它不进备份，也不受「清空数据库」影响。
+- 榜单缓存读写双向剥离所有用户资产字段（`listIds`、`reviewStatus`、`userScore`、`reviewId`、`customMeta`、`customCover`、`views`、`notes` 等），`syncTop250Details` 写回收藏库前经 `FAV.dbGetMovie` 实时复核记录仍存在，不把已移出收藏的作品重新写回或用旧缓存污染界面。

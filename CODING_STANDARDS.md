@@ -102,7 +102,7 @@
 - **IDB-BULK-MERGE**：多条记录的合并写入（导入、同步）先用一次 `dbAllMovies()` 读出全表在内存里合并，再经 `dbPutMovies` / `dbBulkPut` / `dbBulkDelete` 分批写回，不在循环里逐条 `await dbGetMovie` / `dbPutMovie` / `dbDeleteMovie`。否则上万条记录产生上万次事务，导入和同步期间页面长时间无响应。
 - **IDB-OPEN-RESET**：`dbOpen` 在打开失败、超时或连接关闭时清空 `favDbPromise`，收到 `onversionchange` 时关闭连接。否则后续调用永久拿到已 reject 的 Promise，或其他标签页的升级和删库一直被阻塞。
 - **CACHE-SUCCESS-ONLY**：持久化缓存（`javdb_top250_cache`、`meta` 里的剧照嗅探缓存和 Gfriends 头像索引）只写成功结果，失败和空结果只留在会话内存。否则一次偶发的网络失败会被当作有效结果缓存数天。
-- **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbDeleteGallery` / `dbClearGallery` 维护 `collectedSet`），并派发 `emby-fav-changed`；画廊与备注持久化成功后同时经 `BroadcastChannel`（`javdb_emby_fav_sync`）向同源其他标签页广播变更以刷新内存镜像与界面。否则界面显示旧状态、跨标签页不同步，或显示一个实际没有写进库的状态。
+- **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbPutGalleries` / `dbDeleteGallery` / `dbClearGallery` 维护 `collectedSet` 并记录单调 `galleryMutationSeq` 与有序操作日志，`_gallerySyncFromRows` 按读前序号重放并发变更或重读，防止全量只读覆盖增量写），并派发 `emby-fav-changed`；画廊与备注持久化成功后同时经 `BroadcastChannel`（`javdb_emby_fav_sync`）向同源其他标签页广播变更以刷新内存镜像与界面。否则界面显示旧状态、跨标签页不同步，迟到的全量读会覆盖刚收藏的画廊项，或显示一个实际没有写进库的状态。
 - **MEMCACHE-CAPPED**：长会话的内存缓存经 `memCacheSetCapped` 设上限。否则无限滚动浏览几千张卡片后，内存持续增长。
 - **GROWING-DATA-IN-IDB**：随数据量增长的新数据放 IndexedDB，不放 `localStorage`。否则超出配额后写入静默失败，数据丢失，每次读写还会阻塞主线程。
 - **DESTRUCTIVE-OPS-USER-CONFIRM**：`clearAll`、覆盖导入与手动执行的 `indexedDB.deleteDatabase('javdb_emby_fav')` 只能由用户确认或显式在控制台触发，不得在脚本中提供自动删库流程或向页面挂载一键删库函数。否则只存在本地的纠错、备注、画廊收藏会丢失，同步清单也拉不回来。（[ADR-0038](docs/adr/0038-expose-fav-to-page-console.md)）
@@ -138,7 +138,7 @@
 - **PASSIVE-COLLECT-NO-NETWORK**：被动采集只用 `parseDetail(document)` 读当前文档，不发网络请求。否则变成后台访问详情页，污染账号并触发反爬。
 - **PASSIVE-NO-NEW-RECORD**：被动采集不为不在库的作品建记录，页面数据只写 `Top250ViewManager.cacheMovieDetail`。否则纯浏览过的作品混进收藏夹，随后又被孤儿清洗删掉。（[ADR-0002](docs/adr/0002-ranking-cache-separate-db.md)）
 - **PASSIVE-DEDUPE-COOLDOWN**：`passiveCollect` 必须合并同路径的在途执行，并给已完成的采集保留短冷却（具体窗口在实现中统一维护）。否则同一页面的多个入口会重复写库和提示，删除分支基于同一份旧快照互相竞争。
-- **PASSIVE-LOGIN-GATE**：只有 `isJavdbUserLoggedIn()` 为真且原生操作区已渲染时，才用页面标记覆盖本地标记；判定为已取消还要求页面上既没有激活的想看/看過按钮，也没有 `.review-title`。否则未登录或 DOM 未就绪的页面被当成「已取消标记」，清空标记甚至删除记录。
+- **PASSIVE-LOGIN-GATE**：只有 `isJavdbUserLoggedIn()` 为真且原生操作区已渲染时，才用页面标记覆盖本地标记；判定为已取消还要求页面经 `isStrictlyUnmarkedOnDetail` 确认既没有激活的想看/看過按钮，也没有 `.review-title`（`runPassiveCollect` 与 `runComplete` 共享该守卫）。否则未登录或 DOM 未就绪的页面被当成「已取消标记」，清空标记甚至删除记录。
 - **CUSTOMMETA-OVERLAY**：纠错只写入 `customMeta` 差异层，经 `getEffectiveMovie` 叠加展示，不改官方字段。否则纠错会被下一次被动采集或同步覆盖，自愈也失去比较基准。（[ADR-0007](docs/adr/0007-custom-meta-overlay.md)）
 - **CUSTOMMETA-EMPTY-DELETE**：保存纠错或自愈后，差量全部为空时删除整个 `customMeta`。否则空壳纠错会让记录永远不被自动删除，也不会被孤儿清洗。（[ADR-0007](docs/adr/0007-custom-meta-overlay.md)）
 - **RECORD-KEEP-USER-FIELDS**：刷新官方字段时在已有记录上原地修改，用外部数据重建记录时显式继承用户资产字段（`listIds`、`reviewStatus`、`userScore`、`customMeta`、`views`、`customCover`、旧版 `notes` 等）。否则整体替换会丢掉纠错、标记、评分和备注。（[ADR-0007](docs/adr/0007-custom-meta-overlay.md)）
@@ -146,12 +146,12 @@
 - **SELF-HEAL-USER-TRIGGERED**：批量云端自愈 `runBatchCloudCheck` 只能由用户点击 `#btn-meta-cloud-sync` 触发，不做后台巡检。否则后台逐条请求详情页，污染账号。
 - **AUTO-DELETE-ALL-EMPTY**：自动删除作品记录前必须确认 `listIds`、`reviewStatus`、`customMeta`、作品备注四项全空，备注用 `hasWorkNote` / `workNoteCodeSet` 同时查 `notes` 表和旧版 `m.notes`；自动 `dbPurgeOrphanMovies()` 在任何登录态下都只清理这四项全空的纯孤儿，唯一例外是设置中心 `#btn-data-purge` 手动触发（`cleanUnlinkedStatus: true`）且登录态为 `'out'` 或 `'in'` 加用户确认时才清理无清单的标记记录。漏查任何一项或自动清掉无清单标记都会在会话过期时删掉用户资产。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
 - **NOTE-READ-FAIL-KEEP**：备注读取失败时按「有备注」处理（`hasWorkNote` 返回真），批量路径（`dbPurgeOrphanMovies`、`runSync`、`syncReviewStatus`）放弃本次删除。否则一次 IndexedDB 读取失败就会变成批量误删。
-- **DELETE-RECHECK-LATEST**：全部单条写入与删除路径（`handleReviewWrite`、`runPassiveCollect` 及经 `applyAndCommitListChange` 统一提交的 `handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal`）在写库或 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录；`handleReviewWrite` 以 `latest.listIds` 为权威清单集合，`runPassiveCollect` 在 `tryAutoHealCustomMeta` 仅部分自愈时保留 `v.customMeta` 剩余键并合入并发资产。否则滞后快照会覆盖或误删并发写入的清单归属、纠错字段或备注。
+- **DELETE-RECHECK-LATEST**：全部单条写入与删除路径（`handleReviewWrite`、`runPassiveCollect`、经 `applyAndCommitListChange` 提交的三条清单写路径、`runComplete`/`applyDetail`、`fetchAndSaveDetail` 与 `runBatchCloudCheck`）在跨网络或异步校验写库与 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录，并以 `latest` 为写回基底（`handleReviewWrite` 仅局部写入本次变更字段，不合并旧快照）；`handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal` 与 `handleReviewWrite` 通过 `enqueueMovieWrite` 按番号串行队列化执行，并折叠排队中的重复弹窗校准；`dbPurgeOrphanMovies` 扫描候选后须在单次 `['movies', 'notes']` 读写事务内同步复核保留条件与备注再删除。否则滞后快照或弹窗/定时器并发会覆盖并发新增的资产、误删刚加备注或清单的作品，或复活已删记录。
 - **DETAIL-HREF-GUARD**：写入或复用 `detailHref`（含 `applyAndCommitListChange`、`runPassiveCollect`、`handleReviewWrite` 与远程拉取回填）必须经 `isValidDetailHref` 校验为当前番号对应 `/v/{slug}`，旧记录缺失有效路径时先经 `resolveDetailHrefByCode` 解析。否则错误路径或外链混入后无法同步与跳回详情页。
 - **PASSIVE-DIFF-NONEMPTY**：`diffDetail` 在页面解析出非空 `actors` 或 `categories` 时须比对演员改名及键值集合增删，并与 `fillDetailFromPage` 非空覆盖契约一致。否则官方改名或增删标签/演员时 `runPassiveCollect` 提前返回，官方元数据长期停在旧值。
 - **ORPHAN-PURGE-BREAKDOWN**：`dbPurgeOrphanMovies` 始终保护含 `customMeta` 或备注的记录，未开启 `cleanUnlinkedStatus` 或登录态不明确时仅清理纯孤儿，并返回 `{ total, pureOrphans, unlinkedStatus }` 明细对象。否则会话过期或未判定登录态时会误删仅带标记藏品，调用方也无法区分展示清理构成。
 - **META-EDITOR-DB-ONLY**：`setupDetailMetaEditor` 判断当前作品是否可编辑与入库只以 `FAV.dbGetMovie(code)` 为准（不回退原生 DOM 状态），`saveMovieRecord` 写前重新 `dbGetMovie` 复核，记录不存在时返回 `false` 并中止写入。否则未收藏作品或刚被移除的作品会因纠错写出一份幽灵记录。
-- **OFFICIAL-MERGE-NONEMPTY**：`fillDetailFromPage` 与各采集、自愈写回路径合并官方字段（`duration`、`director`、`maker`、`series`、`rating`、`categories`、`actors`）时只写入非空新值，不得用缺失或空字段覆盖已有官方值。否则不完整的页面或缓存片段会抹掉已采到的官方元数据。
+- **OFFICIAL-MERGE-NONEMPTY**：`fillDetailFromPage` 与各采集、自愈写回路径合并官方字段（`duration`、`director`、`maker`、`series`、`rating`、`categories`、`actors`、`awards`）时只写入非空新值（非空 `awards` 通过 `mergeAwardsList` 按榜单名称去重合并），不得用缺失或空字段覆盖已有官方值；`tryAutoHealCustomMeta` 同样只在解析出非空 `actors` / `categories` 时比对自愈，避免空解析误删 `deleted` 纠错。否则不完整的页面或缓存片段会抹掉已采到的官方元数据或用户纠错。
 
 ### 登录态与孤儿清洗
 
@@ -163,7 +163,7 @@
 ### 云端备份与合并导入
 
 - **MERGE-NO-DELETE**：云端「恢复导入」必须调用合并模式（确认文案说明不删本地记录），合并模式不得删除本地记录或清空任何仓库。否则一次恢复或误点就会抹掉只存在于本设备的数据。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
-- **MERGE-PROTECTED-FIELDS**：无论哪方成为基底，都必须回填受保护字段表中的全部字段（`listIds`、`customMeta`、`userScore`、`views`、`reviewStatus` 与 `reviewSyncedAt`、旧版 `notes`、`customCover`）。否则落败方的用户资产会随整条记录一起丢失。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
+- **MERGE-PROTECTED-FIELDS**：无论哪方成为基底，都必须回填受保护字段表中的全部字段（`listIds`、`customMeta`、`userScore`、`views`、`reviewStatus`、`reviewSyncedAt`、`reviewId`、旧版 `notes`、`customCover`）。否则落败方的用户资产会随整条记录一起丢失，或丢失 `reviewId` 导致快捷修改评分触发 422。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-LISTIDS-UNION**：合并时 `listIds` 必须取两边并集。否则作品会从另一端加入的清单中消失，失去归属的记录还可能被孤儿清洗删除。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-META-NOTES-TS**：`customMeta` 按自身 `updatedAt` 取新（相等保留本地）而不跟随记录级胜者，`notes` 表按 `updatedAt` 比较（本地严格更新才保留本地）而不整批覆盖。否则旧快照或旧备份会覆盖用户较新的纠错和备注。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-VIEWS-MAX**：合并时 `views` 取两边最大值。否则浏览次数在导入后倒退。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
@@ -193,19 +193,19 @@
 
 - **SYNC-WRITE-AFTER-FETCH**：同步先取得当前提交阶段需要的完整性，再提交本轮作品 diff；中途取消、登录失效、清单索引或标记页连续失败时，不写本轮作品 diff 和尚未取得的清单内容。`fetchAllListIndex` 成功后可能先删除旧 `favorited` 清单缓存，这是索引替换阶段的提前写入，不回滚，必须纳入取消与失败边界；若要保证整个同步无提前写入，应把这一步移到统一提交点。
 - **SYNC-LOGIN-PAGE-ABORT**：同步入口先校验 `isJavdbUserLoggedIn()`，`throttledFetch` 读到登录页抛 `LOGIN_REQUIRED` 时中止整次同步，不得当作空结果收敛本地数据。否则会话过期后一次同步就会清空本地清单和标记。
-- **LIST-FINALURL-CHECK**：改走 `/lists/{id}` 前必须经 `isSameListFinalUrl` 确认 `_finalUrl` 的路径仍是该清单。否则私人清单被 302 到首页后，首页影片会被写成清单内容。
-- **LIST-SYNC-PROTECTED**：抓取失败或有分页缺口（含触及页数上限 `pageLimitLists`）的清单列入 `protectedListIds`，部分同步只仲裁与选中清单有交集的记录，两种情况都不移除未覆盖清单的归属、不删除记录。否则没抓全或未选中的清单会被当作已移出，作品失去归属甚至被删除。
-- **SYNC-DELETE-SKIP-NEWER**：`runSync` 删除分支跳过 `listSyncedAt`、`reviewSyncedAt`、`updatedAt` 晚于同步开始的记录。否则其他标签页或拦截器在同步期间写入的数据会被旧快照删掉。
+- **LIST-FINALURL-CHECK**：改走 `/lists/{id}` 前必须经 `isSameListFinalUrl` 用路径边界正则（`(?:^|/)lists/{id}(?:/|$)`）确认 `_finalUrl` 仍是该清单，避免前缀碰撞；`fetchReviewVideos` 同样通过 `isSameReviewFinalUrl` 校验 `_finalUrl` 匹配预期标记页路径与 `star` 参数。否则私人清单被 302 到首页后，首页影片会被写成清单内容，或错误跳转污染标记同步。
+- **LIST-SYNC-PROTECTED**：抓取失败、索引计数大于 0 但实抓为 0、或有分页缺口（含触及页数上限 `pageLimitLists`）的清单列入 `protectedListIds`，失败或异常空抓的清单保留本地原有 `scrapedCount` 与 `lastSynced`；全量同步整轮 0 部作品且本地有归属清单记录时直接中止删除仲裁；`fetchAllListIndex` 触及 50 页上限时返回截断标志，调用方将未出现在索引中的本地清单纳入 `protectedListIds` 并改用 `dbPutLists` 增量写回清单；部分同步只仲裁与选中清单有交集的记录，均不移除未覆盖清单的归属、不删除记录。否则没抓全、异常空响应或未选中的清单会被当作已移出，作品失去归属甚至被删除。
+- **SYNC-DELETE-SKIP-NEWER**：`runSync` 删除分支跳过 `listSyncedAt`、`reviewSyncedAt`、`updatedAt` 晚于同步开始的记录；`syncReviewStatus` 在 `upsert` 写回与取消清除分支均保留 `reviewSyncedAt` 晚于 `syncStartAt` 的本地较新标记与评分，仅刷新列表页可见官方字段；`applyDetail` 与 `fetchAndSaveDetail` 同样以抓取起点时间戳保护同步期间的并发标记。否则其他标签页或拦截器在同步期间写入的数据会被旧快照回退或删掉。
 - **LIST-SYNCEDAT-ON-CHANGE**：`runSync` 只在 `listIds` 集合实际变化时更新 `listSyncedAt`。否则每次同步都把全部作品的入库时间冲成同一时刻，「入库时间」排序失效。
 - **REVIEW-PAGE-PARAM**：想看/看過列表翻页只用 `page=N`，不用 `cp`。否则拿「可播放」筛选参数 `cp=1` 当页码，抓到的不是下一页，结果残缺。
 - **REVIEW-PAGE-LIMIT**：想看/看過列表翻页必须同时有 `REVIEW_PAGE_LIMIT` 上限、URL 归一化（`normalizeVisitedUrl`）与已访问 URL 去重，检测到翻页回路时返回 `truncated: true`。否则分页链接指回已抓页面时会无限请求或把回路截断当成完整抓取。
-- **REVIEW-SYNC-TRUNCATED**：`fetchReviewVideos` 返回 `truncated` 时只能增量写入，评分只在五个分桶都完整且记录 `reviewSyncedAt` 不晚于同步开始时才删除缺失项。否则超出上限、截断或分桶失败的标记和评分会被当作线上已取消而删库。
+- **REVIEW-SYNC-TRUNCATED**：`fetchReviewVideos` 返回 `truncated`、或 `syncReviewStatus` 双列表均抓到 0 条但本地已有标记记录时只能增量写入或跳过清理；`findReviewNextPage` 保留 `base` 原有非 `page` 查询参数（如 `?star=N`），评分只在五个分桶都完整且记录 `reviewSyncedAt` 不晚于同步开始时才删除缺失项。否则超出上限、截断、空响应、翻页丢参或分桶失败的标记和评分会被当作线上已取消而删库。
 - **SYNC-CLEAR-FIELD-KEEP-RECORD**：同步清理时，有清单归属、`customMeta` 或作品备注的记录（清单同步还包括有标记的记录）只清对应字段、不删记录，`userScore` 不算保留理由。否则纠错和备注失去挂靠的作品，或与孤儿清洗的规则不对称。
 - **SYNC-BATCH-WRITE**：同步的批量写入和删除走 `dbPutMovies`、`dbBulkDelete('movies', …, 50)`。否则数千条逐条事务会卡住页面，单个大事务容易超配额回滚。
-- **JAVDB-WRITE-ON-CLICK**：`updateCoverReviewStatus` 和 `remoteToggleFavorite` 向 JAVDB 提交前校验登录，响应发生重定向、落到登录页或不是 2xx 都按失败处理，成功后才改本地。否则 302 伪成功会让本地写入线上并不存在的状态。
+- **JAVDB-WRITE-ON-CLICK**：`updateCoverReviewStatus` 和 `remoteToggleFavorite` 向 JAVDB 提交前校验登录，响应发生重定向、落到登录页或不是 2xx 都按失败处理，成功后才改本地；`installListIntercept` 同样在请求发起瞬间捕获目标番号与页面上下文（并在响应到达时排除鉴权重定向及脚本自身带 `__embySkipIntercept` 的请求，避免跨页串写与双写）；`updateCoverReviewStatus` 仅从当前用户自己的删除链接或评价表单提取 `reviewId`（不使用宽松的 `/\/reviews\/(\d+)/` 兜底匹配），且所有清除 `reviewStatus` 的路径同步删除 `reviewId`。否则 302 伪成功、跨页串写、双写、误匹配他人评价 ID 或残留过期 `reviewId` 会损坏本地与线上状态。
 - **FOLLOW-BREAKER-BASELINE**：关注熔断的基准用 `LAST_ONLINE_COUNT_KEY` 记录的纯数值线上演员数，与 `onlineIds` 同口径比较，且 `isCatastrophicDrop` 仅在 `!lastErr` 完整遍历下触发；仅当页面解析完整未熔断、且此前线上计数 `< 10` 时才信任空集收敛。否则中途报错被误判成骤降，或含名字与别名的本地集合、真实清空少量关注时行为失真。
 - **FOLLOW-BREAKER-MERGE**：关注同步未完整、发生意外跳转、写入失败或熔断时只合并不覆盖，且不写 `LAST_SYNC_KEY`、`LAST_ONLINE_COUNT_KEY` 与批量清空 `uncollectedStarIds`；`FavoriteActressManager.sync` 对外返回结构化状态对象并在首页失败或读写库失败时直接抛错。否则改版、写库失败或断网会清空本地关注并把残缺计数写成下次熔断基准。
-- **FOLLOW-IDB-META-SERIAL**：收藏女优集合存储在 IndexedDB `meta.fav_actresses`（启动初始化在 `init()` 内经 `ensureLoaded()` 完成 `localStorage` 旧键并集迁移且仅在 `dbSetMeta` 成功后删除旧键，满足 TOPLEVEL-NO-TDZ）；`saveFavSet()` 经 `writeChain` 串行写入并返回 `Promise<boolean>`，`dbReadOk` 为假时拒绝部分覆写，写失败弹窗提示。否则同步期间并发读写会覆盖彼此或造成迁移丢数据。
+- **FOLLOW-IDB-META-SERIAL**：收藏女优集合存储在 IndexedDB `meta.fav_actresses`（启动初始化在 `init()` 内经 `ensureLoaded()` 完成 `localStorage` 旧键并集迁移且仅在 `dbSetMeta` 成功后删除旧键，满足 TOPLEVEL-NO-TDZ）；`persistFavSetWith` 在 `writeChain` 串行链内重读最新 `meta.fav_actresses` 基线并应用增量变更（同时校验 `resetGen`，使 `resetMemory()` / `reloadFromDb()` 后旧队列任务失效），`dbReadOk` 为假时拒绝覆写并抛错，`remoteToggleFavorite` 本地保存失败时同样抛错而不返回伪成功；`sync()` 维护在途单例 `syncPromise`、15s `AbortController` 请求超时与已访问 URL 去重回路守卫。否则并发或跨标签读写会互相覆盖、清库后残留队列会回写旧数据、挂起请求会卡死同步，或本地写失败时界面显示伪成功。
 - **FOLLOW-SYNC-THROTTLE**：`autoSync` 开始前写 `LAST_ATTEMPT_KEY`，保持 24 小时成功间隔与 6 小时尝试冷却，关注列表翻页保持 1200ms 间隔和 300 页上限。否则失败后每次打开页面都会重爬全部关注，连续请求触发 Cloudflare 429/403 风控。
 - **FOLLOW-STARID-CACHE**：内存 `starIdNamesMap` 映射遵循 MEMCACHE-CAPPED（上限 1000 条），`isLikelyStarId` 仅匹配纯数字或含小写字母混合的短 ID，排除纯大写或首字母大写的 ASCII 艺名。否则长期单页会话下映射无限增长，或把 `MINAMO` 等西文艺名误当 ID 跳过名称回退判定。
 
@@ -220,7 +220,7 @@
 - **TOP250-LOAD-SEQ**：`loadData` 与 `syncAllTop250` 在每次 `await` 之后检查 `enabled && currentContainer`，`loadData` 写 DOM 或 `cachedMovies` 之前额外核对 `mySeq === top250LoadSeq`。否则迟到的旧回包覆盖当前榜单，或关闭皮肤后继续向已卸载面板写入 DOM。
 - **TOP250-FETCH-RELEASE**：`isFetching` 必须在 `finally` 无条件释放，并在 `top250ReloadPending` 为真时重新加载。否则过期加载让面板永久停在加载中，加载期间的切换被丢掉。
 - **TOP250-ABORT-SYNC**：每个改变榜单、离开 TOP250 标签或 `Top250ViewManager.unmount()` 的入口都要先调用 `abortSync`，且 `syncTop250Details` 须冻结当次 `boardAwardName`。否则旧榜单同步在切换或关皮肤后继续发请求，并把旧排名按新榜单名写进卡片和缓存。
-- **TOP250-WRITEBACK-SCOPE**：榜单数据只写 `javdb_top250_cache`；只有已在清单或带想看/看过标记的作品才写回收藏库，回写时构造经 `stripHost` 剥离域名的浅拷贝写入 `movies`（不修改 `javdb_top250_cache` 里的完整地址），且逐项继承用户字段。否则未收藏作品混进收藏夹，或缓存和收藏库各自的路径契约被破坏。（[ADR-0002](docs/adr/0002-ranking-cache-separate-db.md)、[ADR-0023](docs/adr/0023-relative-image-paths.md)）
+- **TOP250-WRITEBACK-SCOPE**：榜单数据只写 `javdb_top250_cache`，且 `cacheMovieDetail` 写入前剥离全部收藏库用户资产字段（`listIds`、`reviewStatus`、`reviewSyncedAt`、`userScore`、`reviewId`、`customMeta`、`notes`、`customCover`、`views`、`listSyncedAt`、`addedAt`），`loadData` 合并独立缓存时同样剥离历史残留用户字段；只有经 `FAV.dbGetMovie` 实时重读确认当前仍在清单或带想看/看过标记的作品才写回收藏库，回写时构造经 `stripHost` 剥离域名的浅拷贝写入 `movies`（不修改 `javdb_top250_cache` 里的完整地址），且以最新库记录为基底保留全部实时用户资产字段。否则未收藏作品或已删资产会从独立缓存回流，后台榜单同步会覆盖并发用户资产，或缓存和收藏库各自的路径契约被破坏。（[ADR-0002](docs/adr/0002-ranking-cache-separate-db.md)、[ADR-0023](docs/adr/0023-relative-image-paths.md)）
 - **SYNC-RATE-LIMIT-HALT**：`syncTop250Details` 与 `processScoreQueue` 共享 `topSyncCooldown` 5 分钟冷却，任一方遇到 429、403 或 Cloudflare 挑战必须立即中止并清空评分补抓队列。否则持续请求或并行入口继续补抓可能导致 IP 被封。
 
 ### 拦截墙改道与播放站
@@ -505,7 +505,7 @@
 - **PREVIEW-SITES-MERGE**：新增内置源只能在 `getPreviewSiteConfigs` 里按 id 差集插入 `local` 之前，不得清空或覆盖 `javdb_preview_sites`。否则用户的排序、启停和自定义源会丢失。
 - **PREVIEW-BUILTIN-TEMPLATE-CONTRACT**：四个内置第三方解析器通过 `buildPreviewSearchUrl` 读取用户配置的含 `{code}` 的 `http(s)` 网址模板（留空或无效时回退默认模板），设置列表 `renderFullPreviewSiteList` 对其开放镜像域名修改（保留 `{code}` 与留空恢复默认），并将仅服务当前站点的 `local` 模板框锁定为只读；否则内置源改域名无法配置或修改模板被静默忽略。
 - **PREVIEW-MODAL-CLEANUP-SEQ**：`ModalView` 统一追踪 `mouseMoveHandler`、`mouseUpHandler`、`keyHandler` 与 `_sessionSeq`，关闭路径（点击遮罩/关闭键、`Esc`、`syncQuickStatusPreviewUI`、`removeEmbyDOM`、`checkRouteChange`）统一调用 `ModalView.close()` 幂等注销全部 `window` 监听并移除节点，且 `#jdbe-preview-modal` 须登记在 `SKIN_CHROME_SEL` 中；弹窗内点击切换预览源或「重新嗅探」（`.pm-btn-refresh`）时须比对递增的切换代数与会话代数，过时或已关闭弹窗的回包直接丢弃。否则直接删除 DOM 会永久泄漏全局监听，慢源迟到回包也会覆盖新选择的来源与画廊。
-- **PREVIEW-FORCE-INVALIDATE**：`PreviewSys.fetch(code, true)` 与 `PreviewSys.fetchFromSite(siteId, code, true)` 强制重新嗅探前必须经 `invalidateCache` 同时删除 L1 内存与 L2 IndexedDB 的 `jhs_prev_` 旧缓存（即使本次重新嗅探返回无图也不保留旧缓存）；指定站点强制刷新成功时同步更新番号主缓存键。否则 7 天持久化旧缓存会在重新嗅探无图或下次打开时继续回弹误匹配剧照。
+- **PREVIEW-FORCE-INVALIDATE**：`PreviewSys.fetch(code, true)` 与 `PreviewSys.fetchFromSite(siteId, code, true)` 强制重新嗅探前必须递增对应键的请求代次并经 `AbortController` 中止旧在途请求、再经 `invalidateCache` 同时删除 L1 内存与 L2 IndexedDB 的 `jhs_prev_` 旧缓存（即使本次重新嗅探返回无图也不保留旧缓存），写回 L1/L2 缓存前核对请求代次仍为最新；指定站点强制刷新成功时同步更新番号主缓存键。否则 7 天持久化旧缓存会在重新嗅探无图或下次打开时继续回弹误匹配剧照，或旧在途请求反覆盖新刷新结果。
 - **PREVIEW-CUSTOM-ID-PREFIX**：新建的自定义源 id 用 `custom_preview_` 加时间戳，删除按钮只给 id 以 `custom_` 开头的源。否则用了内置 id 的自定义源会被 `_fetchBySiteConfig` 分派到内置解析器、模板被忽略，被删掉的内置源也会在下次 `getPreviewSiteConfigs` 合并时重新插回 `local` 之前。
 
 ### 短视频预览
