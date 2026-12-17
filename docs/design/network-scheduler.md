@@ -19,7 +19,7 @@ JavdbAppCoverService ───────────────────�
 - 下层 `__gmWrapped` 仅给无流式回调、无 Range、无 Authorization 的 GET 建键：`method + URL + 显式 responseType + anonymous 标记 + headerSig`。`blob` 与 `arraybuffer` 可以各自按同键做在途合并，但和文本不互并。
 - 上层 `__buildNetDedupeKey` 的键是 `GET + URL + anonymous 标记 + headerSig`，**不含 responseType**；`gmHttp` 默认读取 `responseText`，并不提供这条 API 的二进制响应通道。
 - 上层遇到非 GET、外部 `signal`、Range、Authorization 或 `__gmMemoExclude` 命中时返回 `null`。排除名单只关闭上层键与下层 memo，同键普通 GET 在下层仍可做在途合并。
-- 五分钟 memo 只保存下层非二进制 GET 的 2xx 响应；二进制只允许在途合并，不能进入 memo。memo 有容量上限，按插入顺序淘汰，命中后异步投递同一响应对象。
+- 五分钟 memo 只保存下层非二进制且响应体长度不超过 `__gmMemoMaxLen`（`512 * 1024` 字符）的 2xx 响应；二进制只允许在途合并，不能进入 memo（避免 6.5MB `Filetree.json` 等大型清单常驻备忘）。memo 有容量上限，按插入顺序淘汰，命中后异步投递同一响应对象；底层 `__gmRawXhr` 同步抛错时 `finish('error', err)` 立即清理 `__gmGetInFlight`。
 
 ## 各调用形态的实际语义
 
@@ -28,8 +28,8 @@ JavdbAppCoverService ───────────────────�
 | 普通 GET | 同下层键可 | 非二进制成功响应可 | `gmHttp` 可；直接 GM 无 | `gmHttp` 仅 429/503；直接 GM 无 | 合并句柄按订阅者计数，最后一人取消才中止底层 | 常规包装路径 |
 | Range | 否 | 否 | 否 | 经 `gmHttp` 仍有 429/503；直接 GM 无 | 自己的底层句柄 | 分片区间不能拿其他请求的响应 |
 | Authorization | 否 | 否 | 否 | 经 `gmHttp` 仍有 429/503；直接 GM 无 | 自己的底层句柄 | 鉴权身份不跨调用共享 |
-| Cookie / 匿名差异 | 同值、同匿名标记才可 | 与普通文本 GET 相同 | Cookie 参与上层键 | 仅 `gmHttp` 的 429/503 | 仍按所在合并组隔离 | `gmHttpRawRequest` 已转发 `anonymous: true`（`fetch` 回退对应 `credentials: 'omit'`）；无需重试与单飞的匿名请求仍可直接调 `GM_xmlhttpRequest` |
-| 带 `signal` | 下层仍可 | 下层仍可 | 否 | 仅 429/503 | signal 取消自己的订阅句柄，其他订阅者不受影响 | signal 只禁止上层 Promise 合并，fetch 回退则由浏览器处理 |
+| Cookie / 匿名差异 | 同值、同匿名标记才可 | 与普通文本 GET 相同 | Cookie 参与上层键 | 仅 `gmHttp` 的 429/503 | 仍按所在合并组隔离 | `gmHttpRawRequest` 已转发 `anonymous: true`（`fetch` 回退对应 `credentials: 'omit'`），`gmHttp.get` 支持第三参数 `opts` 透传；无需重试与单飞的匿名请求仍可直接调 `GM_xmlhttpRequest` |
+| 带 `signal` | 下层仍可 | 下层仍可 | 否 | 仅 429/503 | signal 取消自己的订阅句柄，其他订阅者不受影响 | signal 只禁止上层 Promise 合并，fetch 回退自带超时与外部 `AbortController` |
 | 流式回调 | 否 | 否 | 不经 `gmHttp` | 无 | 自己的底层句柄 | `onprogress` / `onreadystatechange` 需要独立事件流，直接 raw |
 | `downloadRouteMedia` | 否 | 否 | 否 | 否 | 下载 signal 直接 abort 当前底层请求 | 实际用 `__gmRawXhr`；整段 arraybuffer、进度回调及 HLS 分片由下载器自行管理 |
 | 普通 `HdTrailerService.gmReq` | 否 | 否 | 单次 HTTP 无 | 否 | 自有 signal 与句柄 | 普通解析同样 raw；番号级分享属于 `resolve.inFlightMap`，线路结果另由 `resolveCache` 管理 |

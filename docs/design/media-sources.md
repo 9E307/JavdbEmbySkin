@@ -4,8 +4,8 @@
 
 ## 短视频预览：并发竞速、在途合流与分层负缓存
 
-- `fetchPreviewBlob` 同时启动 123AV 与 fourhoi；首个合格 Blob 即胜出，另一个请求不会因落败而取消。收益是慢源不阻塞快源，成本是每次未命中缓存最多下载两份完整片段，落败响应也已消耗流量。
-- 123AV 与 fourhoi 均优先经匿名 `GM_xmlhttpRequest`（`anonymous: true`）以 `arraybuffer` 取回后重包为 `video/mp4`（仅在无 `GM_xmlhttpRequest` 时回退 `credentials: 'omit'` 的页面 `fetch`），其中 123AV 借此规避响应缺失 `Access-Control-Allow-Origin` 导致的 CORS 拦截并保留真实 HTTP 状态码，fourhoi 额外附带 `Referer: https://missav.ai/`。两路各自携带 3500ms 超时与底层中止（`AbortController` / GM `abort()`），并把小于 1000 字节的响应视为 `miss`；字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL。
+- `fetchPreviewBlob` 同时启动 123AV 与 fourhoi；首个合格 Blob 即胜出，并在 `onBlob` 内立即调用落败源 `AbortController.abort()`（取消底层 `GM_xmlhttpRequest` 或回退 `fetch`），避免无效流量继续下载。
+- 123AV 与 fourhoi 均优先经匿名 `GM_xmlhttpRequest`（`anonymous: true`）以 `arraybuffer` 取回后重包为 `video/mp4`（仅在无 `GM_xmlhttpRequest` 时回退 `credentials: 'omit'` 的页面 `fetch`），其中 123AV 借此规避响应缺失 `Access-Control-Allow-Origin` 导致的 CORS 拦截并保留真实 HTTP 状态码，fourhoi 额外附带 `Referer: https://missav.ai/`。两路各自携带 3500ms 超时与底层中止（`AbortController` / GM `abort()`），并把小于 1000 字节的响应视为 `miss`；字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL（`trimVideoCache` 按条数上限淘汰时基于快照遍历并跳过在播 `<video>` URL，避免死循环或误吊销正在播放的片段）。
 - 卡片有两道独立带宽闸门：`dfPreviewDelayMs` 到时且光标仍在封面才打开悬停大图，`dfVideoDelayMs` 再等待后才取流；当前缺省分别为 0.8 秒与 0.6 秒。任一阶段移开都不会启动新的双源下载，但不取消已经启动的请求。
 - 悬停视频默认关闭，需悬停大图与 `dfVideoPreviewOn` 同时开启；详情页视频按钮不受这个默认开关约束，但只在用户悬停或点击后取流，不在详情页加载时预取。
 - `dfVideoInFlight` 按小写番号合流并发在途 Promise，避免同一番号加载未完成时移开再回悬停发起重复竞速与 Blob URL 泄漏；写入成功 Blob 或负缓存前均先检查是否已有 `blob` 条目。`dfVideoCache` 只在本页内存保存小写番号到 `{ type: 'blob'|'direct', url }`、`{ type: 'soft-miss', expires }` 或 `false` 的映射；成功与失败共用 FIFO 上限，`trimVideoCache` 用 `while` 淘汰最早插入项并统一回收 Blob URL。
@@ -46,7 +46,7 @@
 
 ## 播放站可用性探测：严格番号匹配与空页过滤
 
-- 外部播放站片源检测仅发只读 `GET`（经 `sendProbe` 与 `runCheckQueue` 有界队列），结果只驱动菜单项 `.emby-site-status` 徽标（✓ / ✕），不修改跳转 URL。
+- 外部播放站片源检测仅发只读 `GET`（经 `sendProbe` 与 `runCheckQueue` 有界队列，`sendProbe` 显式携带 `anonymous: true` 并支持 `AbortSignal` 与 `gmHttp.request` Promise 回退；会话可用性缓存 `siteAvailabilityCache` 经 `memCacheSetCapped` 限制最多 2000 条），结果只驱动菜单项 `.emby-site-status` 徽标（✓ / ✕），不修改跳转 URL；换页、关闭皮肤或重建下拉菜单时通过 `abortPlaySiteProbes()` 中止在途探测，且取消探测不写入负面缓存。
 - 对 Jable 探测返回的页面由 `evaluateJableHtml(html, strictRe, finalUrl)` 先剥离 `<script>`/`<style>`/`<noscript>`，防止内联脚本埋点文案误触发空页判定，随后显式拒绝含 404 或「找不到任何影片」提示的响应，并区分列表搜索页（需命中 `.video-img-box` 卡片标题/链接中的完整 `strictCodeRegex`）与影片详情页（`finalUrl` 为 `/videos/...` 或含 `<video>`，且主标题 `<title>`/`h4`/`h1` 命中 `strictCodeRegex`），避免空搜索页回显搜索词或详情侧栏推荐卡片引发假阳性。
 
 ## 失败矩阵：允许的界面结果
@@ -54,8 +54,8 @@
 | 情形 | 短视频预览 | 高清预告片 |
 |---|---|---|
 | 超时 | 一路超时仍等待另一路并中止超时请求；两路均失败且含超时则不写负缓存，悬停保持静态封面，下次主动悬停可重测 | 解析超时可只留下已到达线路；探测超时是未决而非判死。播放或下载各自进入现有换线或下载失败提示，不共享一个统一超时状态 |
-| 部分来源失败 | 已胜出来源正常播放，不显示落败源错误；落败请求仍可耗流量 | 备用域名或其他线路可接续，线路圆点分别表达探测结果；DMM 失败不妨碍原生或厂商线路播放，且原生/厂商缓存桶不掩盖 DMM 失败 |
+| 部分来源失败 | 已胜出来源正常播放，不显示落败源错误，并主动中止落败源请求 | 备用域名或其他线路可接续，线路圆点分别表达探测结果；`downloadRouteMedia` 4-worker HLS 分片池遇首个失败立即中止兄弟分片请求；DMM 失败不妨碍原生或厂商线路播放，且原生/厂商缓存桶不掩盖 DMM 失败 |
 | 全部失败 | 两路均为明确无源写入会话 `false`，403 写入 60 秒 `soft-miss`，瞬时错误不写负缓存；悬停保持静态封面，详情页显示无可用片段 | 自动落到 javspyl 并在 `#jhsTrDiagBar` 展示对应直连失败诊断与出口建议；无任何可切线且解析已结束时在中央态显示完整诊断，embed 本身不证明直连可用 |
-| 迟到回包 | token 失效后不得切入新卡片或新弹窗；并发合流使重复调用共用同一结果，已有 Blob 不被后续结果覆盖泄漏 | `closed`、`attachSeq`、`probeToken` 使旧回调不能修改已关闭或已换线播放器；解析任务本身仍可完成并写入对应来源桶 |
-| 用户关闭或换页 | 隐藏弹窗、停止旧视频，已完成缓存保留；不承诺撤销已启动下载 | `closeModal` 移除弹窗、销毁 HLS、清空视频与 iframe、取消下载、解绑 `keydown`/`blur`/`focus` 监听并恢复封面队列；换页复用同一关闭边界 |
+| 迟到回包 | token 失效后不得切入新卡片或新弹窗；并发合流使重复调用共用同一结果，已有 Blob 不被后续结果覆盖泄漏 | `closed`、`attachSeq`、`probeToken` 使旧回调不能修改已关闭或已换线播放器；`runBackgroundProbes` 用会话级 `probedUrls` 去重而不在批间递增 `probeToken`，并以实时 URL 查找更新状态；`MEDIA_ERROR` 恢复上限 2 次后触发换线；`loadHlsClass` 在任意非成功或 `null` 返回重置 `hlsLibPromise` |
+| 用户关闭或换页 | 隐藏弹窗、停止旧视频，已完成缓存保留；不承诺撤销已启动下载 | `open()` 在 `activeSession` 就绪后才调用 `JavdbAppCoverService.pause()`；播放中 `savePlaybackPos` 经 1500ms 节流并仅在 `closeModal` 强制落盘；`closeModal` 移除弹窗、销毁 HLS、清空视频与 iframe、取消下载、解绑 `keydown`/`blur`/`focus` 监听并恢复封面队列；换页复用同一关闭边界 |
 | 缓存歧义 | 严格区分 `false`（明确无源）、`soft-miss`（60 秒暂拒）与未缓存（瞬时异常）；成功 URL 只保证尚未被淘汰 | 分 `{ official, direct, dmm }` 桶缓存，DMM 适用番号仅在 `dmm` 桶含已验证线路时跳过重试；原生预告存在不能推断 DMM 成功 |

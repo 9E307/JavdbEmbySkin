@@ -19,10 +19,10 @@
 
 ## 三、WaterfallEngine 的断点与真实测量
 
-`metrics` 读取容器 `clientWidth`；普通列表的 `colBase` 来自 computed `--mz-col-w`，失败后依次尝试根元素内联变量、`SET_KEYS.coverSize` 本地设置和 `220`，画廊全量则用 `200 * --gc-size`。`GAP=17.6`。
-列数为 `clamp(round((clientWidth + GAP) / (colBase + GAP)), 1, 14)`，不是 `floor`；列宽为 `max(60, (clientWidth - GAP * (cols - 1)) / cols)`，改变公式会同时改变断点和实际卡宽。
+`metrics` 读取容器 `clientWidth` 并扣除计算样式 `paddingLeft + paddingRight` 得到可用内容宽度 `w`（同时读取 `paddingTop`、`paddingBottom` 与 `boxSizing === 'border-box'`）；普通列表的 `colBase` 来自 computed `--mz-col-w`，失败后依次尝试根元素内联变量、`SET_KEYS.coverSize` 本地设置和 `220`，画廊全量则用 `200 * --gc-size`。`GAP=17.6`。
+列数为 `clamp(round((w + GAP) / (colBase + GAP)), 1, 14)`，不是 `floor`；列宽为 `max(60, (w - GAP * (cols - 1)) / cols)`，改变公式会同时改变断点和实际卡宽。
 `visibleItems` 只遍历直接子元素，排除 `.efav-sentinel`、`.is-filtered-out`、`hidden`、内联 `display:none`，以及 LTX 筛选中未命中的卡片；它没有用 computed display 识别任意 CSS 隐藏类。
-布局保持三趟：先批量写卡片宽度，再一次读全部 `offsetHeight`，最后按当前最短列写 `translate3d` 与容器高度；高度不大于零的卡片清空自身位移并跳过。
+布局保持三趟：先批量写卡片宽度，再一次读全部 `offsetHeight`，最后按当前最短列写 `translate3d`（起点含 `padLeft`、`padTop` 偏移）与容器高度（`border-box` 时加回 `padTop + padBottom`）；高度不大于零的卡片清空自身位移并跳过。
 `layout` 发现容器断开文档时注销；`clientWidth` 和 `clientHeight` **同时为零**时直接跳过，不把隐藏状态误排成最小列宽，卡牌 3D 倾斜也不会改变 `offsetHeight`。
 
 ## 四、refresh 与注销边界

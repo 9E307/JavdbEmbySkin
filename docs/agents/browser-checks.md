@@ -26,6 +26,7 @@
 5. **[ARCH-05]** 在开发者工具里屏蔽 `fonts.googleapis.com` 后刷新页面。预期：皮肤、卡片和收藏夹正常显示，图标位置显示英文单词（如 `expand_more`），按钮仍可点击。
 6. **[ARCH-06]** 屏蔽 `cdn.jsdelivr.net`，在 Chrome 中打开一部有 DMM 预告片的详情页，点预览栏的 `full_hd` 按钮打开高清预告片播放器，切到「DMM HLS 自适应 (m3u8)」线路。预期：这条线路无法播放，其他线路和详情页其余功能正常。
 7. **[ARCH-07]** 在页面控制台的顶层上下文执行 `Object.keys(window).filter(k => /FAV|emby|Gfriends|Actress/i.test(k))`。预期：结果最多只有 `FAV`、`FAVUI`。
+8. **[ARCH-08]** 验证 `@noframes` 与控制台日志卫生：检查元包含 `// @noframes` 与 `// @grant unsafeWindow`（无未使用的 `GM_registerMenuCommand`/`GM_setClipboard`），并在同源/跨域 `<iframe>` 内检查脚本顶层 `window.top !== window.self` 守卫不注入节点；浏览触发短视频预览后确认控制台无 `[JAVDB→Emby Video]` 调试输出，`#efav-db-error` 错误提示的清理/导出动作改为 `addEventListener` 绑定而非内联 `onclick`。
 
 ### 本地存储（IndexedDB 与内存缓存）
 
@@ -66,6 +67,7 @@
 3. **[NET-03]** 在设置中心「云端备份 (WebDAV/Git)」点「立即备份到 Git」，随即点「查看 Git 备份」。预期：刚上传的文件在列表里。改一条收藏后再上传、再查看。预期：新文件同样立即出现。用「立即备份到 WebDAV」「查看 WebDAV 备份」重复一遍。预期：结果相同。
 4. **[NET-04]** 把 Git 访问令牌改成无效值后点「测试 Git 连接」。预期：一次请求的时间内就显示失败，没有额外 1～2 秒的重试等待。
 5. **[NET-05]** 打开一部有高清预告片的详情页，打开高清预告片播放器。预期：线路探测、播放和下载正常。
+6. **[NET-06]** 验证 `#217`、`#195`：初次加载超过 512KB 的文本资产（如 Gfriends `Filetree.json`）后不进入 5 分钟 `__gmMemo`；第三方只读接口（翻译、Wikipedia、Gfriends、外部播放站与预览嗅探外站、DMM 预告）均携带 `anonymous: true` 不附带站内 Cookie，而 JAVDB 同源接口仍保持 `same-origin`。
 
 ## 二、用户数据
 
@@ -153,6 +155,7 @@
 13. **[SYNC-13]** 在脚本管理器里临时让 `findReviewNextPage` 返回已经访问过的 URL，验证后恢复。预期：下一次请求前停止翻页，`fetchReviewVideos` 返回 `truncated: true`，调用方只做增量合并，不把重复 URL 的停止当成抓全。
 14. **[SYNC-14]** 验证同步并发与边界：清空少数线上关注（此前 `javdb_fav_actresses_online_count < 10`）并确认有旧版 `localStorage.javdb_fav_actresses` 时刷新并点「同步已收藏演员」，旧键迁入 IndexedDB `meta.fav_actresses` 后从 `localStorage` 删除，少量关注的真实清空能正常收敛为空集；清单触及页数上限时列表归属受 `protectedListIds` 保护且状态栏明确提示；顺序重排的同集合清单不刷新 `listSyncedAt`；`syncReviewStatus` 不清除 `reviewSyncedAt` 晚于 `syncStartAt` 的标记；`handleReviewWrite` 写入前重读最新记录合入并发修改的清单与纠错字段。
 15. **[SYNC-15]** 验证 `#25`、`#44`、`#45`、`#46`、`#184` 修复：（a）在「同步已收藏演员」中途断开第 2 页网络或拦截首页失败/写库失败，确认中途失败只增量合并不把残缺数当成骤降熔断、不覆盖 `LAST_SYNC_KEY` 与 `LAST_ONLINE_COUNT_KEY` 且不清空 `uncollectedStarIds`，首页或读写库失败直接抛错并在设置/收藏交互中可见错误状态；（b）对全大写或首字母大写西文艺名（如 `MINAMO`、`Alice`）验证 `isLikelyStarId` 不误判，演员取消关注收敛后卡片不再持续标红心；长时间单页多次读取时 `starIdNamesMap` 容量始终不超过 1000 条；（c）在详情页触发 `runPassiveCollect` 部分自愈时确认未自愈字段仍保留在 `customMeta`；并发执行 `handleReviewWrite` 时以数据库最新 `latest.listIds` 为权威清单，并通过 `applyAndCommitListChange` 使 `handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal` 在写/删前均重读最新记录保护并发资产。
+16. **[SYNC-16]** 验证 `#187`、`#188`、`#221`：并发开启详情补全或性别探测后点击「取消」，确认多个并发 `throttledFetch` 立即协同中止且无未捕获 Promise 拒绝、`runPool` 最终汇报「已取消」或保留优先级更高的 `LOGIN_REQUIRED`；从收藏夹打开「收藏的清单」确认 `getStarredLists` 能完整列出含 `/users/list_detail?id=...` 链接的收藏清单。
 
 ### 排行榜与 TOP250
 
@@ -186,6 +189,7 @@
 10. **[SITE-10]** 在「插件管理」关闭「外部播放站点」。预期：有官方播放源的番号只显示一个官方播放按钮，没有下拉箭头；没有官方播放源的番号仍显示外部站点的分体按钮和菜单。
 11. **[SITE-11]** 在详情页检查外部播放主按钮 `#emby-play-btn` 与信息站链接的 `rel` 属性；另外在控制台往 `javdb_play_sites` 写入包含 `null`、非字符串模板的混合数组，或导入带全无效站点数组的备份文件。预期：所有站外 `target="_blank"` 链接（含外部 `#emby-play-btn` 与 `buildInfoSitesHtml` 生成链接）均带 `rel="noopener noreferrer"`；畸形配置项被 `sanitizeSiteConfigs` 剔除而不破坏详情页和设置中心渲染，全无效备份数组不会清空本机站点列表，同时 `[SITE-07]` 的 `javascript:` 模板行为保持不变。
 12. **[SITE-12]** 验证 `#108`、`#153`、`#154`：（a）以非会员账号访问首页后经站内 SPA 链接或 `onPlansIntentClick` 触发 `/plans`（以及关闭 `reviewListInfinite` 或切换为 VIP 账号后进入 `/plans`），确认通过 `resolvePlansRedirectTarget` 按 `prevHref` 与单次点击意图精准改道且不读滞后 `document.referrer`、点击普通链接后遗留意图被清除、关闭「绕过限制」或 VIP 状态下 `hookNativePage` 与守卫均放行原生会员页；（b）在开启 Jable 探测的详情页检查无片番与热播推荐页/侧栏关联片响应，预期 `evaluateJableHtml` 在三套风格下拉菜单中准确显示 `✕` 而不把空搜索页回显或关联卡片误标为 `✓`。
+13. **[SITE-13]** 验证 `#196`、`#217`、`#221`：在详情页触发外部播放站点片源探测尚未完成时立即换页、关闭皮肤或切停播放站点重建下拉菜单，确认 `abortPlaySiteProbes()` 中止在途探测而不往 `siteAvailabilityCache` 写入误判 `false`（且缓存上限为 2000 条）；顶栏同时存在深/浅色主题下拉与其他菜单时，`findUserAccountDropdown` 准确锁定真实账号菜单判定 VIP 徽章而不受主题菜单干扰。
 
 ### Rails 会话、登出与 CSRF/Referer
 
@@ -234,6 +238,7 @@
 7. **[ROUTE-07]** 关闭皮肤后进入详情页与列表页（不触发运行时关闭例外）。预期：页面完全保持原生结构，除左下角 `#javdb-emby-toggle` 外无任何皮肤 DOM、`#emby-font-*` 字体节点、`.jhs-verify-btn`、`ReviewListInfiniteManager` 评论/清单展开、`tryAgeGate`/`sanitizeSearchInputs`/`ensureImageNoReferrer`/`autoBlockJavdbTranslate` 改动与 `showToast` 浮层提示；`/plans` 与排行榜链接不做拦截改道，后台采集与同步仅静默写库。
 8. **[ROUTE-08]** 直接打开 `/rankings/movies#top250`。预期：地址栏的 `#top250` 被清掉，页面停在原生排行榜，不进入 TOP250 面板。
 9. **[ROUTE-09]** 验证 P1 生命周期与关闭态边界（`#35, #52, #53, #65, #68, #69, #74, #75, #76, #103, #109, #132, #135, #136, #137, #138, #155, #167, #170`）：（a）关闭态按通用说明第 2 条访问首页、分类页、LTX 标签页、演员页及详情页，确认零原生 DOM 修改、零字体与样式注入、零 `LtxIndexManager`/`ReviewListInfiniteManager` 请求与点击拦截、`attachCard3D`/`showToast` 不触发；（b）开启皮肤打开评论/相关清单展开、Whatslink 验车弹窗、详情页短视频预览浮窗、LTX 滑轨与筛选（含停用 `ltxFeature` 后立即重排瀑布流）以及无限加载后，分别执行站内换页与点击左下角开关关闭皮肤：确认 `clearDelayedSkinTimers`、`ReviewListInfiniteManager.teardown`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`InfiniteScrollManager.stop` 立即生效，无残留节点与 `<html>` 状态类/风格类，在 `classic`/`glass`/`liquid` 与 `grid`/`masonry`/`dynamic-focus` 组合下布局还原正确。
+10. **[ROUTE-10]** 验证 `#215`、`#228`、`#216`、`#192`：开启皮肤在详情页展开原生「短評/清單」并开启「状态快捷标记和预览图」或关闭皮肤后检查：（a）关闭皮肤触发 `teardownFancyboxGuard` 解除 `fbCaptureScroll` 监听，并经 `ReviewListInfiniteManager.teardown` 完整复原原生 `.review-list` 节点与原激活标签页；（b）打开详情页后切回非详情页关闭 `.efav-tabs-hide`，顶栏标签与主图列表正常恢复；`switchTab` 与 `normalizeRankingHash` 不丢失浏览器 `history.state`；（c）在设置中心点「恢复默认设置」，确认清空全部 `SET_KEYS` 并通知随机背景与备注组件重置。
 
 ### DOM 观察器与递归守卫
 
@@ -242,6 +247,7 @@
 3. **[MO-03]** 打开一部详情页，在原生按钮区点「想看」，再点皮肤操作栏里的想看圆形按钮取消。预期：圆形按钮的图标和激活状态跟随原生状态变化，页面不卡顿。
 4. **[MO-04]** 在详情页打开剧照灯箱，左右切换几张后关闭。预期：详情页布局完整，预览区仍在原位，没有被重建丢失。
 5. **[MO-05]** 关闭皮肤后在原生列表页滚动并翻页。预期：页面保持原生结构，没有皮肤结构被重建，图片正常加载。
+6. **[MO-06]** 验证 `#218`、`#193`、`#197`：列表页插入皮肤内部弹窗或卡片内注入控件时，`observeMutations` 不向皮肤内重复触发 `sanitizeSearchInputs`；无自定义备注且非演员/片商/系列页时 `ensureDetailFilterBtn` 不重复遍历注入；`mousemove` 悬浮卡片时不触发同步强制回流（布局读取收拢进帧回调 `_onDfMouseMove`）。
 
 ### 首次运行零侵入与搜索框防误填
 
@@ -322,6 +328,7 @@
 13. **[STYLE-13]** **调参前后视觉对照**：固定视口、宿主、背景与字号，将小按钮、抽屉和重文字面板分别移到纯黑、纯白、条纹及密集文字背景上，对 0%、50%、100% 调节前后按同区域截图比较。预期：普通背景厚度、抽屉分离和重文字面板的阅读底衬保持分档意图；光影、文字和底色没有因只调折射被意外覆盖。发现 CSS 数值不生效时，先看 `liquid-glass.md` 的内联写入归属。
 14. **[STYLE-14]** **性能分工与全量重建**：在调参前后分别对全量 `apply`、拖动振幅、resize 重建和连续滚动作 Performance 录制；必要时在 CPU 降速下重复。记录真实长任务（>50ms）及其调用栈、map/Data URI 构建与 registry 数量，不把滤镜存在或旧的帧率叙述当通过指标。预期：没有持续阻塞输入的长任务，非玻璃设置不应触发无必要的全量重建，宿主删除后不应扩大后续遍历成本。
 15. **[STYLE-15]** 验证 `#63` 与 `#64`：（a）在经典、毛玻璃、液态玻璃三套风格下依次打开 `#emby-hd-trailer-modal`（含切换宽屏与展开 `#jhsTrDiagBar`）、`#emby-detail-video-pop`（等待分辨率自适应完成）、`.jhs-whatslink-modal`、`#jdbe-preview-modal`（含 `.pm-top-bar`、`.pm-sites-bar` 与 `.pm-btn-refresh`）、`#efav-gallery-collect` 与 `#emby-note-tip`（含异步拉取女优资料高度变化后），预期六处界面在毛玻璃与液态玻璃下视觉风格统一、文字清晰可读，Chromium 液态玻璃下除 `#efav-gallery-collect`（全屏 Top Layer 保持 CSS 液态风）外其余五处均挂载 `url(#lg-` 折射且 `.emby-hd-trailer-diag-bar` 不出现嵌套 `backdrop-filter`；（b）在 Firefox / Safari 或模拟非 Chromium 环境下切换至「液态玻璃」（设置页与右键开关），预期 `<html>` 自动挂 `emby-style-glass` 而不挂 `emby-style-liquid`、页面无 `filter[id^="lg-"]`、弹出自动回退毛玻璃的提示且界面显示正常。
+16. **[STYLE-16]** 验证 `#219`：在毛玻璃与液态玻璃风格与「完整全封面」模式下向下滚动详情页唤出 `#emby-compact-bar`，确认其顶部、左侧与右侧边缘紧贴视口无白边描边。
 
 ### 布局引擎与原生网格恢复
 
@@ -335,6 +342,7 @@
 8. **[LAYOUT-08]** 瀑布流布局下拖动改变窗口宽度后停下。预期：稍后按新宽度重新计算列数并重排，没有重叠。
 9. **[LAYOUT-09]** 瀑布流布局下从主页切到「收藏夹」，再切回「主页」。预期：主页列表排版正常，没有停留在隐藏期间的错位状态。
 10. **[LAYOUT-10]** **列数与局部宽度对照**：先读容器的 `clientWidth`、computed `--mz-col-w` 或画廊的 `--gc-size`，对照 `card-layout.md` 中的 `GAP`、round、clamp 公式和列宽计算，跨过一个列数跳变临界点后再调整列宽设置。预期：实际列数、列宽及元素位置符合公式，切布局或关闭皮肤后不留内联位移。
+11. **[LAYOUT-11]** **内边距容器瀑布流对齐（`#220`）**：在带左右/上下内边距的 `.movie-list`（含经典、毛玻璃、液态玻璃风格及 `box-sizing: border-box`）开启瀑布流布局，验证卡片左右留白对称、高度贴合底部不截断。
 
 ### 卡牌倾斜
 
@@ -387,6 +395,7 @@
 8. **[FILTER-08]** 在预览画廊点「筛选」，点「确定」后切回收藏夹。预期：标题为「画廊筛选条件」，没有「常浏览排序」「只看未补全」「只看有备注」「想看」「看过」「最近发行」；确定后只影响画廊，收藏夹条件不变。在 TOP250 点「筛选」并确定。预期：标题为「TOP250 筛选条件」，确定后榜单刷新，收藏夹和画廊条件不变。
 9. **[FILTER-09]** 打开名字含空格、逗号或「・」的片商页（如「S1 NO.1 STYLE」）和系列页，以及带别名的演员页，分别点「去收藏夹筛选」。预期：跳到收藏夹，只带该维度的条件，条件 chip 是整名而不是拆碎的词，能筛出对应作品。
 10. **[FILTER-10]** 在弹窗内点「清空条件」。预期：当前视图的条件和开关立即清空，弹窗关闭，列表刷新；其他两个视图不受影响。
+11. **[FILTER-11]** 验证 `#213`、「仅纠错记录」专属筛选与并发安全：收藏夹默认视图仅展示真实收藏（至少属于一个清单或带想看/看过标记），在筛选弹窗勾选「仅纠错记录」并确定后展示无清单无标记但保留 `customMeta` 的记录且渲染专属 chip（经典、毛玻璃、液态玻璃风格可读）；反复打开范围下拉菜单不出现重复清单项，在多轮 `reload` 后仅在 `document` 触发一次 `emby-fav-changed` 防抖重载（无 `window` 重复监听）。
 
 ### 每周推荐与手气不错
 
@@ -430,6 +439,7 @@
 11. **[IMG-11]** 关闭皮肤，在原生列表页的 Elements 里把某张封面的 `src` 改成不存在的地址。预期：图片保持浏览器原生的裂图表现，不被隐藏，也没有 `data-img-fb-tries` 属性。
 12. **[IMG-12]** 验证图床规范化与自定义演员头像：在库中写入含 `/rhe951l4q`、`small_covers/`、`blob:` 或 `https://` 旧域名的测试记录（含 `customMeta.actors.added[].avatar`）与备份文件后导入并打开收藏夹，再于无水印封面开启的列表页执行快捷标记建库；同时使 `data-official-avatar` 指向 `c0.jdbstatic.com/.../rhe951l4q/...` 触发 `handleImgFallback`。预期：导出不含 `lastImgHost`、导入后清除旧 `lastImgHost` 并统一剥离规范化路径；`ensureImgHost` 修复脏记录且全库已规范化时不弹窗提示；无水印封面下的快捷标记不入 `blob:`；添加自定义演员保存相对路径并在详情页 chip 正确拼上当前图床域名；`handleImgFallback` 回退自动抹除 `/rhe951l4q` 且将 `/small_covers/` 改为 `/thumbs/`。
 13. **[IMG-13]** 在开启「JAVDB 无水印封面」与「完整全封面」模式下打开详情页并滚动呼出 `#emby-compact-bar`（分别在 `classic`、`glass`、`liquid` 风格下检查）：控制台检查 `#emby-compact-bar .ecb-poster img` 的 `data-javdb-app-cover-orig` 为非 `blob:` 原地址，且关闭无水印开关或皮肤时随 `restoreAll` 立即复原而不残破图；随后在主页/列表页开启「悬停封面大图」与「JAVDB 无水印封面」，快速连续悬停卡片 A 后立即移至卡片 B。预期：`#emby-df-preview img` 只展示卡片 B 的无水印图而不保留卡片 A 图像、`dfExpectedCover` 或 `blob:` 原图属性（`#163`、`#165`）。
+14. **[IMG-14]** 验证 `#212` 无水印封面背景与重启：`JavdbAppCoverService.stop()` 后重新开启并进入详情页，确认 `pauseDepth` / `paused` 已复位正常替图，且悬停切换卡片触发 `storeBlobUrl` 淘汰旧缓存时不误吊销仍在展示的 `#emby-detail-bg` 背景图 `blob:` URL。
 
 ### 剧照嗅探
 
@@ -463,6 +473,7 @@
 12. **[VIDEO-12]** 把浏览器窗口缩窄到约 500px 宽后打开详情页视频弹窗。预期：弹窗左右都留在视口内，宽度不小于 320px。
 13. **[VIDEO-13]** 详情页弹窗播放时点相关影片换页，然后关闭皮肤。预期：换页后弹窗消失；关闭皮肤后控制台执行 `document.getElementById('emby-detail-video-pop')` 与 `document.getElementById('emby-df-preview')` 都返回 `null`。
 14. **[VIDEO-14]** 验证短视频并发合流与暂态超时不写永久负缓存（`#123`、`#124`）：（a）在取流未完成前快速移出并回到同一张卡片或在卡片与详情页视频按钮之间同时请求同一番号，确认只发一组双源请求、完成后共用同一 Blob URL 不泄漏；（b）模拟请求超时、断网或 5xx/429 后首次显示静态封面/无片段提示，恢复网络并等待延迟再次悬停同一番号能重新发起取流并成功播放（仅两路均为明确 404/空响应时写永久负缓存）。
+15. **[VIDEO-15]** 验证 `#212`：一源先返合格视频后另一路在途请求被中止；`dfVideoCache` 达到 40 条淘汰上限时若队首片段正在 `#emby-df-preview .dfp-video` / `#emby-detail-video-pop .edv-video` 播放中，跳过该地址而不死循环或黑屏断播。
 
 ### 高清预告片与 javspyl
 
@@ -481,6 +492,7 @@
 11. **[TRAILER-11]** 在脚本管理器后台页检查网络请求头，并分别在开发者工具检查 DMM 线路、无码直连（如一本道）与短视频预览 DOM。预期：`probeUrl`、`GMHlsLoader` 与 `downloadRouteMedia` 只在目标命中 `dmm.com` / `dmm.co.jp` 时附带 `Referer: https://www.dmm.co.jp/`，非 DMM 线路与探测均不携带伪造 `Referer`；`#jhsTrVideo` 与 `.dfp-video` 不带无效的 `referrerpolicy` 属性，仅 `#jhsTrEmbed` 保留 `referrerpolicy="no-referrer"`。
 12. **[TRAILER-12]** 验证直连失败切入 javspyl 的诊断横幅与分来源缓存（`#145`、`#174`）：（a）在无法直连 DMM 且无原生预告的环境下触发自动回退 javspyl，在 classic / glass / liquid 三套视觉风格下确认 `#jhsTrDiagBar` 显示具体原因（限流/地区/网络异常/未收录）与建议并支持点击 `×` 收起，有存活直连而手动点击 javspyl 时不出现横幅，切回任意视频线路时横幅自动消失；（b）在含 JAVDB 原生预告的详情页先令 DMM 请求临时失败并打开预告弹窗，关闭后恢复 DMM 访问并在 10 分钟内重开，确认 DMM 重新解析并补出已验证的 DMM 高清线路（不被原生预告写进同一缓存锁死）。
 13. **[TRAILER-13]** 验证 `#186`、`#146`、`#144`：（a）已登录态打开带有 `#preview-video-box video[data-url="/v/{slug}/preview_url"]` 的详情页（如 `/v/0R7e60`），确认加载页面与仅悬停 `full_hd` 按钮时不发 `/preview_url` 请求；点击打开播放器后 Network 出现同源 `GET /v/{slug}/preview_url`，线路栏出现并可正常播放「JAVDB 官方预告片」HLS 线路；退出登录后重开播放器不请求 `/preview_url`；（b）在该「JAVDB 官方预告片」AES-128 加密 HLS 线路（或其他 `#EXT-X-MAP` / `AES-128` 线路）点击「下载」，确认经 Web Crypto 解密并输出可正常播放的视频文件（`.ts` 或含 `#EXT-X-MAP` 时 `.mp4`），遇到不支持的加密方式时弹出清晰中文错误提示而不保存损坏文件；（c）切至「javspyl 在线解析」并点击嵌入页内部，确认底栏明确提示跨域 iframe 会拦截 `Esc`、右上角 `#jhsTrClose` 高亮 `.is-embed-focus`，点击 `×` 或弹窗外遮罩立即关闭且解绑 `blur`/`focus` 监听。
+14. **[TRAILER-14]** 验证 `#211`：`.m3u8` 探测等待 `onload` 校验 `#EXTM3U`；多批线路渐进到达时前批探测结果仍按 URL 正确刷新圆点；HLS 连续遇两次 `MEDIA_ERROR` 后自动转入 `handleRouteFailure`；下载 HLS 分片遇单个分片 5xx 时立即中止同组兄弟分片；打开 `HdTrailerService` 与切换皮肤关闭画廊灯箱后均清理全部监听（含 `[GALLERY-12]` 画廊灯箱 `closeGalleryLightbox` 解绑 `window` 拖动监听）。
 
 ### 磁力验车
 
@@ -509,3 +521,4 @@
 9. **[GALLERY-09]** 关闭皮肤后刷新详情页，不打开灯箱并滚动页面，再打开原生灯箱；另外在开启皮肤并加载详情页后点击左下角开关关闭皮肤再打开原生灯箱。预期：关闭态刷新及运行时关闭皮肤后均通过 `FAVUI.teardownGalleryCollect()` 停止轮询、断开 `fbObserver` 并移除 `#efav-gallery-collect`，页面和原生灯箱上不再出现「收藏此图」按钮，重新开启皮肤后功能恢复。
 10. **[GALLERY-10]** 模拟 `dbAllGallery()` 延迟加载或失败，在详情页灯箱和收藏面板画廊灯箱点击收藏按钮。预期：`galleryState` 为 `'loading'` 时显示加载态且不写入库、为 `'error'` 时显示 `.is-error` 重试态，点击重试后就绪并按当前实际停驻的大图 ID 刷新按钮状态，连点不并发乱写；对库中已存在的同键剧照记录执行收藏写入前复核 `dbGetGallery(id)`，不覆盖原有条目时间与附加元数据（classic、glass、liquid 三套风格下 `.is-loading` 与 `.is-error` 按钮均清晰可读）。
 11. **[GALLERY-11]** 验证 `#6` 跨标签页实时同步：同时打开两个同源 `javdb.com` 标签页（A、B）。在 A 页灯箱收藏/取消收藏一张剧照，并修改/删除一部作品及演员的备注；不刷新 B 页，观察 B 页的详情页灯箱按钮、收藏夹面板卡片备注、详情页作品备注按钮及「预览画廊」标签页。预期：B 页自动收到 `BroadcastChannel` 广播，灯箱收藏按钮状态、画廊网格与收藏夹备注内容均无需刷新即同步更新。
+12. **[GALLERY-12]** 验证 `#214`：在「预览画廊」灯箱缩放拖拽并关闭灯箱或直接点左下角皮肤开关关闭皮肤时，`FAVUI.closeGalleryLightbox()` 自动收起灯箱并解绑 `window` 级拖动与 `keydown` 监听；按下 `Esc` 关闭灯箱时不冒泡穿透关闭上层弹窗。

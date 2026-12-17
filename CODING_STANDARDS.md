@@ -117,7 +117,7 @@
 - **NET-NO-GLOBAL-LIMIT**：网络层不设全局并发上限，限流放在业务模块自己的队列里。否则后台任务占满名额，前台封面、预览和翻页请求排队卡住。
 - **NET-HEADER-SIG**：同一 URL 要靠某个请求头拿到不同响应时，要把这个头加入 `__gmHeaderSig`。否则并发请求按第一个调用方的请求头发出，后到的调用方拿到不属于它的响应。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
 - **NET-FRESH-BYPASS-MEMO**：必须拿到最新内容的 GET（随机结果、写后读、云端备份）要带 `Authorization` 头、命中 `__gmMemoExclude`，或在 URL 里加时间戳。否则 5 分钟内拿回的是 `__gmMemo` 里的旧响应。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
-- **NET-ANON-DIRECT-GM**：`gmHttpRawRequest` 已支持转发 `opts.anonymous`（`GM_xmlhttpRequest` 传 `anonymous: true`，页面 `fetch` 回退传 `credentials: 'omit'`）；需要匿名访问的只读请求必须显式传 `anonymous: true`（不经重试与单飞时仍直接调用 `GM_xmlhttpRequest`）。否则请求可能携带目标站 Cookie 或会话凭据。
+- **NET-ANON-DIRECT-GM**：`gmHttpRawRequest` 已支持转发 `opts.anonymous`（`GM_xmlhttpRequest` 传 `anonymous: true`，页面 `fetch` 回退传 `credentials: 'omit'` 并挂接超时 `AbortController`），`gmHttp.get` 支持第三参数 `opts` 透传选项；需要匿名访问的第三方只读请求必须显式传 `anonymous: true`（不经重试与单飞时仍直接调用 `GM_xmlhttpRequest`）；`__gmWrapped` 对超过 `__gmMemoMaxLen`（512KB）的响应不写备忘，且底层 `__gmRawXhr` 同步抛错时经 `finish('error', err)` 清理 `__gmGetInFlight`。否则请求可能携带目标站 Cookie、超时悬挂或让大体积资产长期驻留备忘。
 - **NET-MERGE-FORWARDED-OPTS**：走合并路径的请求只能依赖 `__gmWrapped` 转发的选项，需要 `user`、`password`、`cookie`、`context` 或其他回调时改用 `__gmRawXhr`，或扩展转发列表。否则这些选项在合并路径上被静默丢弃。（[ADR-0035](docs/adr/0035-two-layer-request-coalescing.md)）
 
 ## 二、用户数据
@@ -214,7 +214,7 @@
 ### 排行榜与 TOP250
 
 - **TOP250-ROUTE-SCOPE**：只接管 `/rankings/top`、`/rankings/playback`、`handleTop` / `handlePlayback` 入口和来源为排行榜的 `/plans`，不接管 `/rankings/movies`。否则日、周、月榜被劫持进 TOP250 面板，原生排行无法访问。
-- **TOP250-HASH-CLEANUP**：在 `/rankings/movies` 上要去掉残留的 `#top250`，脚本入口和 `normalizeRankingHash` 两处都要做。否则 `buildHomeTabs` 按 hash 首屏切进 TOP250 面板。
+- **TOP250-HASH-CLEANUP**：在 `/rankings/movies` 上要去掉残留的 `#top250`，脚本入口和 `normalizeRankingHash` 两处都要做；`switchTab` 与 `normalizeRankingHash` 调用 `history.replaceState` 时须保留 `history.state`。否则 `buildHomeTabs` 按 hash 首屏切进 TOP250 面板，或丢失浏览器历史状态。
 - **TOP250-REFERRER-PREFIX**：判断来源页是否为排行榜只能经 `isReferrerRankingPath` 对 pathname 做前缀匹配。否则从无关页面打开会员页也会被切到 TOP250。
 - **TOP250-WEB-FIRST**：`fetchTop` 先走 `fetchOfficialTop`，网页失败且本地有令牌时才调 `fetchTopViaMobileApi`（传 `preferredChannel === 'api'` 且无令牌时返回未配置错误）；`fetchFullTop` 单次加载锁定同一通道，仅当第 1 页命中网页缓存且第 2 页起遭遇 `OfficialSessionError` 并且本地持有令牌时才从第 1 页整体重启改走 `'api'`，瞬态失败页则返回已取前序列表配合 `#t250-partial-banner` 重试并跳过 `syncTop250Details`。否则已登录网页的用户白耗令牌额度，或同一榜单混页产生缺漏与排名错位。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
 - **TOP250-403-STRICT-JWT**：移动端接口返回 HTTP 401 始终认定为 `JWTVerificationError`；返回 HTTP 403 时，只有 JSON 响应体明确携带 `JWTVerificationError` 动作或令牌/鉴权失效字段才认定为令牌失效，Cloudflare/WAF 等非 JWT 的 403 不得清除 `APP_AUTH_KEY`。否则遇到风控拦截会误删用户保存的有效令牌。（[ADR-0011](docs/adr/0011-top250-web-session-first.md)）
@@ -298,13 +298,13 @@
 - **MO-REBUILD-TRYCATCH**：观察器防抖回调里的重建保持 `try/catch` 包裹。否则一处异常会中断之后所有自愈，页面越用越不对，只有刷新才能恢复。
 - **MO-LOCAL-SELF-FILTER**：局部观察器的回调要先排除落在脚本自身结构内的变化，再防抖处理（如 `setupReviewRefresh` 跳过 `#emby-detail-root`、`.emby-action-row`、`.emby-circle-btn` 内的变化）。否则脚本刷新按钮引起的变化会再次触发回调，形成自激循环。
 - **MO-LOCAL-DISCONNECT**：局部观察器（如 `reviewRefreshObserver`）必须在 `removeDetailDom` 和 `removeEmbyDOM` 中断开并置空。否则换页或关闭皮肤后旧观察器继续运行，回调指向已删除的节点。
-- **MO-SCAN-ADDED-ONLY**：观察器回调对新增内容只处理新增子树，不在每批变化里对整个文档做 `querySelectorAll('body *')` 一类的全表扫描；必须兜底全页扫描时要有节点预算并且每个路由只跑一次（如 `hideJavdbAnnouncement` 的 `TreeWalker` 预算与 `announceFallbackDone`）。否则长列表页每批变化都要遍历全页。
+- **MO-SCAN-ADDED-ONLY**：观察器回调对新增内容只处理新增子树，不在每批变化里对整个文档做 `querySelectorAll('body *')` 一类的全表扫描；`sanitizeSearchInputs` 在跳过 `allInsideSkinChrome(muts)` 之后仅扫描去除了卡片内注入控件（`SKIN_INJECTED_CHILD_SEL`）的 `addedRoots`（且经 `collectMatchedTargets` 兼容根节点自身命中）；必须兜底全页扫描时要有节点预算并且每个路由只跑一次（如 `hideJavdbAnnouncement` 的 `TreeWalker` 预算与 `announceFallbackDone`）。否则长列表页每批变化都要遍历全页或触发自观测回环。
 
 ### 首次运行零侵入与搜索框防误填
 
 - **SKIN-ACTIVATION-STRICT**：皮肤激活判定只能是 `localStorage.getItem(STORAGE_KEY) === '1'`，`setEnabled` 只写入 `'1'` 或 `'0'`。改成宽松判定后，首次安装（键不存在）就会接管原生界面。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
 - **OFF-STATE-ZERO-INJECT**：关闭态除切换按钮 `#javdb-emby-toggle` 和它的样式 `#javdb-emby-toggle-css` 外，不得向原生页面注入皮肤样式 `#javdb-emby-skin`、字体 `<link>`、`emby-skin` 类、顶栏、面板、弹窗、提示条（`showToast` 在 `!enabled` 时直接返回）或触发任何导航拦截与 DOM 改写（`attachCard3D`、`ReviewListInfiniteManager`、`injectMagnetVerifyButtons`、`autoBlockJavdbTranslate`、`tryAgeGate`、`sanitizeSearchInputs`、`ensureImageNoReferrer` 等均在 `!enabled` 时跳过）。否则首次安装或关闭皮肤的用户看到的不是原生页面。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
-- **OFF-STATE-FEATURE-REGISTER**：关闭态仅允许运行不改动原生 DOM 且不劫持导航的后台采集与同步钩子（例如 `FAV.passiveCollect`、`FAV.installListIntercept`、`FAV.syncListMeta` 与 `FavoriteActressManager` 后台同步/采集），新增任何关闭态运行项须登记进代码地图本节的关闭态清单；唯一已登记的运行时关闭例外为无限滚动在关皮肤前已追加的卡片与分页条（#72）。否则关闭态对原生页面产生未登记的 DOM 或行为改动，难以排查。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
+- **OFF-STATE-FEATURE-REGISTER**：关闭态仅允许运行不改动原生 DOM 且不劫持导航的后台采集与同步钩子（例如 `FAV.passiveCollect`、`FAV.installListIntercept` 在详情页经 `syncSaveListModalObserver` 直接挂载、`FAV.syncListMeta` 与 `FavoriteActressManager` 后台同步/采集；`emby-notes-changed` 等界面监听在 `!enabled` 时直接返回），新增任何关闭态运行项须登记进代码地图本节的关闭态清单；唯一已登记的运行时关闭例外为无限滚动在关皮肤前已追加的卡片与分页条（#72）。否则关闭态对原生页面产生未登记的 DOM 或行为改动，或空转观察整棵 `document.body`。（[ADR-0017](docs/adr/0017-skin-opt-in-strict-activation.md)）
 - **OFF-STATE-HOTKEY-GATED**：在关闭态也会绑定、关闭皮肤时不解绑的 `document` 级按键处理（如 `bindSlashSearchShortcut`），必须先检查 `<html>` 带 `emby-skin` 类，再调用 `preventDefault`。否则关闭态下用户在原生页面按的快捷键（如 `/`）会被脚本吞掉。
 - **SEARCH-INPUT-HARDEN-ON-CREATE**：脚本新建的搜索或过滤输入框，要在创建它的 HTML 里写全 `type="search"`、`role="searchbox"`、带 search 语义的 `name`、`autocomplete="off"`、`autocorrect="off"`、`autocapitalize="none"`、`spellcheck="false"`、值为 `true` 的 `data-lpignore`、`data-1p-ignore`、`data-bwignore`，以及 `data-form-type="other"`，并让 `sanitizeSearchInputs` 的选择器能命中它；筛选弹窗挂载后还要调用 `sanitizeSearchInputs(mask)`。否则 Chromium 和密码管理器扩展会把它当成用户名框，回填已保存的 JAVDB 账号、弹出凭据下拉或遮挡筛选选项。
 - **SEARCH-SCRIPT-WRITE-MARK-EDITED**：脚本往 `sanitizeSearchInputs` 管理的搜索框写入非空值时，必须同时设置 `dataset.userEdited = '1'`（如 `FAVUI.mount` 恢复收藏夹关键词）。否则下一批 DOM 突变就会把这个值当成误填清空。
@@ -439,10 +439,10 @@
 - **FILTER-NOTED-ENTITY-SCOPE**：「只看有备注」下，演员、片商、系列的维度选项只统计有实际备注的实体自身在当前候选集中的作品数。否则同片其他演员或实体会借一部有备注的作品进入选项，候选条件与备注实体筛选的真实含义不符。
 - **FILTER-DOMAIN-CONSISTENT**：`cur`、草稿来源和提交目标必须按 `galleryMode` 从同一个数据域取（收藏夹 `state` / `state.filters`，画廊 `galleryFilter`，TOP250 `Top250ViewManager.getFilter` / `setFilter`）。串用会让收藏夹、画廊、TOP250 的筛选互相覆盖。
 - **FILTER-MODE-EXPLICIT-ARG**：调用 `openFilterModal` 必须显式传 `false`、`true` 或 `'top250'`，不能把函数引用直接交给 `addEventListener`。否则事件对象让三种模式判定全为假，草稿从 `galleryFilter` 拷贝却提交到 `state.filters`。
-- **FILTER-OPTIONAL-CB-GUARD**：仅部分模式创建的开关元素（`freqCb`、`onlyAwardCb`、`incompleteCb`、`notesCb`、`wantedCb`、`watchedCb`）读写前必须判空。否则在其他模式下 `openFilterModal` 中途抛错，筛选弹窗不出现。
+- **FILTER-OPTIONAL-CB-GUARD**：仅部分模式创建的开关元素（`freqCb`、`onlyAwardCb`、`incompleteCb`、`notesCb`、`wantedCb`、`watchedCb`、`customMetaCb`）读写前必须判空。否则在其他模式下 `openFilterModal` 中途抛错，筛选弹窗不出现。
 - **FILTER-GENDER-CATCH**：`FAV.dbAllActorGenders()` 的失败必须就地捕获，只让「隐藏男优」降级。否则 await 抛错，筛选弹窗不出现。
 - **FILTER-VIDS-INIT**：`vids` 必须在 `modalVids` 定义之后、首次 `computeDimOpts` 与 `draw` 之前初始化，并在 `refreshModalDims` 里同步。否则开启演员头像时 `draw` 读到未初始化的 `vids` 抛错，演员维度整体消失。
-- **FILTER-RECOMPUTE-DIMS**：改变候选集的操作（只看有备注、只看未补全、想看、看過、只看金标、共演开关、共演模式下点选演员）之后，必须对全部维度重算 `opts` 并调用 `allDraws` 重绘；所有维度均创建区块并按当前可渲染列表动态切换显隐，候选收窄后不在 `opts` 中的已选值以 `0` 计数项保留供点击取消。否则打开时为空的维度放宽条件后不出现，或隐藏的已选项无法取消却继续生效。
+- **FILTER-RECOMPUTE-DIMS**：改变候选集的操作（只看有备注、只看未补全、想看、看過、只看金标、仅纠错记录 `#efav-custom-meta-only`、共演开关、共演模式下点选演员）之后，必须对全部维度重算 `opts` 并调用 `allDraws` 重绘；`modalVids()` 与 `applyAndRender()` 共享 `matchesCustomMetaScope` 使收藏夹默认只展示真实收藏（至少属于一个清单或有想看/看过标记），开启 `customMetaOnly` 时展示无清单无标记但带有效 `customMeta` 的受保护记录；所有维度均创建区块并按当前可渲染列表动态切换显隐，候选收窄后不在 `opts` 中的已选值以 `0` 计数项保留供点击取消。否则打开时为空的维度放宽条件后不出现，或隐藏的已选项无法取消却继续生效。
 - **FILTER-HIDEMALE-PRUNE**：仅在「隐藏男优」变为勾选开启时从 `tmp.actors` 剔除已选男优，并同步刷新演员维度角标（共演模式下同时重算全部维度）；取消勾选时不得误删已选男优。否则勾选后角标不同步，或取消勾选反把已选男优清掉。
 - **FILTER-ACTOR-NORM**：收藏夹（`applyAndRender`、`coactVids`）与画廊（`matchGalleryFilter`）比较演员名时两侧都经 `normActorName`。否则带「(無碼)」等后缀的同一演员被当成两个人，共演交集和「去收藏夹筛选」漏掉作品。
 
@@ -489,7 +489,7 @@
 - **IMG-PATH-REWRITES-KEEP**：`FAV.stripHost`、`FAV.resolveImg`、`Top250ViewManager.updateImgServer` 与顶层纯函数 `normalizeFallbackImgUrl`（遵循 TOPLEVEL-NO-TDZ，不引用 `FAV`）必须保持同一契约：`/small_covers/` 改 `/thumbs/`、去掉 `/rhe951l4q` 前缀或映射为可用图床域名、旧镜像域名改当前图床域名。否则移动端接口、旧备份与 `data-official-avatar` 回退路径会返回 403 或破图。
 - **APP-COVER-ORIG-READ**：从页面 DOM 读封面地址去入库、建索引或探测图床时，必须先读 `data-javdb-app-cover-orig` 再回退 `src`，复制封面节点时一并复制该属性。否则无水印模式下拿到的是 `blob:`，入库后为空或无效，画廊收藏会存下空封面。
 - **APP-COVER-ORIG-ONCE**：`data-javdb-app-cover-orig` 只记录非 `blob:` 原图地址且首次替换写入后不被 `blob:` 覆盖；`buildDetailRoot`、`ensureCompactBar`、`syncDetailHeroMirrors` 与 `upgradePopupImg` 严禁把 `blob:` 写入原图属性，悬停切换卡片时 `dfPopupShow` / `dfPopupHide` 须重置 `dfExpectedCover`、`javdbAppCover`、`javdbAppCoverPending` 与 `imgFbTries` 并刷新 `javdbAppCoverOrig`。否则备份值退化为已回收的 `blob:`，紧凑条或悬停大图切换后保留上一张卡片的旧图或破图。
-- **APP-COVER-RESTORE**：无水印替换只在皮肤与 `javdbAppCover` 都开启时运行，`JavdbAppCoverService.stop()`（`restoreAll`）必须按 `detailOrig` / `javdbAppCoverOrig` 还原全部卡片、详情背景、`#emby-compact-bar .ecb-poster img` 与 `#emby-df-preview img`，随后再对缓存的全部 blob 调用 `URL.revokeObjectURL`。否则关闭皮肤或停用插件后页面、紧凑条或悬停大图残留失效的 `blob:` 地址，blob 占用的内存也不释放。
+- **APP-COVER-RESTORE**：无水印替换只在皮肤与 `javdbAppCover` 都开启时运行，`JavdbAppCoverService.stop()`（`restoreAll`）必须按 `detailOrig` / `javdbAppCoverOrig` 还原全部卡片、详情背景、`#emby-compact-bar .ecb-poster img` 与 `#emby-df-preview img`，随后再对缓存的全部 blob 调用 `URL.revokeObjectURL` 并复位 `pauseDepth = 0`、`paused = false`、`failMap` 与 `dirtySet`；`storeBlobUrl` 扫描在用地址时须包含 `#emby-detail-bg` 的背景图 `blob:` URL。否则关闭皮肤或停用插件后页面、紧凑条或悬停大图残留失效 `blob:`、详情虚化背景在滑出阈值时丢失图片，或重开后封面替换被残留暂停计数卡住。
 - **APP-COVER-VERIFY**：解码结果必须通过 `isCompleteImage` 才能生成 blob，带防缓存参数重拉后仍不通过就保留网页端原图。否则 CDN 截断的封面以半截灰块显示，并在整个会话内被 `blobCache` 复用。
 - **APP-COVER-SKIP-BLOB**：`toAppCoverUrl` 不得识别 `blob:`、`data:` 地址。否则服务观察器会把自己写入的 `blob:` 当作新封面再次替换，属性写入反复触发观察器。
 - **APP-COVER-PAUSE-PAIRED**：每次调用 `JavdbAppCoverService.pause()`，对应的关闭路径上都要调用一次 `resume()`。否则引用计数不归零，替换队列停止出队，本次会话之后的封面一直显示带水印原图。
@@ -524,7 +524,7 @@
 - **DFV-DELAY-SYNC**：`dfVideoDelayMs`、`#full-dfvideodelay` 滑块、`input` 回调与 `syncSettingsControls` 的回填必须使用同一份延迟配置。缺省值和可调范围属于产品参数，调整时同步这几处即可，不在播放路径另写独立常量。否则界面显示的延迟与实际触发时机不同。
 - **DFV-TOKEN-CHECK**：悬停气泡的每个异步步骤（计时器、取流返回、`canplay` / `loadeddata` / `playing` 事件、`play()` 的 Promise）恢复后都检查 `dfPopup.hidden` 与 `dfVideoToken`，`DetailVideoPreview.show` 在取流返回后检查 `currentToken`。否则上一张卡片迟到的视频会在下一张卡片的气泡里播放，上一次打开的取流结果也会写进新弹窗。
 - **DFV-AUTOPLAY-MUTED**：由悬停触发的 `play()`（`tryPlayDirectSource` 与 `DetailVideoPreview.show`）调用前先设 `muted`、`defaultMuted` 和 `volume = 0`。否则没有用户手势时浏览器按自动播放策略拒绝播放，视频不出现。
-- **DFV-REVOKE-TRIM-ONLY**：`dfVideoCache` 里的 Blob URL 只由 `trimVideoCache` 回收（以 `while` 保证不超过上限），调用方不自行 `revokeObjectURL`。否则其他调用方之后命中缓存会拿到失效地址，视频黑屏。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
+- **DFV-REVOKE-TRIM-ONLY**：`dfVideoCache` 里的 Blob URL 只由 `trimVideoCache` 回收（以快照 `Array.from(dfVideoCache.entries())` 遍历到不超过上限，遇到 `#emby-df-preview .dfp-video` / `#emby-detail-video-pop .edv-video` 正在使用的 URL 时跳过且不陷入死循环），调用方不自行 `revokeObjectURL`；`fetchPreviewBlob` 在首个源胜出后立即中止落败源 `AbortController`。否则其他调用方之后命中缓存会拿到失效地址黑屏、队头正在播放时 `while` 死循环，或落败请求继续白白消耗流量。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
 - **DFV-TRIM-AFTER-WRITE**：任何写入 `dfVideoCache` 的路径（包括写入负缓存 `false` 或 `soft-miss`）写完都调用 `trimVideoCache`。否则条目会随浏览时长无上限地累积在内存里。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
 - **DFV-VIDEO-OVERLAY**：`.dfp-video` 保持绝对定位叠在 `.dfp-media-wrap` 里的 `img` 上，由 `img` 决定气泡尺寸。否则视频就绪时气泡尺寸跳变，`dfPopupSize` 与 `dfPopupReposition` 按图片比例算出的位置失效。
 
@@ -539,15 +539,15 @@
 - **TRAILER-EMBED-SANDBOX**：`#jhsTrEmbed` 保留 `sandbox` 且不加 `allow-top-navigation`，并保留 `referrerpolicy="no-referrer"`。否则第三方页面能把 JAVDB 整页跳走，或得知用户正在看的详情页地址。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-CONTROLS**：嵌入线路下保持下载按钮禁用、画中画按钮隐藏，`onKeyDown` 除 Esc 外不处理按键；底栏提示跨域 iframe 获焦会拦截 `Esc`（引导点击右上角 `×` 或弹窗外遮罩），窗口 `blur`/`focus` 监听高亮 `#jhsTrClose` 并在 `closeModal` 中解绑。否则下载拿到的是 HTML 页面、快捷键操作已隐藏的 `video`，或用户误以为弹窗卡死。（[ADR-0045](docs/adr/0045-javspyl-embed-public-page.md)）
 - **TRAILER-EMBED-DIAG-BANNER**：所有直连线路失败或无可用直连而自动切入 `javspyl` 时，必须在 `#jhsTrDiagBar`（三套视觉风格适配且可关闭）展示基于按番号隔离的 `TrailerDiag` / `getDiagInfo` 失败原因（含频率限制、受限地区、网络异常等），并在切回视频模式时立即隐藏；若直连线路仍存活而用户手动点选 `javspyl`，保持横幅隐藏。否则用户切到嵌入页后看不到直连失效与切换网络出口的诊断提示。
-- **TRAILER-PROBE-RANGE**：`probeUrl` 对 MP4 保持 `Range: bytes=0-0`，收到 200/206 响应头立即 `abort()`。否则每次打开弹窗都在后台完整下载多条预告。
+- **TRAILER-PROBE-RANGE**：`probeUrl` 对 MP4 保持 `Range: bytes=0-0`（收到 200/206 响应头立即 `abort()`），对 `.m3u8` 等待 `onload` 校验 `#EXTM3U`（`onreadystatechange` 仅对 `>= 400` 快败）；`runBackgroundProbes` 用会话级 `probedUrls` 去重而不在批间递增 `probeToken`，并以实时 URL 查找写回 `sources` 状态；`loadHlsClass` 在任意非成功或 `null` 分支重置 `hlsLibPromise`。否则每次打开弹窗都在后台完整下载多条预告，或在未读清单前误断探活、覆盖旧对象导致探活圆点永久停在转圈。
 - **TRAILER-DMM-REFERER-SCOPE**：`Referer: https://www.dmm.co.jp/` 只加在 URL 属于 `dmm.com` / `dmm.co.jp` 的请求上，`GMHlsLoader`、`downloadRouteMedia`、`probeUrl` 都按同一判断，且三者对非同源地址一律保持 `anonymous: true`。否则其他源站收到伪造来源或站内 Cookie。（[ADR-0037](docs/adr/0037-trailer-hls-via-gm-loader.md)）
 - **TRAILER-HLS-DOWNLOAD-DECRYPT**：`downloadRouteMedia` 下载 HLS 必须经 `parseHlsMediaPlaylist` 处理 `#EXT-X-MEDIA-SEQUENCE`、`#EXT-X-MAP`（前置合并初始化分片并输出 `.mp4`）、`#EXT-X-BYTERANGE` 与 `#EXT-X-KEY`：标准 `METHOD=AES-128` 使用浏览器原生 Web Crypto `AES-CBC` 解密，遇到 `SAMPLE-AES` 等不支持的加密方式直接中止并报错，不输出损坏文件。否则加密或 fMP4 分片合并出的文件完全无法播放。
 - **TRAILER-CACHE-VERIFIED**：`resolveCache` 按 `official`、`direct`、`dmm` 分来源记录缓存桶与过期时间；对于适用 DMM 的番号（`isDmmEligibleCode`），只有 DMM 本次确有已验证线路（`!unverified`）时才写入 `dmm` 桶，读取缓存时也仅当 `dmm` 桶有效才视为完整命中。否则 JAVDB 原生预告或厂商直链的成功会掩盖 DMM 临时失败，让同一作品十分钟内不再重试 DMM。
 - **TRAILER-DMM-OPTIONAL-CRED**：`searchDmmContentIds` 默认使用随脚本保留的公开客户端凭据常量（`DEFAULT_DMM_API_ID`、`DEFAULT_DMM_AFFILIATE_ID`）；仅当用户在设置中心「外部网站」填入成对非空的 `javdb_dmm_api_id` 与 `javdb_dmm_affiliate_id`（经 `secretGet` 读取）时优先使用用户配置，只填单侧时回退默认值。否则单侧覆盖会导致 DMM API 鉴权失配或使无配置用户无法检索 DMM 预告片。
 - **HLS-CDN-PINNED**：`HLS_CDN_URL` 保持固定版本号，不改为 `latest` 或版本范围。否则新版本改变接口会让 HLS 线路失效，并在用户不知情时执行未经审查的代码。（[ADR-0044](docs/adr/0044-hlsjs-runtime-from-jsdelivr.md)）
-- **TRAILER-ROUTE-FAIL-CAP**：`handleRouteFailure` 对带 `alt` 的线路只换备用域名重试一次，累计失败次数超过线路数加一时停止自动换线。否则失效线路之间会循环重试。
+- **TRAILER-ROUTE-FAIL-CAP**：`handleRouteFailure` 对带 `alt` 的线路只换备用域名重试一次，累计失败次数超过线路数加一时停止自动换线；HLS `MEDIA_ERROR` 恢复上限 2 次后转入 `handleRouteFailure`；`downloadRouteMedia` 4-worker 分片池遇首个错误立即中止同组兄弟分片请求。否则失效线路之间会循环重试或无限恢复解码器、持续空跑剩余分片下载。
 - **TRAILER-STALE-GUARD**：异步回调（hls.js 加载、清单解析、探活结果）恢复执行时先检查 `closed`、`attachSeq`、`probeToken`。否则迟到的结果会改动已关闭或已换线的播放器。
-- **TRAILER-CLOSE-VIA-CLOSEMODAL**：关闭预告片弹窗一律经 `closeModal`（模块外经 `HdTrailerService.close`）。否则 hls.js 和 iframe 在后台继续拉流出声，按键与焦点监听残留，无水印封面队列一直暂停。
+- **TRAILER-CLOSE-VIA-CLOSEMODAL**：`open()` 仅在 `activeSession` 就绪后调用 `JavdbAppCoverService.pause()`；播放中 `timeupdate` 触发 `savePlaybackPos(false)` 经 1500ms 节流，关闭弹窗一律经 `closeModal`（模块外经 `HdTrailerService.close`）并执行 `savePlaybackPos(true)`。否则未建好会话即停封面队列无法恢复、高频写 `sessionStorage`，或 hls.js 和 iframe 在后台继续拉流出声、按键与焦点监听残留。
 - **TRAILER-CHROME-CLEANUP**：`#emby-hd-trailer-modal` 保留在 `SKIN_CHROME_SEL` 与 `removeEmbyDOM` 的清理列表中。否则弹窗内的变化会触发观察器重构，关闭皮肤后弹窗残留。
 
 ### 磁力验车
