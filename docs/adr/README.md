@@ -34,7 +34,7 @@ ADR（架构决策记录）只记录难以回退、缺乏背景会显得反常�
 | [ADR-0022](0022-preview-sniff-on-click-only.md) | 剧照嗅探只在用户点击时发起。 |
 | [ADR-0023](0023-relative-image-paths.md) | 收藏库只存图片路径，渲染时拼接当前图床。 |
 | [ADR-0025](0025-merge-richness-base-protected-fields.md) | 合并导入先按丰富度选基底，再按字段规则回填用户资产。 |
-| [ADR-0028](0028-short-preview-fetch-as-blob.md) | 短视频预览先下载成 Blob 再播放，fourhoi 一路使用指定 Referer。 |
+| [ADR-0028](0028-short-preview-fetch-as-blob.md) | 短视频预览先下载成 Blob 再播放，MissAV 一路使用 `d.surrit.com` 与指定 Referer。 |
 | [ADR-0033](0033-whatslink-query-on-click.md) | 磁力验车只在用户点击时查询当前一条磁力。 |
 | [ADR-0034](0034-ltx-local-index-from-tag-list.md) | LTX 判定依赖从标签列表页增量爬取的本地索引。 |
 | [ADR-0035](0035-two-layer-request-coalescing.md) | 网络调度分两层：GM 在途合并与备忘，以及 `gmHttp` 单飞与重试。 |

@@ -388,13 +388,13 @@
 #### 短视频预览
 
 - 职责：悬停大图弹出后光标继续停留时，在气泡里静音循环播放影片的预览片段；详情页预览栏的视频按钮复用同一套在途合流、分层缓存与取流，在小弹窗里播放同一片段。
-- 入口：`封面大图短视频预览控制器（123AV 与 MissAV 两源同时请求，先成功者使用）`、`详情页预览视频悬停播放控制器 (Detail Video Preview)`
+- 入口：`封面大图短视频预览控制器（123AV 与 MissAV/d.surrit.com 两源同时请求，先成功者使用）`、`详情页预览视频悬停播放控制器 (Detail Video Preview)`
 - 关键标识符：`getPreviewVideoBlobUrl`、`dfVideoCache`、`dfVideoInFlight`、`DF_VIDEO_SOFT_MISS_TTL`、`makeVideoFetchErr`、`classifyVideoHttpStatus`、`startDfVideoPreview`、`stopDfVideoPreview`、`DetailVideoPreview`、`DetailVideoPreview.destroy`、`fetchPreviewBlob`、`fetchMissAvBlob`、`fetch123AvBlob`、`trimVideoCache`、`tryPlayDirectSource`、`dfVideoToken`、`dfVideoPreviewOn`、`dfVideoDelayMs`
 - 存储：`SET_KEYS.dfVideoPreview`、`SET_KEYS.dfVideoDelay`；`dfVideoCache` 与 `dfVideoInFlight` 只在页面内存中，不落盘。
-- 联动：悬停大图（`dfPopupShow` 末尾调用 `startDfVideoPreview`，`dfPopupHide` 先调用 `stopDfVideoPreview`，`ensureDfPreview` 生成 `.dfp-media-wrap` 与 `.dfp-video`）；设置控件 `#qs-dfvideopreview`、`#qs-plugin-dfPreview`、`#full-dfvideopreview`、`#full-dfvideodelay`、`#pl-toggle-dfPreview` 的回调与 `syncSettingsControls`；详情页预览栏 `.emby-preview-video-btn` 的 `DetailVideoPreview.bindBtn` 与 `restorePreviewNode`；`SKIN_CHROME_SEL`、`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时调用 `DetailVideoPreview.destroy` 停止播放、解绑监听并移除弹窗）；网络调度层对 `GM_xmlhttpRequest` 的在途合并；元数据 `@connect fourhoi.com`、`@connect icdn.123av.me`。
+- 联动：悬停大图（`dfPopupShow` 末尾调用 `startDfVideoPreview`，`dfPopupHide` 先调用 `stopDfVideoPreview`，`ensureDfPreview` 生成 `.dfp-media-wrap` 与 `.dfp-video`）；设置控件 `#qs-dfvideopreview`、`#qs-plugin-dfPreview`、`#full-dfvideopreview`、`#full-dfvideodelay`、`#pl-toggle-dfPreview` 的回调与 `syncSettingsControls`；详情页预览栏 `.emby-preview-video-btn` 的 `DetailVideoPreview.bindBtn` 与 `restorePreviewNode`；`SKIN_CHROME_SEL`、`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时调用 `DetailVideoPreview.destroy` 停止播放、解绑监听并移除弹窗）；网络调度层对 `GM_xmlhttpRequest` 的在途合并；元数据 `@connect d.surrit.com`、`@connect icdn.123av.me`。
 - 决策：[ADR-0028](../adr/0028-short-preview-fetch-as-blob.md)。
 - 设计：`docs/design/media-sources.md`。
-- 外部服务：`fourhoi.com`、`icdn.123av.me`。
+- 外部服务：`d.surrit.com`、`icdn.123av.me`。
 
 #### 高清预告片与 javspyl
 

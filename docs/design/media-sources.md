@@ -4,13 +4,13 @@
 
 ## 短视频预览：并发竞速、在途合流与分层负缓存
 
-- `fetchPreviewBlob` 同时启动 123AV 与 fourhoi；首个合格 Blob 即胜出，并在 `onBlob` 内立即调用落败源 `AbortController.abort()`（取消底层 `GM_xmlhttpRequest` 或回退 `fetch`），避免无效流量继续下载。
-- 123AV 与 fourhoi 均优先经匿名 `GM_xmlhttpRequest`（`anonymous: true`）以 `arraybuffer` 取回后重包为 `video/mp4`（仅在无 `GM_xmlhttpRequest` 时回退 `credentials: 'omit'` 的页面 `fetch`），其中 123AV 借此规避响应缺失 `Access-Control-Allow-Origin` 导致的 CORS 拦截并保留真实 HTTP 状态码，fourhoi 额外附带 `Referer: https://missav.ai/`。两路各自携带 3500ms 超时与底层中止（`AbortController` / GM `abort()`），并把小于 1000 字节的响应视为 `miss`；字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL（`trimVideoCache` 按条数上限淘汰时基于快照遍历并跳过在播 `<video>` URL，避免死循环或误吊销正在播放的片段）。
+- `fetchPreviewBlob` 同时启动 123AV 与 MissAV（`d.surrit.com`）；首个合格 Blob 即胜出，并在 `onBlob` 内立即调用落败源 `AbortController.abort()`（取消底层 `GM_xmlhttpRequest` 或回退 `fetch`），避免无效流量继续下载。
+- 123AV 与 MissAV（`d.surrit.com`）均优先经匿名 `GM_xmlhttpRequest`（`anonymous: true`）以 `arraybuffer` 取回后重包为 `video/mp4`（仅在无 `GM_xmlhttpRequest` 时回退 `credentials: 'omit'` 的页面 `fetch`），借此规避两路响应缺失 `Access-Control-Allow-Origin` 导致的 CORS 拦截并保留真实 HTTP 状态码，MissAV 一路额外附带 `Referer: https://missav.ws/`。两路各自携带 10000ms 超时与底层中止（`AbortController` / GM `abort()`），并把小于 1000 字节的响应视为 `miss`；字节内容最终只经 `getPreviewVideoBlobUrl` 变成 Blob URL（`trimVideoCache` 按条数上限淘汰时基于快照遍历并跳过在播 `<video>` URL，避免死循环或误吊销正在播放的片段）。
 - 卡片有两道独立带宽闸门：`dfPreviewDelayMs` 到时且光标仍在封面才打开悬停大图，`dfVideoDelayMs` 再等待后才取流；当前缺省分别为 0.8 秒与 0.6 秒。任一阶段移开都不会启动新的双源下载，但不取消已经启动的请求。
 - 悬停视频默认关闭，需悬停大图与 `dfVideoPreviewOn` 同时开启；详情页视频按钮不受这个默认开关约束，但只在用户悬停或点击后取流，不在详情页加载时预取。
 - `dfVideoInFlight` 按小写番号合流并发在途 Promise，避免同一番号加载未完成时移开再回悬停发起重复竞速与 Blob URL 泄漏；写入成功 Blob 或负缓存前均先检查是否已有 `blob` 条目。`dfVideoCache` 只在本页内存保存小写番号到 `{ type: 'blob'|'direct', url }`、`{ type: 'soft-miss', expires }` 或 `false` 的映射；成功与失败共用 FIFO 上限，`trimVideoCache` 用 `while` 淘汰最早插入项并统一回收 Blob URL。
 - 失败按双源结果分类：两路均为 404/410 或空响应（`miss`）才写持久会话 `false`；403 类暂拒写 60 秒 `DF_VIDEO_SOFT_MISS_TTL` 软负缓存；任一路出现超时、网络错误、429 或 5xx 均属于瞬时失败（`transient`），不写负缓存，由下次手动悬停再试而不做自动循环重试。
-- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效，`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时）则调用 `DetailVideoPreview.destroy` 停止播放、解绑窗口 `scroll` / `keydown` 监听并移除 `#emby-detail-video-pop`。网络方面，123AV 与 fourhoi 走 `GM_xmlhttpRequest` 时其同键二进制请求可在调度层做在途合并，但不进五分钟 memo。
+- `stopDfVideoPreview` 清除待启动计时器、递增 `dfVideoToken` 并停止旧 `<video>`；`DetailVideoPreview.hide` 同样使旧 token 失效，`removeEmbyDOM` 与 `checkRouteChange`（离开详情页时）则调用 `DetailVideoPreview.destroy` 停止播放、解绑窗口 `scroll` / `keydown` 监听并移除 `#emby-detail-video-pop`。网络方面，123AV 与 `d.surrit.com` 走 `GM_xmlhttpRequest` 时其同键二进制请求可在调度层做在途合并，但不进五分钟 memo。
 
 规则与验证：[DFV-SINGLE-ENTRY](../../CODING_STANDARDS.md#短视频预览)、[DFV-INFLIGHT-DEDUP](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRANSIENT-NO-PERM-MISS](../../CODING_STANDARDS.md#短视频预览)、[DFV-DEFAULT-OFF](../../CODING_STANDARDS.md#短视频预览)、[DFV-TOKEN-CHECK](../../CODING_STANDARDS.md#短视频预览)、[DFV-REVOKE-TRIM-ONLY](../../CODING_STANDARDS.md#短视频预览)、[DFV-TRIM-AFTER-WRITE](../../CODING_STANDARDS.md#短视频预览)；浏览器 checks「[短视频预览](../agents/browser-checks.md#短视频预览)」。
 

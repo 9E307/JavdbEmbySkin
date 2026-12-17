@@ -516,7 +516,7 @@
 - **DFV-INFLIGHT-DEDUP**：`getPreviewVideoBlobUrl` 必须在 `dfVideoInFlight` 上按小写归一化番号合并并发在途 Promise，写回 `dfVideoCache` 成功 Blob 前与失败写入负缓存前都先复查当前是否已存在有效 Blob 条目，绝不覆盖已有 Blob 或重复调用 `URL.createObjectURL`。否则加载未完成时移开再回悬停会触发重复整段下载、覆盖泄漏旧 Blob URL，甚至用后续失败覆写成功条目。
 - **DFV-TRANSIENT-NO-PERM-MISS**：`fetch123AvBlob` 与 `fetchMissAvBlob` 均优先通过匿名 `GM_xmlhttpRequest` 拉取（避免缺省 CORS 响应头把 404/403 掩盖成页面 `fetch` 的不透明网络错误，回退 `fetch` 时带 `credentials: 'omit'`），并与 `fetchPreviewBlob` 共同区分明确无源（HTTP 404/410 或响应小于 1000 字节，`definite`）、403 类暂拒（`soft`，写 60 秒 `DF_VIDEO_SOFT_MISS_TTL` 短期负缓存）以及超时/网络错误/429/5xx（`transient`，超时时同时中止底层 `fetch` 或 GM 请求句柄），仅 `definite` 可写入持久会话 `false`，`transient` 不得写入负缓存，交由用户下次主动悬停再试而非自动后台循环重试。否则缺少 CORS 头的 404 会导致无片段卡片反复请求，而偶发网络超时又会把有片段的作品在本会话内锁死。
 - **DFV-CODE-LOWERCASE**：番号在拼 CDN 地址、算 `coreMd5` 前缀、作 `dfVideoCache` 键之前一律 `trim().toLowerCase()`。否则详情页 DOM 里的大写番号会算出错误的哈希前缀，123AV 返回 404，大小写不同的缓存键也互不命中。
-- **DFV-MISSAV-REFERER**：`fetchMissAvBlob` 经 `GM_xmlhttpRequest` 发出并带 `Referer: https://missav.ai/`，不改成页面 `fetch`，也不省掉这个请求头。否则 fourhoi 按防盗链返回 403，这一路整体失效。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
+- **DFV-MISSAV-REFERER**：`fetchMissAvBlob` 请求 `d.surrit.com` 并经 `GM_xmlhttpRequest` 发出且附带 `Referer: https://missav.ws/`，不改成页面 `fetch`。否则无 CORS 响应头会导致页面请求失败且无法识别真实 HTTP 状态码。（[ADR-0028](docs/adr/0028-short-preview-fetch-as-blob.md)）
 - **DFV-MIN-SIZE**：`fetch123AvBlob` 与 `fetchMissAvBlob` 把小于 1000 字节的响应当作失败。否则状态码 200 的空文件或错误页会被当成片段写进缓存，这个番号在当前页面里一直播不出来，也不会再请求。
 - **DFV-DEFAULT-OFF**：`dfVideoPreviewOn` 只在 `SET_KEYS.dfVideoPreview` 的值为 `'1'` 时开启，缺省保持关闭。否则用户每次悬停都会在不知情时向两个第三方 CDN 下载视频。
 - **DFV-DETAIL-USER-TRIGGERED**：`DetailVideoPreview` 只在用户悬停或点击 `.emby-preview-video-btn` 时取流，不在详情页加载时预取。否则每打开一部详情页都会在用户不知情时向两个第三方 CDN 下载视频，而这个按钮本来就不受缺省关闭的 `dfVideoPreview` 开关约束。

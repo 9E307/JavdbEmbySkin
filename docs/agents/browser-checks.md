@@ -457,7 +457,7 @@
 
 ### 短视频预览
 
-以下步骤观察控制台里前缀为 `[JAVDB→Emby Video]` 的日志。fourhoi 来源的请求由脚本管理器发出，查看方法见通用说明第 4 条。
+以下检查涉及短视频预览请求与状态切换。MissAV（`d.surrit.com`）与 123AV 来源的请求均由脚本管理器发出，查看方法见通用说明第 4 条。
 
 1. **[VIDEO-01]** 在控制台执行 `localStorage.removeItem('javdbEmbyDfVideoPreview')` 后刷新，在列表页悬停一张卡片封面。预期：只弹出大图，日志出现 `Video preview feature is disabled in settings`，没有 `Concurrently requesting`；设置中心「外观与显示」里的「悬停预览视频」为关闭。
 2. **[VIDEO-02]** 打开「悬停预览视频」，「预览视频延迟」保持 0.6s，悬停一张常见有码影片的封面约 1.5 秒。预期：日志依次出现 `Delay before playback: 600ms`、`Concurrently requesting`、`123AV preview fetched successfully` 或 `MissAV preview fetched successfully`；视频静音淡入并循环，气泡大小和位置不跳动。
@@ -473,7 +473,7 @@
 12. **[VIDEO-12]** 把浏览器窗口缩窄到约 500px 宽后打开详情页视频弹窗。预期：弹窗左右都留在视口内，宽度不小于 320px。
 13. **[VIDEO-13]** 详情页弹窗播放时点相关影片换页，然后关闭皮肤。预期：换页后弹窗消失；关闭皮肤后控制台执行 `document.getElementById('emby-detail-video-pop')` 与 `document.getElementById('emby-df-preview')` 都返回 `null`。
 14. **[VIDEO-14]** 验证短视频并发合流与暂态超时不写永久负缓存（`#123`、`#124`）：（a）在取流未完成前快速移出并回到同一张卡片或在卡片与详情页视频按钮之间同时请求同一番号，确认只发一组双源请求、完成后共用同一 Blob URL 不泄漏；（b）模拟请求超时、断网或 5xx/429 后首次显示静态封面/无片段提示，恢复网络并等待延迟再次悬停同一番号能重新发起取流并成功播放（仅两路均为明确 404/空响应时写永久负缓存）。
-15. **[VIDEO-15]** 验证 `#212`：一源先返合格视频后另一路在途请求被中止；`dfVideoCache` 达到 40 条淘汰上限时若队首片段正在 `#emby-df-preview .dfp-video` / `#emby-detail-video-pop .edv-video` 播放中，跳过该地址而不死循环或黑屏断播。
+15. **[VIDEO-15]** 验证 `#212` 与 `d.surrit.com` 预览源：一源先返合格视频后另一路在途请求被中止；`dfVideoCache` 达到 40 条淘汰上限时若队首片段正在 `#emby-df-preview .dfp-video` / `#emby-detail-video-pop .edv-video` 播放中，跳过该地址而不死循环或黑屏断播；悬停 MGS 素人或常规番号（如 `MAAN-720`、`MSAJ-022`）时，`d.surrit.com` 与 10 秒超时允许慢速冷缓存卡片正常加载预览，且原生「存入清單」弹窗 `#modal-save-list .modal-card-body label.checkbox` 保持深色可读文字。
 
 ### 高清预告片与 javspyl
 

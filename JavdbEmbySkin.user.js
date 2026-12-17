@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.8.11
+// @version      7.8.12
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
 // @connect      tp.spfcas.com
-// @connect      fourhoi.com
+// @connect      d.surrit.com
 // @connect      icdn.123av.me
 // @connect      www.dmm.co.jp
 // @connect      api.dmm.com
@@ -288,7 +288,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.11';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.12';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -6433,6 +6433,16 @@ html.emby-skin #modal-comment-warning .modal-card-foot {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   filter: none !important;
+}
+html.emby-skin #modal-save-list .modal-card-body,
+html.emby-skin #modal-save-list .modal-card-body label,
+html.emby-skin #modal-save-list .modal-card-body .checkbox,
+html.emby-skin #modal-comment-warning .modal-card-body {
+  color: #363636 !important;
+}
+html.emby-skin #modal-save-list .modal-card-body .checkbox:hover,
+html.emby-skin #modal-save-list .modal-card-body label:hover {
+  color: #111111 !important;
 }
 html.emby-skin.emby-style-liquid .jhs-settings-dialog,
 html.emby-skin.emby-style-liquid #jhs-wd-list-modal .jhs-settings-dialog,
@@ -14426,7 +14436,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                 if (!isUserFav && hasLiveDb) {
                   TOP250_USER_ASSET_KEYS.forEach(function (k) { delete item.itemRef[k]; });
                 }
-                Object.assign(item.itemRef, mergedDisplayRecord);
+                const domDisplay = (isUserFav && typeof FAV !== 'undefined' && typeof FAV.getEffectiveMovie === 'function')
+                  ? FAV.getEffectiveMovie(mergedDisplayRecord)
+                  : mergedDisplayRecord;
+                Object.assign(item.itemRef, domDisplay);
                 item.itemRef._topRank = item._topRank;
                 updateTopCardInDom(item.itemRef);
               }
@@ -14986,17 +14999,20 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                                   (idKey ? cachedDetailsMap.get(idKey) : null) || (m.id ? cachedDetailsMap.get(m.id) : null);
               const cacheRec = rawCacheRec ? stripUserAssetFields(rawCacheRec) : null;
               const existing = favRec || cacheRec;
+              const displayRec = (favRec && typeof FAV !== 'undefined' && typeof FAV.getEffectiveMovie === 'function')
+                ? FAV.getEffectiveMovie(favRec)
+                : existing;
               const curAward = { name: boardAwardName, rank: idx + 1 };
               m._topRank = idx + 1;
               if (existing && existing.detailComplete) {
                 reusedCount++;
-                Object.assign(m, existing);
+                Object.assign(m, displayRec);
                 m._topRank = idx + 1;
                 m.awards = mergeMovieAwards(existing.awards, curAward);
                 existingMap.set(code, existing);
                 if (normC) existingMap.set(normC, existing);
               } else if (existing) {
-                Object.assign(m, existing);
+                Object.assign(m, displayRec);
                 m._topRank = idx + 1;
                 m.awards = mergeMovieAwards(existing.awards, curAward);
                 existingMap.set(code, existing);
@@ -22846,7 +22862,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
   // 123AV 优先经 GM_xmlhttpRequest 匿名拉取（目标 CDN 部分响应未带 CORS 头，页面 fetch 会被浏览器拦截并丢弃真实 HTTP 状态码），无油猴接口时回退原生 fetch
   function fetch123AvBlob(url, timeoutMs, signal) {
     return new Promise(function (resolve, reject) {
-      const tmLimit = timeoutMs || 3500;
+      const tmLimit = timeoutMs || 10000;
       let finished = false;
       let gmReqHandle = null;
       let fallbackAc = null;
@@ -22935,10 +22951,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     });
   }
 
-  // MissAV / NjavTV (fourhoi)：必须经 GM_xmlhttpRequest 带 Referer: https://missav.ai/
+  // MissAV / NjavTV (d.surrit.com)：经 GM_xmlhttpRequest 匿名拉取（响应缺省 CORS 头）并带 Referer: https://missav.ws/
   function fetchMissAvBlob(url, timeoutMs, signal) {
     return new Promise(function (resolve, reject) {
-      const tmLimit = timeoutMs || 3500;
+      const tmLimit = timeoutMs || 10000;
       let finished = false;
       let gmReqHandle = null;
       let fallbackAc = null;
@@ -22979,7 +22995,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             responseType: 'arraybuffer',
             anonymous: true,
             headers: {
-              'Referer': 'https://missav.ai/'
+              'Referer': 'https://missav.ws/'
             },
             timeout: tmLimit,
             onload: function (res) {
@@ -23031,7 +23047,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const cleanCode = (code || '').trim().toLowerCase();
     const hash = coreMd5(cleanCode).slice(0, 2);
     const u123av = 'https://icdn.123av.me/preview/' + hash + '/' + encodeURIComponent(cleanCode) + '/preview.png';
-    const uMissav = 'https://fourhoi.com/' + encodeURIComponent(cleanCode) + '/preview.mp4';
+    const uMissav = 'https://d.surrit.com/' + encodeURIComponent(cleanCode) + '/preview.mp4';
 
     return new Promise(function (resolve, reject) {
       let resolved = false;
@@ -23071,12 +23087,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
 
       // 源1：123AV 优先经 GM_xmlhttpRequest 匿名拉取（规避缺少 CORS 头拦截并保留真实状态码），无油猴接口时回退原生 fetch
-      fetch123AvBlob(u123av, 3500, ac1 ? ac1.signal : null)
+      fetch123AvBlob(u123av, 10000, ac1 ? ac1.signal : null)
         .then(function (b) { onBlob(b, '123AV'); })
         .catch(function (err) { onError(err, '123AV'); });
 
-      // 源2：MissAV / NjavTV（fourhoi，经 GM_xmlhttpRequest 代理带 Referer）
-      fetchMissAvBlob(uMissav, 3500, ac2 ? ac2.signal : null)
+      // 源2：MissAV / NjavTV（d.surrit.com，经 GM_xmlhttpRequest 匿名代理）
+      fetchMissAvBlob(uMissav, 10000, ac2 ? ac2.signal : null)
         .then(function (b) { onBlob(b, 'MissAV'); })
         .catch(function (err) { onError(err, 'MissAV'); });
     });
