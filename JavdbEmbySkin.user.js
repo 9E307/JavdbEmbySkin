@@ -1010,7 +1010,7 @@
     { id: 'reviewListInfinite', name: '绕过JAVDB限制', desc: '为非 VIP 账号扩展完整评论与相关清单浏览，并在触发 /plans 会员拦截页时自动改道；TOP250 与热播榜优先通过 JAVDB 网页会话直读，无需移动端 Token', default: false },
     { id: 'actressInfo', name: '女优信息与收藏标记', desc: '查询女优现役/退役状态、年龄、身高、三围等体检数据，并控制女优头像红心收藏标记的显示', default: true },
     { id: 'gfriendsAvatar', name: '演员头像高清替换', desc: '开启后优先从高清头像库匹配演员头像（男女演员均支持），未匹配则平滑回退 JAVDB 官方头像', default: true },
-    { id: 'javdbAppCover', name: 'JAVDB 无水印封面', desc: '通过官方客户端加密图床通道解密加载高清无水印原图封面（含二进制帧尾完整性校验，异常自动无感回退）', default: true },
+    { id: 'javdbAppCover', name: 'JAVDB 无水印封面', desc: '通过官方客户端加密图床通道解密加载高清无水印原图封面（含二进制帧尾完整性校验，异常自动无感回退；已开启过皮肤或调整过本开关的用户，关闭皮肤回原生页面后仍保持替换）', default: true },
     { id: 'hdTrailer', name: '多源高清预告片解析', desc: '在详情页预览栏提供 DMM 4K/1080p、官方与无码厂商直链及跨域 HLS 多线路预告片解析播放器，直连线路都不可用时改用 javspyl 在线解析', default: true },
     { id: 'quickStatusPreview', name: '状态快捷标记和预览图', desc: '仅控制列表页卡片封面上的「想看/已看评分」快捷标记按钮与封面剧照嗅探入口；详情页的剧照嗅探按钮为独立入口，不受此开关关闭影响', default: false },
     { id: 'magnetVerify', name: '磁力在线验车', desc: '在详情页磁力列表行注入「在线验证」按钮，点击后经 Whatslink 公开接口查询文件明细与真实截图', default: true },
@@ -28447,7 +28447,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       ltxOnly: false,         // 工具条「LTX 破解」：只显示已收录 LTX 破解磁链的收藏作品
       reviewWanted: false,    // 只看想看（筛选弹窗开关，与「看過」同开为并集）
       reviewWatched: false,   // 只看看過（筛选弹窗开关）
-      customMetaOnly: false,  // 仅纠错记录：查看仅有元数据纠错、无清单且无想看/看过标记的受保护作品
+      customMetaOnly: false,  // 仅纠错记录：查看全部带有有效自定义元数据纠错的作品（含已收藏与无清单无标记的受保护记录）
       recentDays: 0,          // 最近 N 天发行快捷视图（0=全部；7/30/90，按作品发行日期 date 判定）
       filters: { actors: [], makers: [], series: [], directors: [], tags: [], years: [], awards: [], scoreMax: 5.0, codePrefix: '' }
     };
@@ -28457,13 +28457,14 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     function hasValidCustomMeta(v) {
       if (!v || !v.customMeta) return false;
       const cm = v.customMeta;
-      const hasActors = cm.actors && ((cm.actors.added && cm.actors.added.length > 0) || (cm.actors.deleted && cm.actors.deleted.length > 0));
+      const hasActors = cm.actors && ((cm.actors.added && cm.actors.added.length > 0) || (cm.actors.deleted && cm.actors.deleted.length > 0) || (cm.actors.deletedSlugs && cm.actors.deletedSlugs.length > 0));
       const hasCategories = cm.categories && ((cm.categories.added && cm.categories.added.length > 0) || (cm.categories.deleted && cm.categories.deleted.length > 0));
       return !!(hasActors || hasCategories || cm.director || cm.maker || cm.series);
     }
     function matchesCustomMetaScope(v, customMetaOnly, scopeSetArr) {
       if (customMetaOnly) {
-        return !isRealFavMovie(v) && hasValidCustomMeta(v);
+        if (!hasValidCustomMeta(v)) return false;
+        return !scopeSetArr || (v.listIds || []).some(function (id) { return scopeSetArr.indexOf(id) !== -1; });
       }
       if (!isRealFavMovie(v)) return false;
       return !scopeSetArr || (v.listIds || []).some(function (id) { return scopeSetArr.indexOf(id) !== -1; });
@@ -29088,7 +29089,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const scopeSet = state.scope.length ? state.scope : null;
       const kw = state.keyword.toLowerCase();
       renderList = (cache.videos || []).filter(function (v) {
-        // 默认真实收藏守卫；开启「仅纠错记录」时展示无清单无标记但含有效 customMeta 的受保护作品
+        // 默认真实收藏守卫；开启「仅纠错记录」时展示全部含有效 customMeta 的作品（与清单范围取交集）
         if (!matchesCustomMetaScope(v, state.customMetaOnly, scopeSet)) return false;
         // 番号组前缀（详情页番号组「去收藏夹筛选」带入）：前缀匹配、大小写不敏感
         if (f.codePrefix) {
@@ -29794,7 +29795,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           '<label class="efav-toggle" title="仅显示带备注的作品——作品本身（详情页番号旁「備註」按钮）或其演员/片商/系列带备注即命中；勾选后下方候选随之联动"><input type="checkbox" id="efav-notes-only"> 只看有备注</label>' +
           '<label class="efav-toggle" title="只显示想看的作品（JAVDB 标记状态；与「看過」同开为并集）；勾选后下方候选随之联动"><input type="checkbox" id="efav-review-wanted"> 想看</label>' +
           '<label class="efav-toggle" title="只显示看過的作品（与「想看」同开为并集）；勾选后下方候选随之联动"><input type="checkbox" id="efav-review-watched"> 看過</label>' +
-          '<label class="efav-toggle" title="查看仅有元数据纠错、无清单且无想看/看过标记的受保护作品；勾选后下方候选随之联动"><input type="checkbox" id="efav-custom-meta-only"> 仅纠错记录</label>' +
+          '<label class="efav-toggle" title="仅显示带有自定义元数据纠错的作品（包含已收藏及仅纠错未收藏的受保护记录）；勾选后下方候选随之联动"><input type="checkbox" id="efav-custom-meta-only"> 仅纠错记录</label>' +
           '</div>'));
         toggleBar.appendChild(h('<div class="efav-filter-toggles">' +
           '<span class="efav-toggle efav-recent">最近发行' +
@@ -31542,7 +31543,16 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     let observer = null;
 
     function isActive() {
-      return !!(enabled && isPluginEnabled('javdbAppCover'));
+      if (!isPluginEnabled('javdbAppCover')) return false;
+      if (enabled) return true;
+      try {
+        // 首次安装（未写入过皮肤开关键与本插件开关）保持零原生 DOM 侵入；
+        // 已使用过皮肤或主动操作过本开关后，关闭皮肤回到原生样式时仍持续替换无水印封面。
+        return localStorage.getItem(STORAGE_KEY) !== null ||
+               localStorage.getItem('javdb_plugin_javdbAppCover') !== null;
+      } catch (e) {
+        return false;
+      }
     }
 
     function isBlocked(appUrl) {
@@ -39408,7 +39418,10 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     }
     try { abortPlaySiteProbes(); } catch (e) {}
     if (typeof JavdbAppCoverService !== 'undefined') {
-      try { JavdbAppCoverService.stop(); } catch (e) {}
+      try {
+        if (JavdbAppCoverService.isActive && JavdbAppCoverService.isActive()) JavdbAppCoverService.sync();
+        else JavdbAppCoverService.stop();
+      } catch (e) {}
     }
     if (typeof DetailVideoPreview !== 'undefined') {
       try {
@@ -40086,10 +40099,11 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
             } catch (e) {}
           }
         } else {
-          // 关闭态零原生 DOM 修改，仅保留静默数据采集
+          // 关闭态仅保留静默数据采集及已登记例外的无水印封面（非首装且插件开启时）
           if (isDetailPage()) {
             try { FAV.passiveCollect(); } catch (e) {}
           }
+          try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
         }
         // 进入「我的清单」页（/users/lists）：轻量同步清单元数据
         if (/^\/users\/lists(\/|\?|$)/.test(location.pathname + location.search)) {
@@ -40167,6 +40181,8 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     if (enabled) {
       try { syncQuickStatusPreviewUI(); } catch (e) {}
       try { startDetailFilterBtnWatcher(); } catch (e) { log('实体筛选按钮监听启动失败: ' + (e && e.message || e)); }
+    } else {
+      try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
     }
   }
 
