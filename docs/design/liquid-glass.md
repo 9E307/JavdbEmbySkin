@@ -47,7 +47,7 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 |---|---|
 | 创建 | `apply`、新增节点观察器或业务调用 `ensureApplied` 进入 `makeEntry`；SVG 与 registry 先建立，`buildMap` 失败后若 W/H 仍为零，会在下一帧校验宿主仍在文档中后重试一次。 |
 | 同一宿主再次命中 | `makeEntry` 与 `ensureApplied` 均以 `e.el === el` 去重，避免重复建 SVG。 |
-| 尺寸变化 | 已有身份仅在取整后的 W/H 均大于 10 且有变化时重建。观察器的 class/style 回调与 150ms resize 防抖都走这一原则，避免内联 style 反向触发无限重建。 |
+| 尺寸变化 | 已有身份仅在取整后的 W/H 均大于 10 且有变化时重建。`MutationObserver` 仅监听 `class` 与 `childList`，目标尺寸变化统一由共享 `ResizeObserver`（`requestAnimationFrame` 合批）与 150ms resize 防抖复查，避免内联 `style` 写入反向触发观察器回调。 |
 | 宿主被移除 | 观察器的 `childList` 分支在检测到 `removedNodes` 时触发 `pruneDisconnected`，`setAmp` / `onScrollInvalidate` / `resize` / `refresh` 也先清理脱离文档的条目，成对移除独立 SVG、清理内联滤镜并移出 `registry`。 |
 | 列表或详情局部重建 | 新宿主会得到新身份与新 SVG；被替换的旧宿主随 `removedNodes` 触发回收，不再累积僵尸条目。 |
 | 全量 `applySettings` | 末尾调用 `applyStyleTheme`；风格未变化且液态玻璃已就绪（`LiquidGlass.isActive()`）时仅同步折射振幅，不弹风格遮罩、不触发全量清空重建。 |
@@ -59,7 +59,7 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 ## 五、样式归属与滚动序列
 
 `updateScale` 的普通档对未列入特殊选择器的目标写 `blur(0.25px)`，用于保留背景连续性；`isTranslucentPanel` 包含 `#emby-drawer`、`.jhs-qs-popover`、`#emby-detail-video-pop` 与 `#jdbe-preview-modal .pm-top-bar / .pm-sites-bar`，写 `blur(1.6px)` 以加强背景分离。
-`isHeavyPanel` 当前覆盖 `.emby-play-menu`、`.jhs-settings-dialog`、`#emby-settings-panel`、`.efav-modal`、`.efav-panel`、`.efav-scope-menu`、`.efav-lists-menu`、`.emby-hd-trailer-card`、`.jhs-whatslink-modal` 与 `#emby-note-tip`，写 `blur(14px)` 服务重文字场景。三档是背景处理目的，不是所有海报、主题和浏览器下的可读性保证。
+`isHeavyPanel` 当前覆盖 `.emby-play-menu`、`.jhs-settings-dialog`、`#emby-settings-panel`、`#top250-login-modal > div`、`.efav-modal`、`.efav-panel`、`.efav-scope-menu`、`.efav-lists-menu`、`.emby-hd-trailer-card`、`.jhs-whatslink-modal` 与 `#emby-note-tip`，写 `blur(14px)` 服务重文字场景。三档是背景处理目的，不是所有海报、主题和浏览器下的可读性保证。
 `#efav-gallery-collect` 虽提供完整的经典/毛玻璃/液态玻璃 CSS 视觉适配，但因其在 Fancybox 全屏模式下会跨父容器迁移至 `document.fullscreenElement`（Top Layer），刻意不登记到 `TARGETS` 生成外部 SVG 滤镜，避免全屏切换时滤镜引用失效；`.emby-hd-trailer-card` 内部的 `.emby-hd-trailer-diag-bar` 在液态玻璃下显式置为 `backdrop-filter: none`，避免父子双重嵌套折射。
 这些内联值会覆盖样式表里同类基础 blur/saturate；静态渐变底色、半透明衬底、inset 高光、顶部亮条和局部高对比 `text-shadow` 不会被它替代。
 特别是 `.jhs-item-name`、`.jhs-item-desc`、`.jhs-qs-*` 等文本阴影只作用于既有选择器，不能外推为全局文字对比度机制。
@@ -75,7 +75,7 @@ Canvas 初始化为中性 RGBA `(128,128,0,255)`；仅当距离 `d` 落在 `[-be
 滤镜通过本 document 的 `#filterId` 引用挂到 `body` 的 SVG。普通 iframe 有独立 document，不能共享父文档这些定义；把宿主或 SVG 跨 document 搬移前必须重新建立引用关系。
 `buildMap` 的 `createImageData`、双重像素循环、倒角法线计算、`putImageData` 与 `toDataURL()` 都在主线程产生实际 CPU、分配及字符串成本；地图是程序生成的 raster，不是零成本 GPU 素材。
 `apply` 的成本主要来自全目标地图与 Data URI 重建；`setAmp` 只遍历整个 registry 更新 scale 和内联滤镜，不重算地图，但条目多时仍有 DOM 写入与后续渲染成本。
-resize 以 150ms 防抖限制测量和变化条目重建，style/class 观察器则通过身份去重与尺寸相等短路来避免回环；两者都不等于没有成本。
+resize 以 150ms 防抖限制测量和变化条目重建，目标尺寸监控走共享 `ResizeObserver` 并以 `requestAnimationFrame` 合批，`MutationObserver` 仅观察 `class` 与 `childList` 并通过身份去重与尺寸相等短路避免回环；两者都不等于没有成本。
 滚动路径的成本由 rAF 合帧、50ms 更新门槛和仅限两条栏的写入分配；提高 `feDisp.scale` 只是改变位移参数，既不替代上述工作，也不意味着 GPU 渲染免费。
 
 ## 七、最小人工验证

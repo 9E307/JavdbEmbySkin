@@ -103,7 +103,7 @@
 - **IDB-OPEN-RESET**：`dbOpen` 在打开失败、超时或连接关闭时清空 `favDbPromise`，收到 `onversionchange` 时关闭连接；`req.onsuccess` 开头先检查 `settled`，超时转入重试后迟到的旧连接必须立即 `idb.close()` 并返回，不绑定监听也不调用 `clearFavDbError`。否则后续调用永久拿到已 reject 的 Promise，或其他标签页的升级和删库一直被阻塞、迟到旧连接泄漏并清空在用连接。
 - **IDB-WRITE-TX-COMPLETE**：所有读写路径（单条经 `dbWriteTx`，批量经 `dbBulkWrite` / `dbReplaceLists` / `dbClearNotes`、`clearAll` 单事务六表原子清空，以及 `javdb_top250_cache` 的写/删事务）须等待 `tx.oncomplete` 后 resolve 并在 `tx.onerror` / `tx.onabort` 时 reject；`runIntegrityCheck` 须覆盖 `FAV_STORES_META` 全部六个仓库（含 `notes`）；`FAV.getAll` 读取异常须保留 `.error` 字段，`FAVUI.reload` 遇错保留旧 `cache` 并渲染可重试错误态且跳过孤儿清洗。否则事务提交期中止会误报成功、永久挂起、半清空，或将读取失败误渲染为「尚无数据」诱导用户重同步。
 - **CACHE-SUCCESS-ONLY**：持久化缓存（`javdb_top250_cache`、`meta` 里的剧照嗅探缓存和 Gfriends 头像索引）只写成功结果，失败和空结果只留在会话内存。否则一次偶发的网络失败会被当作有效结果缓存数天。
-- **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbPutGalleries` / `dbDeleteGallery` / `dbClearGallery` 维护 `collectedSet` 并记录单调 `galleryMutationSeq` 与有序操作日志，`_gallerySyncFromRows` 按读前序号重放并发变更或重读，防止全量只读覆盖增量写），并派发 `emby-fav-changed`；画廊与备注持久化成功后同时经 `BroadcastChannel`（`javdb_emby_fav_sync`）向同源其他标签页广播变更以刷新内存镜像与界面。否则界面显示旧状态、跨标签页不同步，迟到的全量读会覆盖刚收藏的画廊项，或显示一个实际没有写进库的状态。
+- **FAV-PERSIST-THEN-MIRROR**：修改用户数据时先持久化，成功后再更新内存镜像（画廊收藏经包装后的 `dbPutGallery` / `dbPutGalleries` / `dbDeleteGallery` / `dbClearGallery` 维护 `collectedSet` 并记录单调 `galleryMutationSeq` 与有序操作日志，`_gallerySyncFromRows` 按读前序号重放并发变更或重读，防止全量只读覆盖增量写），并派发 `emby-fav-changed`；作品、清单、画廊与备注持久化成功后同时经 `BroadcastChannel`（`javdb_emby_fav_sync`）向同源其他标签页广播变更以刷新内存镜像与界面（`FAVUI` 对少量单番号变更优先增量补丁）。否则界面显示旧状态、跨标签页不同步，迟到的全量读会覆盖刚收藏的画廊项，或显示一个实际没有写进库的状态。
 - **MEMCACHE-CAPPED**：长会话的内存缓存经 `memCacheSetCapped` 设上限。否则无限滚动浏览几千张卡片后，内存持续增长。
 - **GROWING-DATA-IN-IDB**：随数据量增长的新数据放 IndexedDB，不放 `localStorage`。否则超出配额后写入静默失败，数据丢失，每次读写还会阻塞主线程。
 - **DESTRUCTIVE-OPS-USER-CONFIRM**：`clearAll`、覆盖导入与手动执行的 `indexedDB.deleteDatabase('javdb_emby_fav')` 只能由用户确认或显式在控制台触发，不得在脚本中提供自动删库流程或向页面挂载一键删库函数。否则只存在本地的纠错、备注、画廊收藏会丢失，同步清单也拉不回来。（[ADR-0038](docs/adr/0038-expose-fav-to-page-console.md)）
@@ -147,7 +147,7 @@
 - **SELF-HEAL-USER-TRIGGERED**：批量云端自愈 `runBatchCloudCheck` 只能由用户点击 `#btn-meta-cloud-sync` 触发，不做后台巡检。否则后台逐条请求详情页，污染账号。
 - **AUTO-DELETE-ALL-EMPTY**：自动删除作品记录前必须确认 `listIds`、`reviewStatus`、`customMeta`、作品备注四项全空，备注用 `hasWorkNote` / `workNoteCodeSet` 同时查 `notes` 表和旧版 `m.notes`；自动 `dbPurgeOrphanMovies()` 在任何登录态下都只清理这四项全空的纯孤儿，唯一例外是设置中心 `#btn-data-purge` 手动触发（`cleanUnlinkedStatus: true`）且登录态为 `'out'` 或 `'in'` 加用户确认时才清理无清单的标记记录。漏查任何一项或自动清掉无清单标记都会在会话过期时删掉用户资产。（[ADR-0041](docs/adr/0041-orphan-purge-exemptions.md)）
 - **NOTE-READ-FAIL-KEEP**：备注读取失败时按「有备注」处理（`hasWorkNote` 返回真），批量路径（`dbPurgeOrphanMovies`、`runSync`、`syncReviewStatus`）放弃本次删除。否则一次 IndexedDB 读取失败就会变成批量误删。
-- **DELETE-RECHECK-LATEST**：全部单条写入与删除路径（`handleReviewWrite`、`runPassiveCollect`、经 `applyAndCommitListChange` 提交的三条清单写路径、`runComplete`/`applyDetail`、`fetchAndSaveDetail` 与 `runBatchCloudCheck`）在跨网络或异步校验写库与 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录，并以 `latest` 为写回基底（`handleReviewWrite` 仅局部写入本次变更字段，不合并旧快照）；`handleListWrite`、`handleModalListCheck`、`syncWithSaveListModal` 与 `handleReviewWrite` 通过 `enqueueMovieWrite` 按番号串行队列化执行，并折叠排队中的重复弹窗校准；`dbPurgeOrphanMovies` 扫描候选后须在单次 `['movies', 'notes']` 读写事务内同步复核保留条件与备注再删除。否则滞后快照或弹窗/定时器并发会覆盖并发新增的资产、误删刚加备注或清单的作品，或复活已删记录。
+- **DELETE-RECHECK-LATEST**：全部单条写入与删除路径（`handleReviewWrite`、`runPassiveCollect`、经 `applyAndCommitListChange` 提交的三条清单写路径、`runComplete`/`applyDetail`、以及收敛至 `FAV.mutateMovie` 的 `updateCoverReviewStatus`、`fetchAndSaveDetail`、`setupDetailMetaEditor.saveMovieRecord`、`renderFullMetaCorrectList` 单条清除、`runBatchCloudCheck` 与 `syncTop250Details`）在跨网络或异步校验写库与 `dbDeleteMovie` 前须重新 `dbGetMovie` 复核最新记录，并以 `latest` 为写回基底（`handleReviewWrite` 仅局部写入本次变更字段，不合并旧快照）；单条写入均通过 `enqueueMovieWrite` 按番号串行队列化执行，并折叠排队中的重复弹窗校准；`dbPurgeOrphanMovies` 扫描候选后须在单次 `['movies', 'notes']` 读写事务内同步复核保留条件与备注再删除。否则滞后快照或弹窗/定时器并发会覆盖并发新增的资产、误删刚加备注或清单的作品，或复活已删记录。
 - **DETAIL-HREF-GUARD**：写入或复用 `detailHref`（含 `applyAndCommitListChange`、`runPassiveCollect`、`handleReviewWrite` 与远程拉取回填）必须经 `isValidDetailHref` 校验为当前番号对应 `/v/{slug}`，旧记录缺失有效路径时先经 `resolveDetailHrefByCode` 解析。否则错误路径或外链混入后无法同步与跳回详情页。
 - **PASSIVE-DIFF-NONEMPTY**：`diffDetail` 在页面解析出非空 `actors` 或 `categories` 时须比对演员改名及键值集合增删，并与 `fillDetailFromPage` 非空覆盖契约一致。否则官方改名或增删标签/演员时 `runPassiveCollect` 提前返回，官方元数据长期停在旧值。
 - **ORPHAN-PURGE-BREAKDOWN**：`dbPurgeOrphanMovies` 始终保护含 `customMeta` 或备注的记录，未开启 `cleanUnlinkedStatus` 或登录态不明确时仅清理纯孤儿，并返回 `{ total, pureOrphans, unlinkedStatus }` 明细对象。否则会话过期或未判定登录态时会误删仅带标记藏品，调用方也无法区分展示清理构成。
@@ -164,7 +164,7 @@
 ### 云端备份与合并导入
 
 - **MERGE-NO-DELETE**：云端「恢复导入」必须调用合并模式（确认文案说明不删本地记录），合并模式不得删除本地记录或清空任何仓库。否则一次恢复或误点就会抹掉只存在于本设备的数据。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
-- **MERGE-PROTECTED-FIELDS**：无论哪方成为基底，都必须回填受保护字段表中的全部字段（`listIds`、`customMeta`、`userScore`、`views`、`reviewStatus`、`reviewSyncedAt`、`reviewId`、旧版 `notes`、`customCover`）。否则落败方的用户资产会随整条记录一起丢失，或丢失 `reviewId` 导致快捷修改评分触发 422。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
+- **MERGE-PROTECTED-FIELDS**：无论哪方成为基底，都必须回填受保护字段表中的全部字段（`listIds`、`customMeta`、`userScore`、`views`、`reviewStatus`、`reviewSyncedAt`、`reviewId`、旧版 `notes`、`customCover`、`awards`、`awardsChecked`、`listSyncedAt`、`updatedAt`）。否则落败方的用户资产会随整条记录一起丢失，或丢失 `reviewId` 导致快捷修改评分触发 422、丢失榜单荣誉与时间戳。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-LISTIDS-UNION**：合并时 `listIds` 必须取两边并集。否则作品会从另一端加入的清单中消失，失去归属的记录还可能被孤儿清洗删除。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-META-NOTES-TS**：`customMeta` 按自身 `updatedAt` 取新（相等保留本地）而不跟随记录级胜者，`notes` 表按 `updatedAt` 比较（本地严格更新才保留本地）而不整批覆盖。否则旧快照或旧备份会覆盖用户较新的纠错和备注。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-VIEWS-MAX**：合并时 `views` 取两边最大值。否则浏览次数在导入后倒退。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
@@ -186,7 +186,7 @@
 - **BACKUP-NO-PROTO-KEYS**：以备份内容为键的字典用 `Object.create(null)`，遍历备份对象的键时跳过 `__proto__`、`constructor`、`prototype`。否则恶意备份能污染 `Object` 原型。
 - **BACKUP-CRED-NONEMPTY**：`restoreAllConfig` 只用非空字符串覆盖 `auth`、`signature`、`webdav.pass`、`git.token` 与 `dmmApi`（`apiId` / `affiliateId`）。否则不含凭据的备份会清空本机凭据。
 - **CRED-INPUT-PURGE-MARK**：脚本清空凭据框只用 `markCredPurged`，取值用 `credInputValue`，回填用 `fillCredInput`，保存时跳过带 `data-purged` 的框。否则清空后的空框被当成用户输入保存，已存凭据被抹掉。
-- **CRED-INPUT-PURGE-TIMING**：新增的凭据输入框（含 `#dmm-api-id`、`#dmm-affiliate-id`）要加进 `purgeCredentialsFromDOM` 的 id 列表，设置面板里的还要加进 `closeSettingsPanel` 的清空调用。否则关闭面板、`beforeunload` 或搜索提交后凭据仍常驻 DOM，密码管理器会提示保存或自动填充。
+- **CRED-INPUT-PURGE-TIMING**：新增的凭据输入框（含 `#dmm-api-id`、`#dmm-affiliate-id`、`#t250-token-input`）要加进 `purgeCredentialsFromDOM` 的 id 列表，设置面板里的还要加进 `closeSettingsPanel` 的清空调用，`#top250-login-modal` 关闭与卸载时同样清空输入并解绑键盘监听。否则关闭面板、`beforeunload` 或搜索提交后凭据仍常驻 DOM，密码管理器会提示保存或自动填充。
 - **TOP250-LOGIN-NO-PERSIST**：`#top250-login-modal` 的账号密码只交给 `loginAccount` 的这一次请求，只保存返回的令牌。否则 JAVDB 账号密码以明文留在本地。
 
 ## 三、JAVDB 账号、同步与榜单
@@ -375,7 +375,7 @@
 - **LIQUIDGLASS-SCROLL-JITTER**：不得删除 `onScrollInvalidate` 对 `#emby-topbar` 和显示中的 `#emby-compact-bar` 的 `saturate()` 微抖动，也不得把这两条栏的内联 `backdrop-filter` 改成固定字符串。否则 Chromium 复用合成缓存，滚动时透镜里的画面停在旧帧。（[ADR-0003](docs/adr/0003-liquid-glass-svg-displacement.md)）
 - **LIQUIDGLASS-AMP-CLAMP**：折射强度只经 `LiquidGlass.setAmp` 写入并钳位到 [0, 0.44]，`updateScale` 计算的 `scale` 必须保留按元素半短边的上限。否则边缘位移超出元素尺寸，采样到元素以外，图像被拉伸并露底。
 - **LIQUIDGLASS-CLEAR-ON-EXIT**：离开液态玻璃时必须调用 `LiquidGlass.clear()`：`applyStyleTheme` 切到经典或毛玻璃时，以及 `removeEmbyDOM` 关闭皮肤时；宿主脱离文档时由 `pruneDisconnected` 同步清理对应 SVG 与条目。否则 SVG、观察器和内联 `backdrop-filter` 残留，内联值压过其他风格的样式，关闭皮肤后原生页面不能复原。
-- **LIQUIDGLASS-REBUILD-ON-RESIZE**：`ensureApplied` 对已登记的元素只能在宽高变化时调用 `buildMap` 重建；`applyStyleTheme` 在风格未变化且液态玻璃已就绪时不得清空重建或重弹切换遮罩。`updateScale` 写入的内联 `style` 会再次触发 `LiquidGlass` 观察器的 `style` 属性回调，无条件重建会形成无限循环或拖动非风格设置时反复全量重绘。
+- **LIQUIDGLASS-REBUILD-ON-RESIZE**：`ensureApplied` 对已登记的元素只能在宽高变化时调用 `buildMap` 重建；`LiquidGlass` 仅通过 `MutationObserver` 监听 `class` 与 `childList`（不监听 `style`），元素尺寸变化统一经共享 `ResizeObserver` 按 `requestAnimationFrame` 合批复查；`applyStyleTheme` 在风格未变化且液态玻璃已就绪时不得清空重建或重弹切换遮罩。否则内联 `style` 写入会反向触发回调形成循环，或在拖动非风格设置时反复全量重绘。
 
 ### 布局引擎与原生网格恢复
 

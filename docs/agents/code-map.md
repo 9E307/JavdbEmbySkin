@@ -89,9 +89,9 @@
 
 - 职责：脚本的整体形态：元数据块（含 `@noframes` 与 `@grant unsafeWindow`）、顶层窗口 `window.top !== window.self` 守卫、早期主机名与鉴权路由守卫、顶层 IIFE 内的模块布局、可选功能注册、版本号与更新检查、入口初始化。
 - 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`Emby 设计令牌与皮肤 CSS`、`关于与说明模块`、`初始化入口`
-- 关键标识符：`init`、`VERSION`、`PLUGIN_REGISTRY`、`isPluginEnabled`、`setPluginEnabled`、`log`、`buildEmbyCSS`、`compareSemver`、`checkAboutVersionUpdate`、`ensureFontLinks`、`loadHlsClass`、`HLS_CDN_URL`
+- 关键标识符：`init`、`VERSION`、`PLUGIN_REGISTRY`、`isPluginEnabled`、`setPluginEnabled`、`applyPluginRuntime`、`log`、`buildEmbyCSS`、`compareSemver`、`checkAboutVersionUpdate`、`syncRecentChangelogOnline`、`ensureFontLinks`、`loadHlsClass`、`HLS_CDN_URL`
 - 存储：`localStorage` 的插件开关 `javdb_plugin_{id}`
-- 联动：`@version` 与 `VERSION` 的回退值；新增可选功能时同改 `PLUGIN_REGISTRY` 和 `setPluginEnabled` 里的即时生效分支；新增跨域目标时补 `@connect`；`FAVUI` 模块末尾向 `window` / `unsafeWindow` 暴露 `FAV`、`FAVUI` 的赋值。
+- 联动：`@version` 与 `VERSION` 的回退值；新增可选功能时同改 `PLUGIN_REGISTRY` 和 `applyPluginRuntime`（由 `setPluginEnabled` 与 `resetAllSettings` 调用）里的即时生效分支；新增跨域目标时补 `@connect`；`FAVUI` 模块末尾向 `window` / `unsafeWindow` 暴露 `FAV`、`FAVUI` 的赋值；字体仅异步注入 `Material Symbols Outlined`（`#emby-font-mso`）。
 - 决策：[ADR-0001](../adr/0001-single-file-no-build.md)、[ADR-0038](../adr/0038-expose-fav-to-page-console.md)。
 - 外部服务：`update.greasyfork.org`、`testingcf.jsdelivr.net`、`raw.githubusercontent.com`、`api.github.com`、`fonts.googleapis.com`、`fonts.gstatic.com`。
 
@@ -99,9 +99,9 @@
 
 - 职责：收藏库 IndexedDB 的连接、结构升级、批量读写与清库，榜单缓存库，以及各模块的内存镜像和会话缓存上限。
 - 入口：`FAV —— 收藏夹数据模块`、`FAVUI —— 收藏夹界面模块`、`TOP250 与热播榜单管理器 (Top250ViewManager)`
-- 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`FAV_STORES_META`、`getStoreSummaryText`、`dbWriteTx`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`dbDeleteMeta`、`getAll`、`collectedSet`、`getGalleryState`、`ensureGalleryReady`、`broadcastFavSync`、`favSyncChannel`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`
+- 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`FAV_STORES_META`、`getStoreSummaryText`、`dbWriteTx`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`dbDeleteMeta`、`mutateMovie`、`getAll`、`collectedSet`、`getGalleryState`、`ensureGalleryReady`、`broadcastFavSync`、`favSyncChannel`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`
 - 存储：IndexedDB `javdb_emby_fav`（仓库 `lists`、`movies`、`meta`、`actorGenders`、`gallery`、`notes`；`meta` 里有 `lastFullSync`、`lastImgHost`、`fav_actresses`、`jhs_prev_` 前缀的剧照缓存和 Gfriends 头像索引）；IndexedDB `javdb_top250_cache`（仓库 `cache_items`，键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；`localStorage` 的 `javdbEmbyConcurrency`；跨标签页同步频道 `BroadcastChannel('javdb_emby_fav_sync')`
-- 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`FAV_STORES_META`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`（设置面板 `#panel-data`、`#btn-data-clear` 与 `doImport` 通过 `getStoreSummaryText` 共用仓库清单）；写用户数据后仅在 `document` 派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册防抖监听调用 `reload`；画廊与备注写入成功后经 `broadcastFavSync` 广播同源其他标签页，触发 `emby-gallery-changed` / `emby-notes-changed` 刷新内存镜像与界面（`emby-notes-changed` 监听按 `enabled` 门控）。
+- 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`FAV_STORES_META`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`（设置面板 `#panel-data`、`#btn-data-clear` 与 `doImport` 通过 `getStoreSummaryText` 共用仓库清单）；写用户数据后仅在 `document` 派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册防抖监听（少量单番号更新经 `applyIncrementalMoviePatch` 增量补丁，否则调用 `reload`）；作品、清单、画廊与备注写入成功后经 `broadcastFavSync` 广播同源其他标签页，触发 `emby-fav-changed` / `emby-gallery-changed` / `emby-notes-changed` 刷新内存镜像与界面（监听均按 `enabled` 门控）。
 - 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)、[ADR-0038](../adr/0038-expose-fav-to-page-console.md)。
 
 #### 网络调度层
@@ -244,8 +244,8 @@
 - 联动：
   - 关闭态清单（OFF-STATE-FEATURE-REGISTER）：严格执行关闭态零原生 DOM 改动与零导航拦截（仅注入左下角切换开关 `#javdb-emby-toggle` 及其样式 `#javdb-emby-toggle-css`）。关闭态仅运行不触及原生 DOM、不改写跳转且不弹出 UI 提示（`showToast` 门控于 `enabled`）的后台采集与同步钩子：`FAV.passiveCollect`、`FAV.installListIntercept`、`FAV.syncListMeta`、`FavoriteActressManager` 的 `ensureLoaded`、`harvestFromDoc`、`autoHarvestActorPage`、`autoSync`；另有两项已登记例外：① 关闭态续行例外：`JavdbAppCoverService` 在非首次安装（`STORAGE_KEY` 或 `javdb_plugin_javdbAppCover` 非空）且 `javdbAppCover` 开启时继续于非鉴权原生页面替换无水印封面（`init`、`checkRouteChange`、`removeEmbyDOM` 均调 `sync()`）；② 运行时关闭例外（#72）：关闭皮肤前由 `InfiniteScrollManager` 已追加进原生 `.movie-list` 的跨页卡片及替换后的分页条保持留在页面直到下次刷新或换页（`removeEmbyDOM` 调用 `InfiniteScrollManager.stop()` 立即停止后续加载）。`sanitizeSearchInputs`、`ensureImageNoReferrer`、`startAgeGate`/`tryAgeGate`、`injectMagnetVerifyButtons`、`LtxViewManager`、`ReviewListInfiniteManager`、`autoBlockJavdbTranslate`、`Top250ViewManager.hookNativePage`、顶层 `/plans` 守卫、`bindRankingClickGuard`、`FAVUI.initGalleryCollect` 与 `GfriendsAvatarService.ensureLoaded` 均只在皮肤开启时激活。
   - 鉴权路由守卫在 IIFE 开头、所有注入之前（Rails 会话、登出与 CSRF/Referer）；开关过程和关闭复原走 `applySkin` 与 `removeEmbyDOM`，`#emby-search-modal` 在后者的移除列表里（皮肤生命周期）。
-  - 新增脚本自建搜索框时，同步 `sanitizeSearchInputs` 的选择器；现有的是 `FAVUI.mount` 的收藏夹工具栏、`openFilterModal` 的 `.dim-search-inp`、`openActorSearchPopover` 的 `#actor-search-inp`、`buildFullSettingsDialog` 的 `#meta-correct-search`。
-  - 新增凭据框时，同步 `purgeCredentialsFromDOM` 的 id 列表和 `closeSettingsPanel`（凭据与备份安全）；现有的是 `#wd-user`、`#wd-pass`、`#git-token`、`#dmm-api-id`、`#dmm-affiliate-id`、`#t250-login-user`、`#t250-login-pass`。
+  - 新增脚本自建搜索框时，同步 `sanitizeSearchInputs` 的选择器；现有的是 `FAVUI.mount` 的收藏夹工具栏、`openFilterModal` 的 `.dim-search-inp`、`openActorSearchPopover` 的 `#actor-search-inp`、`buildFullSettingsDialog` 的 `#meta-correct-search` 与画廊工具栏的 `input[name="gallery_filter"]`。
+  - 新增凭据框时，同步 `purgeCredentialsFromDOM` 的 id 列表和 `closeSettingsPanel`（凭据与备份安全）；现有的是 `#wd-user`、`#wd-pass`、`#git-token`、`#dmm-api-id`、`#dmm-affiliate-id`、`#t250-login-user`、`#t250-login-pass`、`#t250-token-input`。
   - 右键切换风格调用 `applyStyleTheme`、`syncSettingsControls`（视觉风格）。
 - 决策：[ADR-0017](../adr/0017-skin-opt-in-strict-activation.md)。
 
@@ -278,7 +278,7 @@
 
 - 职责：用覆盖繁中、简中、英文、日文的共享正则和纯函数识别详情页字段、推荐区标题、评分、想看/看过状态和实体页标题，供皮肤渲染、被动采集和筛选入口共用；提供详情页标题翻译。
 - 入口：`多语言 DOM 解析统一助手（兼容 繁中 / 简中 / English / 日本語，见 docs/adr 0018）`、`详情页数据提取与构建`、`FAV —— 收藏夹数据模块`（`parseDetail`、`parseListLink`、`detectPageReviewStatus`）。
-- 关键标识符：`DETAIL_FIELD_RES`、`parseDetailCore`、`findDetailBlock`、`extractDetailLink`、`detailBlockVal`、`favBlockVal`、`extractDetailData`、`FAV.parseDetail`、`parseJavdbRatingText`、`ratingHasScore`、`ratingHasCount`、`detectReviewTitleStatus`、`classifyReviewActionEl`、`detectActiveReviewText`、`REVIEW_ACTIVE_WISHLIST_RE`、`REVIEW_ACTIVE_WATCHED_RE`、`extractMetaLinks`、`DETAIL_ALSO_STARRED_RE`、`DETAIL_YOU_MIGHT_LIKE_RE`、`extractSection`、`hideSection`、`ENTITY_NAME_NOISE`、`ENTITY_DIM_LABELS`、`ENTITY_DIM_PREFIX_RE`、`extractMakerNames`、`translateText`、`syncDetailTranslation`。
+- 关键标识符：`DETAIL_FIELD_RES`、`getDetailMetaPanelScope`、`queryDetailMetaAll`、`queryDetailMetaOne`、`stripPublicReviewHtmlForFallback`、`parseDetailCore`、`findDetailBlock`、`extractDetailLink`、`detailBlockVal`、`favBlockVal`、`extractDetailData`、`FAV.parseDetail`、`parseJavdbRatingText`、`ratingHasScore`、`ratingHasCount`、`detectReviewTitleStatus`、`classifyReviewActionEl`、`detectActiveReviewText`、`REVIEW_ACTIVE_WISHLIST_RE`、`REVIEW_ACTIVE_WATCHED_RE`、`extractMetaLinks`、`DETAIL_ALSO_STARRED_RE`、`DETAIL_YOU_MIGHT_LIKE_RE`、`extractSection`、`hideSection`、`ENTITY_NAME_NOISE`、`ENTITY_DIM_LABELS`、`ENTITY_DIM_PREFIX_RE`、`extractMakerNames`、`translateText`、`syncDetailTranslation`。
 - 设计：`docs/design/native-ui.md`（插入、右侧取景与筛选模型）。
 - 联动：被动采集（`runPassiveCollect`、`diffDetail`、`fillDetailFromPage`）、`updateRelatedSections` 与 `buildRow` 的 `data-related`、`ensureDetailFilterBtn` 与 `FAVUI.filterByDetail`、登录态 `getJavdbLoginState`、账户菜单 `buildAccountMenuHtml` / `inferAcctIcon`、`extractReviewButtons`、元数据 `@connect` 声明。
 - 决策：[ADR-0018](../adr/0018-union-regex-multilingual-parsing.md)。
@@ -369,7 +369,7 @@
 
 - 职责：收藏库的图片字段只存相对路径，渲染时拼上页面探测到的图床域名；把网页封面替换为官方 App 加密图床的无水印原图；用一个全局捕获监听统一处理图片加载失败的降级。
 - 入口：`FAV —— 收藏夹数据模块`（模块内行注释 `图片图床域名抽象（防 JAVDB 换图床导致封面失效）`）、`JAVDB 官方客户端加密图床无水印封面服务 (JavdbAppCoverService)`、`全局图片容错捕获委托 (setupImgFallbackDelegation)`。
-- 关键标识符：`FAV.stripHost`、`FAV.resolveImg`、`FAV.normalizeMovieImgPaths`、`FAV.normalizeGalleryImgPaths`、`FAV.ensureImgHost`、`FAV.detectImgHost`、`FAV.dbDeleteMeta`、`imgHostDetected`、`JavdbAppCoverService`、`toAppCoverUrl`、`isCompleteImage`、`applyBlobToImg`、`restoreAll`、`ensureCompactBar`、`dfPopupShow`、`dfPopupHide`、`handleImgFallback`、`normalizeFallbackImgUrl`、`IMG_FB_MAX_TRIES`、`updateImgServer`。
+- 关键标识符：`FAV.stripHost`、`FAV.resolveImg`、`FAV.normalizeMovieImgPaths`、`FAV.normalizeGalleryImgPaths`、`FAV.ensureImgHost`、`FAV.detectImgHost`、`FAV.dbDeleteMeta`、`imgHostDetected`、`JavdbAppCoverService`、`toAppCoverUrl`、`isCompleteImage`、`applyBlobToImg`、`restoreAll`、`ensureCompactBar`、`dfPopupShow`、`dfPopupHide`、`handleImgFallback`、`resetImgFallbackState`、`normalizeFallbackImgUrl`、`IMG_FB_MAX_TRIES`、`updateImgServer`。
 - 存储：IndexedDB `javdb_emby_fav` 的 `movies`（`coverThumb`、`coverLarge`、`actors[].avatar`、`customMeta.actors.added[].avatar`）、`gallery`（`coverUrl`、`previewUrl`）、`meta` 的 `lastImgHost`；插件开关 `javdbAppCover`（`isPluginEnabled` / `setPluginEnabled`）。
 - 联动：写入收藏库图片字段的代码（`parseListPage`、`FAV.parseDetail`、`syncTop250Details`、`importJSON`、`updateCoverReviewStatus`、`searchJavdbActors`、`openActorSearchPopover`）都要经 `FAV.stripHost`；从页面 DOM 读封面地址的代码（`detectImgHost`、`FAV.parseDetail`、`parseItemsFromDoc`、`curCoverRel`、`dfPopupShow`、`buildDetailRoot`、`ensureCompactBar` 第 4 参数 `coverOrigUrl`）要先读非 `blob:` 的 `data-javdb-app-cover-orig`；详情页 `#emby-detail-bg` 与 `#emby-compact-bar` 海报由 `syncDetailHeroMirrors` 同步；动态聚焦大图由 `upgradePopupImg` 单独升级，切卡时 `dfPopupShow` / `dfPopupHide` 重置陈旧 `dfExpectedCover` 与原图属性；`HdTrailerService` 打开和关闭时分别调用 `pause()`、`resume()`；`removeEmbyDOM` 在 `isActive()` 为真（非首次安装且插件开启）时调用 `sync()` 保持原生封面无水印，否则（或停用 `javdbAppCover` 插件开关时）调用 `stop()` 并在吊销 blob 前还原 `#emby-compact-bar .ecb-poster img` 与 `#emby-df-preview img`；模板里的降级标记 `data-large`、`data-official-avatar`、`data-gfriends-actress`、`data-img-fb-hide` 与受控后继徽章；重设头像地址的 `refreshAllAvatarsUI`。
 - 决策：[ADR-0023](../adr/0023-relative-image-paths.md)。

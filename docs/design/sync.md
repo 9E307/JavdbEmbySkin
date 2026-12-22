@@ -9,7 +9,7 @@
 - 普通看过列表只覆盖“看过”集合，卡片不提供完整的个人评分覆盖。作品没有出现在普通看过列表中，与它没有评分是不同命题；`?star=1..5` 五个分桶都完整后，看过作品未进入任何分桶且记录 `reviewSyncedAt` 不晚于本轮开始，才可作为清除旧分的依据。
 - `runSync` 省略或传入空 `selectedIds` 时覆盖索引中的全部清单；传入选中 id 时只仲裁与选中清单有交集的作品记录，未选清单归属原样保留。清单索引仍整体读取，未选清单的计数和时间沿用本地值。
 - `syncReviewStatus` 分开取得想看、看过普通列表和五个评分分桶。普通列表的完整性控制标记清理，五个分桶的完整性控制缺席评分清理，两者不是一个“同步成功”标志。
-- `runPassiveCollect` 只观察当前详情页的一部已入库作品，不发额外请求，也不枚举账号；只有明确登录且操作区可信时才更新标记，明确没有激活标记与 `.review-title` 时才清除，绝不把单页观察外推为账号全量。
+- `runPassiveCollect` 只观察当前详情页的一部已入库作品，不发额外请求，也不枚举账号；标记状态、个人评分与删除链接查询经 `getDetailMetaPanelScope` / `queryDetailMetaOne` / `queryDetailMetaAll` 限定于元信息面板并排除公开短评区；只有明确登录且操作区可信时才更新标记，明确没有激活标记与 `.review-title` 时才清除，绝不把单页观察外推为账号全量。
 - `FavoriteActressManager.sync` 维护在途单例 `syncPromise`，数据持久化于 IndexedDB `meta.fav_actresses`（通过串行 `writeChain` 在链内重读最新基线并应用增量变更，并由 `resetGen` 在 `resetMemory()` / `reloadFromDb()` 时使旧排队写失效），单页请求带 15 秒 `AbortController` 超时、分页循环带 `visited` URL 去重；仅当遍历完所有分页且 `!lastErr`、未触及页数或回路截断、未触发人数骤降熔断（熔断判定同样以 `!lastErr` 为前提，按纯数值基准 `LAST_ONLINE_COUNT_KEY` 比较；仅当此前 `< 10` 时才信任完整空集以支持真实清空全部关注）时才收敛本地集合并允许将已删除演员转入 `uncollectedStarIds`。中途分页报错且至少完成 1 页时只增量合并并保留基准，首页失败或读/写库校验失败则直接抛错；进程内 `starIdNamesMap` 映射设 1000 条上限并排除纯大写/标题式 ASCII 艺名误判 `starId`，同步返回值明确携带 `complete`、`truncated`、`circuitBroken`、`error` 等状态。
 - 清单轻量同步 `syncListMeta` 与全量同步 `runSync` 通过 `queue.running`、`metaSyncPromise` 与 `listsWriteVersion` 互斥：`runSync` 启动后递增 `listsWriteVersion` 并等待在途 `metaSyncPromise` 退出，`syncListMeta` 在抓取与 `dbPutLists` 写回前校验 `queue.running` 与版本未变化，避免并发读写 `lists` 仓库导致名称或计数回退。
 
@@ -47,7 +47,7 @@ sequenceDiagram
 | 同步期间新写入 | 观察到的新值可合并（`syncReviewStatus` 的 `upsert` 对 `reviewSyncedAt > syncStartAt` 仅刷新列表官方字段并保留本地标记与评分） | `runSync` 对时间戳晚于起点的记录保留受保护清单与跳过删除仲裁；`syncReviewStatus` 清除分支先核对 `reviewSyncedAt <= syncStartAt`；`applyDetail`、`fetchAndSaveDetail`、`runComplete`、`runBatchCloudCheck`、`handleReviewWrite`、`runPassiveCollect` 与 `applyAndCommitListChange` 均在异步/网络边界后重读 `latest`、按起点时间戳保护并发标记并以 `latest` 为基底局部提交；单条清单/弹窗/评价写入经 `enqueueMovieWrite` 按番号串行 | `dbPurgeOrphanMovies` 在 `['movies', 'notes']` 单事务内原子复核备注与归属后再删（其余单条写路径均已完成写前复核） | 时间守卫不是事务锁，也不撤回其他字段写入 |
 | 读取备注失败 | 不提交本轮 `movies` diff | 否 | 否 | `workNoteCodeSet` 异常进入整次中止；单条 `hasWorkNote` 按有备注保护 |
 | 用户取消 | 抓取阶段不写本轮结果 | 抓取阶段禁止 | 抓取阶段禁止 | `ABORT` 在提交本轮结果前中止；索引缓存清理不回滚；进入 diff 或分批写回后取消更不等于回滚 |
-| 旧回包、多标签页 | 已有分支可合并，但无统一新旧仲裁 | 只能依赖各删除分支的既有复核 | 同上 | `queue.running` 仅是本标签页串行；没有跨标签互斥或全局回包代次 |
+| 旧回包、多标签页 | 已有分支可合并，但无统一新旧仲裁 | 只能依赖各删除分支的既有复核 | 同上 | `queue.running` 仅是本标签页串行；没有跨标签互斥或全局回包代次；写库成功后经 `favSyncChannel` 广播 `movie`/`list`/`gallery`/`note` 变更供其他标签页刷新缓存与视图 |
 
 ## 状态量的不同语义
 
