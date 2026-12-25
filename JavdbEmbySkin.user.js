@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.8.13
+// @version      7.8.14
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -302,7 +302,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.13';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.8.14';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -5291,8 +5291,6 @@ html.emby-skin #emby-top250-panel.show,
 html.emby-skin #emby-lucky-panel.show { display:block; }
 html:not(.emby-skin) #emby-top250-panel,
 html:not(.emby-skin) #emby-lucky-panel { display:none !important; }
-html.emby-skin.emby-style-glass #emby-lucky-panel,
-html.emby-skin.emby-style-liquid #emby-lucky-panel { background:transparent !important; }
 
 /* 手氣不錯全屏面板 & 原生 /lucky 路由美化 */
 .lucky-wrap { width:100%; max-width:1400px; margin:0 auto; box-sizing:border-box; }
@@ -5613,6 +5611,7 @@ html.emby-skin #emby-favorites-panel.show > * { position:relative; z-index:1; }
 html.emby-skin #emby-favorites-panel.show > .efav-toolbar { z-index:50; }
 html.emby-skin #emby-favorites-panel.show {
   display:flex; align-items:center; justify-content:center; flex-direction:column;
+  background:var(--e-bg, #14161c);
 }
 #emby-favorites-panel .empty-state {
   color:var(--e-text3); font-size:.95em; text-align:center; padding:2em;
@@ -5642,6 +5641,14 @@ html.emby-skin.emby-fav-view .masonry-list,
 html.emby-skin.emby-fav-view .pagination,
 html.emby-skin.emby-fav-view nav.pagination,
 html.emby-skin.emby-fav-view .section .container > .pagination,
+html.emby-skin.emby-fav-view #emby-detail-root,
+html.emby-skin.emby-fav-view #emby-detail-bg,
+html.emby-skin.emby-fav-view #emby-detail-scrim,
+html.emby-skin.emby-fav-view #emby-compact-bar,
+html.emby-skin.emby-fav-view .video-detail,
+html.emby-skin.emby-fav-view #footer,
+html.emby-skin.emby-fav-view .float-buttons,
+html.emby-skin.emby-fav-view #jhs-infinite-loader,
 html.emby-skin.emby-fav-view .has-text-centered.my-5 { display:none !important; }
 /* 含复合 :not() 的规则单独书写，避免旧内核浏览器不支持 Selectors Level 4 时丢弃整条隐藏规则 */
 html.emby-skin.emby-fav-view .tabs:not(#emby-favorites-panel *):not(#emby-top250-panel *):not(#emby-lucky-panel *) { display:none !important; }
@@ -12337,7 +12344,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     request: function (options) {
       const opts = options || {};
       const dedupeKey = __buildNetDedupeKey(opts);
-      const run = function () { return netTimeoutRace(gmHttpRawRequest(opts), opts.timeout || 15000); };
+      const reqTimeout = (typeof opts.timeout === 'number' && opts.timeout > 0) ? opts.timeout : 15000;
+      const run = function () {
+        return netTimeoutRace(gmHttpRawRequest(Object.assign({}, opts, { timeout: reqTimeout })), reqTimeout + 2000);
+      };
       try {
         if (typeof embyNetRun === 'function') return embyNetRun(dedupeKey, run);
       } catch (e) {}
@@ -12360,7 +12370,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const FAIL_COOLDOWN_KEY = 'jhs_ltx_last_fail_at';
     const RATE_LIMIT_KEY = 'jhs_ltx_rate_limit_at';
     const INDEX_TTL = 6 * 60 * 60 * 1000; // 6 小时自动增量巡检周期
+    const FULL_INDEX_TTL = 7 * 24 * 60 * 60 * 1000; // 7 天周期全量校准（兜底第 16~60 页新标作品）
+    const RECENT_SCAN_MIN_PAGES = 6; // 常规巡检最少覆盖前 6 页近期发行窗，越过第 1 页预售片
     const FAIL_COOLDOWN = 15 * 60 * 1000; // 异常或未登录拦截 15 分钟冷却
+    const LTX_TOKEN_RE = /(?:^|[^a-z0-9])ltx(?:$|[^a-z0-9])/i;
     let cacheMem = null;
     let syncPromise = null;
     let idleTimer = 0;
@@ -12399,6 +12412,35 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return String(v || '').replace(/\s+/g, '').toUpperCase();
     }
 
+    function extractSlug(href) {
+      const m = String(href || '').match(/\/v\/([^\/?#]+)/);
+      return m ? m[1] : '';
+    }
+
+    function isExplicitLtxText(txt) {
+      return LTX_TOKEN_RE.test(String(txt || ''));
+    }
+
+    function isLtxCategoryItem(cat) {
+      if (!cat) return false;
+      if (typeof cat === 'string') return isExplicitLtxText(cat) || /ltx破解/i.test(cat);
+      const href = String(cat.href || '');
+      const text = String(cat.text || '');
+      return /[?&]c7=390(?:&|$)/.test(href) || isExplicitLtxText(text) || /ltx破解/i.test(text);
+    }
+
+    function hasLtxCategory(movie) {
+      if (!movie || typeof movie !== 'object') return false;
+      let target = movie;
+      try {
+        if (typeof FAV !== 'undefined' && FAV && typeof FAV.getEffectiveMovie === 'function') {
+          target = FAV.getEffectiveMovie(movie) || movie;
+        }
+      } catch (e) {}
+      const cats = Array.isArray(target.categories) ? target.categories : [];
+      return cats.some(isLtxCategoryItem);
+    }
+
     function getTagUrl() {
       return location.origin + TAG_PATH;
     }
@@ -12434,13 +12476,19 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (!raw) return null;
         const o = JSON.parse(raw);
         if (!o || !Array.isArray(o.ids)) return null;
+        const ts = Number(o.ts) || 0;
+        const needsFull = !!o.needsFull;
+        const fullTs = (typeof o.fullTs === 'number' && o.fullTs >= 0) ? o.fullTs : (ts > 0 && !needsFull ? ts : 0);
+        const tagCount = (typeof o.tagCount === 'number' && o.tagCount >= 0) ? o.tagCount : 0;
         cacheMem = {
-          ts: Number(o.ts) || 0,
+          ts: ts,
+          fullTs: fullTs,
+          tagCount: tagCount,
           ids: new Set(o.ids),
           codes: new Set(o.codes || []),
           head: Array.isArray(o.head) ? o.head : [],
           recent: Array.isArray(o.recent) ? o.recent : [],
-          needsFull: !!o.needsFull
+          needsFull: needsFull
         };
         return cacheMem;
       } catch (e) {
@@ -12448,9 +12496,16 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
     }
 
-    function writeIndex(ids, codes, head, recent, customTs, needsFull) {
+    function writeIndex(ids, codes, head, recent, customTs, needsFull, extra) {
+      const ts = (typeof customTs === 'number') ? customTs : Date.now();
+      const prevFullTs = (cacheMem && typeof cacheMem.fullTs === 'number') ? cacheMem.fullTs : 0;
+      const prevTagCount = (cacheMem && typeof cacheMem.tagCount === 'number') ? cacheMem.tagCount : 0;
+      const fullTs = (extra && typeof extra.fullTs === 'number') ? extra.fullTs : (ts === 0 ? 0 : prevFullTs);
+      const tagCount = (extra && typeof extra.tagCount === 'number') ? extra.tagCount : prevTagCount;
       const payload = {
-        ts: (typeof customTs === 'number') ? customTs : Date.now(),
+        ts: ts,
+        fullTs: fullTs,
+        tagCount: tagCount,
         ids: Array.from(ids),
         codes: Array.from(codes),
         head: Array.isArray(head) ? head.slice(0, 30) : [],
@@ -12472,6 +12527,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       cacheMem = {
         ts: payload.ts,
+        fullTs: payload.fullTs,
+        tagCount: payload.tagCount,
         ids: new Set(payload.ids),
         codes: new Set(payload.codes),
         head: payload.head,
@@ -12613,8 +12670,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       const hasExistingCache = !!(cached && cached.ids && cached.ids.size > 0);
       const hasCompleteCache = !!(hasExistingCache && cached.ts > 0 && !cached.needsFull);
-      const ids = (!force && hasCompleteCache) ? new Set(cached.ids) : new Set();
-      const codes = (!force && hasCompleteCache) ? new Set(cached.codes) : new Set();
+      const needFullRefresh = !!force || !hasCompleteCache || (cached.fullTs > 0 && (Date.now() - cached.fullTs) >= FULL_INDEX_TTL);
+      const ids = (!needFullRefresh && hasCompleteCache) ? new Set(cached.ids) : new Set();
+      const codes = (!needFullRefresh && hasCompleteCache) ? new Set(cached.codes) : new Set();
 
       syncPromise = (async function () {
         lastSyncError = null;
@@ -12629,21 +12687,27 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           const head = firstPart.ids.slice(0, 30);
           const recent = (firstPart.recent && firstPart.recent.length) ? firstPart.recent : ((cached && cached.recent) || []);
 
-          // 分支 1：增量水位线追新（本地已有完整索引，按页合并新番号，命中旧记录水位线立即停翻）
-          if (!force && hasCompleteCache) {
+          // 分支 1：增量近期发行窗口追新（/tags?c7=390 按发行日期倒序，第 1 页常为预售片，至少扫前 RECENT_SCAN_MIN_PAGES 页）
+          if (!needFullRefresh && hasCompleteCache) {
             let pageOverlap = 0;
+            let newInFirst = 0;
             firstPart.ids.forEach(function (id) {
               if (cached.ids.has(id)) pageOverlap++;
+              else newInFirst++;
               ids.add(id);
             });
-            firstPart.codes.forEach(function (c) { codes.add(c); });
+            firstPart.codes.forEach(function (c) {
+              if (!cached.codes.has(c)) newInFirst++;
+              codes.add(c);
+            });
 
             let page = 2;
             let seenMaxPage = firstPart.maxPage || 1;
-            const maxIncrementalPages = Math.min(seenMaxPage, 15);
             let incrError = null;
             let hitEmptyPage = false;
-            while (pageOverlap === 0 && page <= maxIncrementalPages) {
+            let consecNoNewPages = (newInFirst === 0) ? 1 : 0;
+            while (page <= Math.min(seenMaxPage, 15)) {
+              if (page > RECENT_SCAN_MIN_PAGES && pageOverlap > 0 && consecNoNewPages >= 2) break;
               await new Promise(function (r) { setTimeout(r, 320); });
               if (!enabled || !isPluginEnabled('ltxFeature')) { incrError = new Error('SKIN_DISABLED'); break; }
               try {
@@ -12653,11 +12717,17 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                   hitEmptyPage = true;
                   break;
                 }
+                let newOnThisPage = 0;
                 part.ids.forEach(function (id) {
                   if (cached.ids.has(id)) pageOverlap++;
+                  else newOnThisPage++;
                   ids.add(id);
                 });
-                part.codes.forEach(function (c) { codes.add(c); });
+                part.codes.forEach(function (c) {
+                  if (!cached.codes.has(c)) newOnThisPage++;
+                  codes.add(c);
+                });
+                consecNoNewPages = (newOnThisPage === 0) ? (consecNoNewPages + 1) : 0;
               } catch (err) {
                 if (err && (err.code === 'NEED_AUTH' || err.code === 'RATE_LIMIT')) throw err;
                 incrError = err || new Error('INCR_PAGE_ERROR');
@@ -12670,40 +12740,43 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               setFailCooldown(false);
               lastSyncError = incrError;
               // 不推进 ts 并标记 needsFull：避免已写入的第 1 页导致下次增量巡检误判接上旧索引而漏掉中间缺口
-              const preserved = writeIndex(ids, codes, head, recent, cached.ts, true);
+              const preserved = writeIndex(ids, codes, head, recent, cached.ts, true, { fullTs: cached.fullTs, tagCount: cached.tagCount });
               notifyIndexUpdated(preserved);
               return preserved;
             }
-            const hitCapWithoutOverlap = !incrError && !hitEmptyPage && pageOverlap === 0 && page > maxIncrementalPages && maxIncrementalPages < seenMaxPage;
+            const capLimit = Math.min(seenMaxPage, 15);
+            const hitCapWithoutOverlap = !incrError && !hitEmptyPage && pageOverlap === 0 && page > capLimit && capLimit < seenMaxPage;
             if (hitCapWithoutOverlap) {
               setFailCooldown(false);
               lastSyncError = new Error('INCR_CAP_GAP');
               // 翻满增量上限仍未接上旧索引且站点还有更多分页：不推进 ts 并标记 needsFull，冷却后走全量补齐中间缺口
-              const gapped = writeIndex(ids, codes, head, recent, cached.ts, true);
+              const gapped = writeIndex(ids, codes, head, recent, cached.ts, true, { fullTs: cached.fullTs, tagCount: cached.tagCount });
               notifyIndexUpdated(gapped);
               return gapped;
             }
             clearFailCooldown();
-            const renewed = writeIndex(ids, codes, head, recent, Date.now(), false);
+            const renewed = writeIndex(ids, codes, head, recent, Date.now(), false, { fullTs: cached.fullTs, tagCount: cached.tagCount });
             notifyIndexUpdated(renewed);
             return renewed;
           }
 
-          // 分支 2：首次建库、缺口补齐全量拉取或手动强制全量拉取
-          firstPart.ids.forEach(function (id) { ids.add(id); });
-          firstPart.codes.forEach(function (c) { codes.add(c); });
+          // 分支 2：首次建库、7 天周期全量校准、缺口补齐全量拉取或手动强制全量拉取
+          const fetchedIds = new Set();
+          const fetchedCodes = new Set();
+          firstPart.ids.forEach(function (id) { fetchedIds.add(id); });
+          firstPart.codes.forEach(function (c) { fetchedCodes.add(c); });
 
           if (!hasExistingCache) {
             // 首次建库：先写入第 1 页种子数据供首屏滑轨与最新角标秒用（ts=0 标记全量未完）
-            const seed = writeIndex(ids, codes, head, recent, 0, false);
+            const seed = writeIndex(fetchedIds, fetchedCodes, head, recent, 0, false, { fullTs: 0, tagCount: 0 });
             notifyIndexUpdated(seed);
           } else {
             // 已有旧缓存（手动强制刷新或 needsFull 缺口补齐）：仅合并预览，不提前写库，避免拉取期间收录数跳回 40
             const previewIds = new Set(cached.ids);
             const previewCodes = new Set(cached.codes);
-            ids.forEach(function (id) { previewIds.add(id); });
-            codes.forEach(function (c) { previewCodes.add(c); });
-            notifyIndexUpdated({ ts: cached.ts, ids: previewIds, codes: previewCodes, head: head, recent: recent, needsFull: !!cached.needsFull });
+            fetchedIds.forEach(function (id) { previewIds.add(id); });
+            fetchedCodes.forEach(function (c) { previewCodes.add(c); });
+            notifyIndexUpdated({ ts: cached.ts, fullTs: cached.fullTs, tagCount: cached.tagCount, ids: previewIds, codes: previewCodes, head: head, recent: recent, needsFull: !!cached.needsFull });
           }
 
           let page = 2;
@@ -12721,8 +12794,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                 emptyPages++;
               } else {
                 emptyPages = 0;
-                part.ids.forEach(function (id) { ids.add(id); });
-                part.codes.forEach(function (c) { codes.add(c); });
+                part.ids.forEach(function (id) { fetchedIds.add(id); });
+                part.codes.forEach(function (c) { fetchedCodes.add(c); });
               }
             } catch (err) {
               if (err && (err.code === 'NEED_AUTH' || err.code === 'RATE_LIMIT')) throw err;
@@ -12737,34 +12810,43 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             setFailCooldown(false);
             lastSyncError = new Error('PARTIAL_PAGE_ERROR');
             if (hasExistingCache) {
-              cached.ids.forEach(function (id) { ids.add(id); });
-              cached.codes.forEach(function (c) { codes.add(c); });
-              const merged = writeIndex(ids, codes, head, recent, cached.ts, !!(cached.needsFull || !hasCompleteCache));
+              cached.ids.forEach(function (id) { fetchedIds.add(id); });
+              cached.codes.forEach(function (c) { fetchedCodes.add(c); });
+              const merged = writeIndex(fetchedIds, fetchedCodes, head, recent, cached.ts, !!(cached.needsFull || !hasCompleteCache), { fullTs: cached.fullTs, tagCount: cached.tagCount });
               notifyIndexUpdated(merged);
               return merged;
             }
-            if (ids.size > 0 || codes.size > 0) {
-              const partialSeed = writeIndex(ids, codes, head, recent, 0, false);
+            if (fetchedIds.size > 0 || fetchedCodes.size > 0) {
+              const partialSeed = writeIndex(fetchedIds, fetchedCodes, head, recent, 0, false, { fullTs: 0, tagCount: 0 });
               notifyIndexUpdated(partialSeed);
               return partialSeed;
             }
             return cached || null;
           }
 
-          // 已有缓存全量刷新时若结果异常骤缩超过 50%，拒绝缩水覆盖
-          if (hasExistingCache && cached.ids.size >= 100 && ids.size < Math.floor(cached.ids.size * 0.5)) {
+          // 已有缓存全量刷新时若结果异常骤缩超过 50%，拒绝缩水覆盖（以最近一次标签页全量基线为准）
+          const prevBaseline = (cached && cached.tagCount) || (cached && cached.ids ? cached.ids.size : 0);
+          if (hasExistingCache && prevBaseline >= 100 && fetchedIds.size < Math.floor(prevBaseline * 0.5)) {
             setFailCooldown(false);
             lastSyncError = new Error('INDEX_SHRINK_GUARD');
-            cached.ids.forEach(function (id) { ids.add(id); });
-            cached.codes.forEach(function (c) { codes.add(c); });
-            const guarded = writeIndex(ids, codes, head, recent, cached.ts, !!(cached.needsFull || !hasCompleteCache));
+            cached.ids.forEach(function (id) { fetchedIds.add(id); });
+            cached.codes.forEach(function (c) { fetchedCodes.add(c); });
+            const guarded = writeIndex(fetchedIds, fetchedCodes, head, recent, cached.ts, !!(cached.needsFull || !hasCompleteCache), { fullTs: cached.fullTs, tagCount: cached.tagCount });
             notifyIndexUpdated(guarded);
             return guarded;
           }
 
           clearFailCooldown();
-          if (ids.size > 0 || codes.size > 0) {
-            const full = writeIndex(ids, codes, head, recent, Date.now(), false);
+          if (fetchedIds.size > 0 || fetchedCodes.size > 0) {
+            // 与既有索引并集合并，保留超出 /tags?c7=390 站点 60 页上限的历史老片及详情页/收藏库已收获条目
+            const mergedIds = new Set(fetchedIds);
+            const mergedCodes = new Set(fetchedCodes);
+            if (hasExistingCache) {
+              cached.ids.forEach(function (id) { mergedIds.add(id); });
+              cached.codes.forEach(function (c) { mergedCodes.add(c); });
+            }
+            const nowTs = Date.now();
+            const full = writeIndex(mergedIds, mergedCodes, head, recent, nowTs, false, { fullTs: nowTs, tagCount: fetchedIds.size });
             notifyIndexUpdated(full);
             return full;
           }
@@ -12781,9 +12863,86 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return syncPromise;
     }
 
-    // 顺路白嫖：用户主动访问 /tags?c7=390 时，零网络开销将当前 DOM 卡片合并入本地索引
+    function addEntries(entries, opts) {
+      if (!(opts && opts.allowDisabled) && (!enabled || !isPluginEnabled('ltxFeature'))) return false;
+      if (!Array.isArray(entries) || !entries.length) return false;
+      const cur = readIndex();
+      const ids = cur ? new Set(cur.ids) : new Set();
+      const codes = cur ? new Set(cur.codes) : new Set();
+      let added = 0;
+      entries.forEach(function (e) {
+        if (!e) return;
+        const slug = String(e.slug || '').trim();
+        const code = normalizeCode(e.code || '');
+        if (slug && !ids.has(slug)) { ids.add(slug); added++; }
+        if (code && !codes.has(code)) { codes.add(code); added++; }
+      });
+      if (!added) return false;
+      if (!cur) {
+        // 无索引时保持 ts=0 种子状态（LTX-SEED-TS-ZERO），后续巡检仍会走首次全量建库
+        writeIndex(ids, codes, [], [], 0, false, { fullTs: 0, tagCount: 0 });
+      } else {
+        writeIndex(ids, codes, cur.head, cur.recent, cur.ts, !!cur.needsFull, { fullTs: cur.fullTs, tagCount: cur.tagCount });
+      }
+      return true;
+    }
+
+    function harvestDetailDoc(doc, fallbackSlug, fallbackCode) {
+      try {
+        const rootDoc = doc || document;
+        if (!rootDoc || typeof rootDoc.querySelectorAll !== 'function') return false;
+        const links = rootDoc.querySelectorAll(
+          '.video-meta-panel a[href*="/tags"], .video-detail .panel-block a[href*="/tags"], #emby-detail-root .em-cat[href*="/tags"], ' +
+          '.video-meta-panel a[href*="c7=390"], .video-detail .panel-block a[href*="c7=390"], #emby-detail-root .em-cat[href*="c7=390"]'
+        );
+        let matched = false;
+        for (let i = 0; i < links.length; i++) {
+          const a = links[i];
+          if (a.closest && a.closest('[data-controller="movie-tab"], .review-items, .review-item')) continue;
+          if (isLtxCategoryItem({ text: a.textContent || '', href: a.getAttribute('href') || '' })) {
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) return false;
+        const slug = extractSlug(location.pathname || '') || String(fallbackSlug || '').trim();
+        const fbEl = rootDoc.querySelector('.video-detail .panel-block.first-block .value');
+        const h2Strong = rootDoc.querySelector('h2.title strong');
+        const rawCode = (fbEl ? fbEl.textContent : '') || (h2Strong ? h2Strong.textContent : '') || fallbackCode || '';
+        const code = normalizeCode(rawCode);
+        if (enabled && isPluginEnabled('ltxFeature') && (slug || code)) {
+          addEntries([{ slug: slug, code: code }]);
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function harvestFromMovies(movies) {
+      try {
+        if (!enabled || !isPluginEnabled('ltxFeature') || !Array.isArray(movies) || !movies.length) return false;
+        const matched = [];
+        for (let i = 0; i < movies.length; i++) {
+          const m = movies[i];
+          if (!m || !hasLtxCategory(m)) continue;
+          const slug = extractSlug(m.detailHref || '') || String(m.id || '').trim();
+          const code = m.code || '';
+          if (slug || code) matched.push({ slug: slug, code: code });
+        }
+        return matched.length ? addEntries(matched) : false;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // 顺路白嫖：用户主动访问 /tags?c7=390 或带官方 LTX 标签的详情页时，零网络开销并入本地索引
     function harvestCurrentDoc() {
       try {
+        if (/^\/v\/[^\/?#]+/.test(location.pathname || '')) {
+          harvestDetailDoc(document);
+          return;
+        }
         if (!location.pathname.startsWith('/tags') || !/[?&]c7=390\b/.test(location.search)) return;
         const parsed = parseItemsFromDoc(document);
         if (!parsed.ids.length && !parsed.codes.length) return;
@@ -12796,12 +12955,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (added > 0 || isFirstPage) {
           const nextHead = isFirstPage && parsed.ids.length ? parsed.ids.slice(0, 30) : cur.head;
           const nextRecent = isFirstPage && parsed.recent.length ? parsed.recent : cur.recent;
-          writeIndex(cur.ids, cur.codes, nextHead, nextRecent, cur.ts, !!cur.needsFull);
+          writeIndex(cur.ids, cur.codes, nextHead, nextRecent, cur.ts, !!cur.needsFull, { fullTs: cur.fullTs, tagCount: cur.tagCount });
         }
       } catch (e) {}
     }
 
-    // 空闲期静默自动巡检：首次安装建库 + 每 6 小时单页增量追新
+    // 空闲期静默自动巡检：首次安装建库 + 每 6 小时近期窗口巡检 + 每 7 天全量校准
     function ensureFresh(immediate) {
       if (!enabled || !isPluginEnabled('ltxFeature')) return Promise.resolve(null);
       harvestCurrentDoc();
@@ -12809,7 +12968,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const failAt = getFailAt();
       if (failAt && (Date.now() - failAt) < FAIL_COOLDOWN) return Promise.resolve(readIndex());
       const idx = readIndex();
-      if (idx && idx.ts > 0 && !idx.needsFull && idx.ids.size > 0 && (Date.now() - idx.ts) < INDEX_TTL) {
+      const now = Date.now();
+      const isFullFresh = !idx || !idx.fullTs || (now - idx.fullTs) < FULL_INDEX_TTL;
+      if (idx && idx.ts > 0 && !idx.needsFull && idx.ids.size > 0 && (now - idx.ts) < INDEX_TTL && isFullFresh) {
         return Promise.resolve(idx);
       }
       if (immediate) {
@@ -12825,7 +12986,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         const curFailAt = getFailAt();
         if (curFailAt && (Date.now() - curFailAt) < FAIL_COOLDOWN) return false;
         const curIdx = readIndex();
-        if (curIdx && curIdx.ts > 0 && !curIdx.needsFull && curIdx.ids.size > 0 && (Date.now() - curIdx.ts) < INDEX_TTL) return false;
+        const t = Date.now();
+        const curFullFresh = !curIdx || !curIdx.fullTs || (t - curIdx.fullTs) < FULL_INDEX_TTL;
+        if (curIdx && curIdx.ts > 0 && !curIdx.needsFull && curIdx.ids.size > 0 && (t - curIdx.ts) < INDEX_TTL && curFullFresh) return false;
         return true;
       };
       idleTimer = setTimeout(function () {
@@ -12851,12 +13014,27 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return false;
     }
 
+    function isMovieLtx(movie) {
+      if (!movie || typeof movie !== 'object') return false;
+      if (hasLtxCategory(movie)) return true;
+      const slug = String(movie.id || '').trim() || extractSlug(movie.detailHref || '');
+      return isLtx(slug, movie.code || '');
+    }
+
     return {
       readIndex: readIndex,
       sync: sync,
       ensureFresh: ensureFresh,
       harvestCurrentDoc: harvestCurrentDoc,
+      harvestDetailDoc: harvestDetailDoc,
+      harvestFromMovies: harvestFromMovies,
+      addEntries: addEntries,
       isLtx: isLtx,
+      isMovieLtx: isMovieLtx,
+      hasLtxCategory: hasLtxCategory,
+      isLtxCategoryItem: isLtxCategoryItem,
+      isExplicitLtxText: isExplicitLtxText,
+      extractSlug: extractSlug,
       normalizeCode: normalizeCode,
       getTagUrl: getTagUrl,
       fetchTagPage: fetchTagPage,
@@ -12885,7 +13063,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
 
     // 针对单个卡片注入 Cyber Violet 徽章并设置边缘高亮
-    function applyToItem(item) {
+    function applyToItem(item, movieRecord) {
       if (!enabled || !isLtxPluginEnabled() || !item || item.nodeType !== 1) return;
       const box = item.querySelector('.box') || item;
       const a = item.querySelector('a.box[href*="/v/"], a[href*="/v/"]') || (box.matches && box.matches('a[href*="/v/"]') ? box : null);
@@ -12895,7 +13073,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const codeEl = item.querySelector('.video-title strong, .video-number') || item.querySelector('strong');
       const code = codeEl ? codeEl.textContent.trim() : (item.dataset.code || '');
 
-      const isHit = LtxIndexManager.isLtx(slug, code);
+      const isHit = (movieRecord && LtxIndexManager.hasLtxCategory(movieRecord)) || LtxIndexManager.isLtx(slug, code);
       item.classList.toggle('jhs-ltx-hit', isHit);
 
       if (isHit) {
@@ -13250,7 +13428,27 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
     }
 
-    // 详情页增强（类别高亮 + 磁力流出标，仅皮肤开启、开启 LTX 插件且当前影片属于 LTX 收录作品时生效）
+    // 递归提取节点文本，跳过脚本自身注入的 LTX 徽章与可选按钮区，确保 enhanceDetailPage 幂等不自触发
+    function getTextWithoutLtxBadge(el, skipButtons) {
+      if (!el) return '';
+      let out = '';
+      const walk = function (node) {
+        if (!node) return;
+        if (node.nodeType === 3) { out += node.nodeValue || ''; return; }
+        if (node.nodeType !== 1) return;
+        if (node.classList && node.classList.contains('jhs-ltx-magnet-badge')) return;
+        if (skipButtons && node.classList && node.classList.contains('buttons')) return;
+        for (let i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+      };
+      walk(el);
+      return out;
+    }
+
+    // 详情页增强（类别高亮 + 磁力流出标）：
+    // 1. 若详情页自身已含官方 c7=390 标签，先零请求顺路并入本地索引；
+    // 2. 类别高亮以官方标签或本地索引为依据；
+    // 3. 磁力行标注：明确含独立 LTX 词元（如 DVRT-082 LTX / _LTX / [LTX]）直标，
+    //    仅通用「破解/流出」字样仍须经官方标签或本地索引确认（防止 #171 误标）。
     function enhanceDetailPage() {
       if (!enabled || !isLtxPluginEnabled() || !isDetailPage()) return;
       const mSlug = (location.pathname || '').match(/\/v\/([^\/?#]+)/);
@@ -13260,36 +13458,43 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const rawCode = (fbEl ? fbEl.textContent : '') || (h2Strong ? h2Strong.textContent : '');
       const code = rawCode.trim().replace(/\s+/g, '');
 
-      if (!LtxIndexManager.isLtx(slug, code)) {
-        document.querySelectorAll('.jhs-ltx-cat').forEach(function (el) { el.classList.remove('jhs-ltx-cat'); });
-        document.querySelectorAll('#magnets-content .item, .magnet-links .item, .magnet-item').forEach(function (row) {
-          row.classList.remove('jhs-ltx-magnet');
-          row.querySelectorAll('.jhs-ltx-magnet-badge').forEach(function (b) { b.remove(); });
-        });
-        return;
-      }
+      const pageHasLtxTag = LtxIndexManager.harvestDetailDoc(document, slug, code);
+      const isIndexOrTagLtx = pageHasLtxTag || LtxIndexManager.isLtx(slug, code);
 
-      // 类别标签 Cyber Violet 高亮（仅匹配精确 LTX 词或专区链接，避免误伤普通标题子串）
+      // 类别标签 Cyber Violet 高亮（仅匹配官方 c7=390 / vft=6 链接或精确 LTX 词元，跳过用户已排除类别）
       document.querySelectorAll('.em-cat, .panel-block a, .badge').forEach(function (el) {
-        const isLtxCat = /\bltx\b/i.test(el.textContent || '') ||
-          (el.matches && el.matches('a[href*="c7=390"], a[href*="vft=6"]'));
+        const isDeletedCat = !!(el.closest && el.closest('.is-del-cat'));
+        const isLtxCat = isIndexOrTagLtx && !isDeletedCat && (
+          LtxIndexManager.isLtxCategoryItem({ text: el.textContent || '', href: el.getAttribute ? (el.getAttribute('href') || '') : '' }) ||
+          (el.matches && el.matches('a[href*="c7=390"], a[href*="vft=6"]'))
+        );
         if (isLtxCat) {
-          el.classList.add('jhs-ltx-cat');
+          if (!el.classList.contains('jhs-ltx-cat')) el.classList.add('jhs-ltx-cat');
+        } else if (el.classList.contains('jhs-ltx-cat')) {
+          el.classList.remove('jhs-ltx-cat');
         }
       });
+
       // 磁力行增强
       document.querySelectorAll('#magnets-content .item, .magnet-links .item, .magnet-item').forEach(function (row) {
-        const txt = row.textContent || '';
-        const isLtxMagnet = /\bltx\b|流出|無碼流出|无码流出|破解/i.test(txt);
+        const nameEl = row.querySelector('.name, .magnet-name, a[href^="magnet:"]');
+        const magnetWrap = row.querySelector('.magnet-name') || nameEl || row;
+        const nameText = getTextWithoutLtxBadge(nameEl, false);
+        const magnetWrapText = getTextWithoutLtxBadge(magnetWrap, false);
+        const rowText = getTextWithoutLtxBadge(row, true);
+        const hasExplicitLtx = LtxIndexManager.isExplicitLtxText(nameText) || LtxIndexManager.isExplicitLtxText(magnetWrapText);
+        const isLtxMagnet = hasExplicitLtx || (isIndexOrTagLtx && /流出|無碼流出|无码流出|破解/i.test(rowText));
         if (isLtxMagnet) {
-          row.classList.add('jhs-ltx-magnet');
-          const nameEl = row.querySelector('.name, .magnet-name, a[href^="magnet:"]');
+          if (!row.classList.contains('jhs-ltx-magnet')) row.classList.add('jhs-ltx-magnet');
           if (nameEl && !nameEl.querySelector('.jhs-ltx-magnet-badge')) {
             const badge = document.createElement('span');
             badge.className = 'jhs-ltx-magnet-badge';
             badge.textContent = 'LTX 破解';
             nameEl.insertBefore(badge, nameEl.firstChild);
           }
+        } else {
+          if (row.classList.contains('jhs-ltx-magnet')) row.classList.remove('jhs-ltx-magnet');
+          row.querySelectorAll('.jhs-ltx-magnet-badge').forEach(function (b) { b.remove(); });
         }
       });
     }
@@ -19283,6 +19488,17 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     return !/[\/\\\x00-\x1f\x7f]/.test(name);
   }
 
+  // UTF-8 字符串分块 Base64 编码，避免大备份逐字节拼接造成主线程卡顿
+  function encodeUtf8ToBase64(str) {
+    const utf8Bytes = new TextEncoder().encode(String(str || ''));
+    const CHUNK = 0x8000;
+    const parts = [];
+    for (let i = 0; i < utf8Bytes.length; i += CHUNK) {
+      parts.push(String.fromCharCode.apply(null, utf8Bytes.subarray(i, i + CHUNK)));
+    }
+    return btoa(parts.join(''));
+  }
+
   /* =======================================================================
    * Git 云端备份与恢复客户端 (支持 GitHub / Gitee 等标准 REST API)
    * ===================================================================== */
@@ -19335,7 +19551,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       return h;
     }
 
-    request(method, path, body, extraHeaders) {
+    request(method, path, body, extraHeaders, timeoutMs) {
       const self = this;
       return new Promise(function (resolve, reject) {
         let url = self.apiUrl + path;
@@ -19346,13 +19562,14 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (body !== undefined && !headers['Content-Type']) {
           headers['Content-Type'] = 'application/json;charset=UTF-8';
         }
+        const timeout = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 30000;
 
         gmHttp.request({
           method: method,
           url: url,
           headers: headers,
           data: body !== undefined ? JSON.stringify(body) : undefined,
-          timeout: 20000
+          timeout: timeout
         }).then(function (text) {
           resolve(text);
         }).catch(function (err) {
@@ -19397,18 +19614,19 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       };
     }
 
-    contentsPath(filename) {
+    contentsPath(filename, includeRef) {
       if (filename && !isSafeCloudBackupFileName(filename)) {
         throw new Error('非法的备份文件名');
       }
       const p = filename ? (this.folderName + '/' + filename) : this.folderName;
       const encodedPath = p.split('/').map(encodeURIComponent).join('/');
-      return '/repos/' + this.repo + '/contents/' + encodedPath + '?ref=' + encodeURIComponent(this.branch);
+      const base = '/repos/' + this.repo + '/contents/' + encodedPath;
+      return includeRef === false ? base : (base + '?ref=' + encodeURIComponent(this.branch));
     }
 
     async fetchFileMeta(filename) {
       try {
-        const text = await this.request('GET', this.contentsPath(filename));
+        const text = await this.request('GET', this.contentsPath(filename, true));
         const parsed = JSON.parse(text);
         if (parsed && (parsed.sha || parsed.type === 'file')) return parsed;
         return null;
@@ -19418,12 +19636,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
     }
 
-    async backup(filename, content) {
+    async backup(filename, content, onProgress) {
       const meta = await this.fetchFileMeta(filename);
-      const utf8Bytes = new TextEncoder().encode(content);
-      let binaryStr = '';
-      for (let i = 0; i < utf8Bytes.length; i++) binaryStr += String.fromCharCode(utf8Bytes[i]);
-      const base64Content = btoa(binaryStr);
+      const base64Content = encodeUtf8ToBase64(content);
+      const uploadTimeout = Math.max(120000, Math.min(300000, 60000 + Math.ceil(base64Content.length / (64 * 1024)) * 1000));
+      if (typeof onProgress === 'function') {
+        try { onProgress({ bytes: content.length, encodedBytes: base64Content.length, timeoutMs: uploadTimeout }); } catch (_) {}
+      }
 
       const body = {
         message: 'javdb-backup: ' + filename + ' ' + new Date().toISOString(),
@@ -19433,7 +19652,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (meta && meta.sha) body.sha = meta.sha;
 
       const method = this.isGitee() ? (meta ? 'PUT' : 'POST') : 'PUT';
-      await this.request(method, this.contentsPath(filename), body);
+      await this.request(method, this.contentsPath(filename, false), body, undefined, uploadTimeout);
       return true;
     }
 
@@ -19510,13 +19729,14 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
 
     async getFileContent(filename) {
+      const downloadTimeout = 180000;
       let text = null;
       if (!this.isGitee()) {
         try {
           // GitHub 专属 Raw 媒体类型：直接拉取原生文件文本，彻底避开 1MB 截断与 Base64 编码限制
-          const rawText = await this.request('GET', this.contentsPath(filename), undefined, {
+          const rawText = await this.request('GET', this.contentsPath(filename, true), undefined, {
             'Accept': 'application/vnd.github.raw+json, application/vnd.github.raw'
-          });
+          }, downloadTimeout);
           if (typeof rawText === 'string' && rawText.trim().startsWith('{')) {
             try {
               const testObj = JSON.parse(rawText);
@@ -19533,7 +19753,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         } catch (_) {}
       }
       if (!text) {
-        text = await this.request('GET', this.contentsPath(filename));
+        text = await this.request('GET', this.contentsPath(filename, true), undefined, undefined, downloadTimeout);
       }
       let parsed = null;
       try { parsed = JSON.parse(text); } catch (_) {}
@@ -19557,7 +19777,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (this.token && !this.isGitee() && this._canSendAuthToUrl(dlParsed.href)) {
           dlHeaders['Authorization'] = this.token.startsWith('Bearer ') ? this.token : ('Bearer ' + this.token);
         }
-        return await gmHttp.request({ method: 'GET', url: dlParsed.href, headers: dlHeaders });
+        return await gmHttp.request({ method: 'GET', url: dlParsed.href, headers: dlHeaders, timeout: downloadTimeout });
       }
       return text;
     }
@@ -19574,7 +19794,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         sha: fileSha,
         branch: this.branch
       };
-      await this.request('DELETE', this.contentsPath(filename), body);
+      await this.request('DELETE', this.contentsPath(filename, false), body);
       return true;
     }
   }
@@ -19597,7 +19817,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       return h;
     }
-    async _request(method, path, headers, data) {
+    async _request(method, path, headers, data, timeoutMs) {
       if (!this.baseUrl) throw new Error('请先填写 WebDAV 服务地址');
       const cleanPath = String(path || '').replace(/^\/+/, '');
       let encodedPath = '';
@@ -19613,7 +19833,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       const url = this.baseUrl + encodedPath;
       const reqHeaders = Object.assign(this._authHeaders(), headers || {});
-      return gmHttp.request({ method: method, url: url, headers: reqHeaders, data: data });
+      const timeout = (typeof timeoutMs === 'number' && timeoutMs > 0) ? timeoutMs : 30000;
+      return gmHttp.request({ method: method, url: url, headers: reqHeaders, data: data, timeout: timeout });
     }
     async ensureFolder() {
       if (!this.baseUrl) throw new Error('请先填写 WebDAV 服务地址');
@@ -19657,7 +19878,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!isSafeCloudBackupFileName(fileName)) throw new Error('非法的备份文件名');
       await this.ensureFolder();
       const path = this.folder + '/' + fileName;
-      await this._request('PUT', path, { 'Content-Type': 'application/json; charset=utf-8' }, jsonString);
+      const contentLen = String(jsonString || '').length;
+      const uploadTimeout = Math.max(120000, Math.min(300000, 60000 + Math.ceil(contentLen / (64 * 1024)) * 1000));
+      await this._request('PUT', path, { 'Content-Type': 'application/json; charset=utf-8' }, jsonString, uploadTimeout);
     }
     async getBackupList() {
       if (!this.baseUrl || !this.username || !this.password) throw new Error('请先填写完整的 WebDAV 服务配置');
@@ -19710,7 +19933,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     async downloadBackup(fileName) {
       if (!isSafeCloudBackupFileName(fileName)) throw new Error('非法的备份文件名');
       const path = this.folder + '/' + fileName;
-      return this._request('GET', path);
+      return this._request('GET', path, undefined, undefined, 180000);
     }
     async deleteBackup(fileName) {
       if (!isSafeCloudBackupFileName(fileName)) throw new Error('非法的备份文件名');
@@ -21149,12 +21372,22 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         try {
           if (!FAV || !FAV.exportJson) throw new Error('收藏夹数据模块未就绪');
           const jsonStr = await FAV.exportJson();
+          const rawBytes = new TextEncoder().encode(jsonStr).length;
+          const sizeLabel = rawBytes >= 1048576 ? ((rawBytes / 1048576).toFixed(1) + ' MB') : (Math.ceil(rawBytes / 1024) + ' KB');
+          setGitStatus('正在上传备份 (' + sizeLabel + ') 到 Git 仓库，文件较大时请耐心等待…', false);
           const client = new GitBackupClient(aUrl, repo, branch, token);
           const fileName = getBackupFileName();
-          await client.backup(fileName, jsonStr);
+          await client.backup(fileName, jsonStr, function (info) {
+            const encLabel = info && info.encodedBytes
+              ? (info.encodedBytes >= 1048576 ? ((info.encodedBytes / 1048576).toFixed(1) + ' MB') : (Math.ceil(info.encodedBytes / 1024) + ' KB'))
+              : sizeLabel;
+            setGitStatus('正在上传备份 (' + sizeLabel + '，编码后 ' + encLabel + ') 到 Git 仓库，文件较大时请耐心等待…', false);
+          });
           setGitStatus('🎉 备份成功！Git 提交已创建：' + fileName, false);
         } catch (err) {
-          setGitStatus('❌ Git 备份失败: ' + (err.message || err), true);
+          const errMsg = String((err && err.message) || err);
+          const hint = /timeout/i.test(errMsg) ? '（备份体积较大或当前 GitHub 网络/代理上传较慢，请稍后重试或检查代理）' : '';
+          setGitStatus('❌ Git 备份失败: ' + errMsg + hint, true);
         } finally {
           isCloudSyncBusy = false;
           btnGitBackup.disabled = false;
@@ -27034,6 +27267,17 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         const pathIdMatch = location.pathname.match(/\/v\/([^/?#]+)/);
         const pageMovieId = pathIdMatch ? pathIdMatch[1] : '';
 
+        // 零请求顺路将当前详情页携带的官方 LTX破解 (c7=390) 标签收获进本地索引并同步刷新页面高亮
+        try {
+          if (enabled && isPluginEnabled('ltxFeature') && typeof LtxIndexManager !== 'undefined' &&
+              Array.isArray(det.categories) && det.categories.some(LtxIndexManager.isLtxCategoryItem)) {
+            const addedLtx = LtxIndexManager.addEntries([{ slug: pageMovieId, code: det.code }]);
+            if (addedLtx && typeof LtxViewManager !== 'undefined' && typeof LtxViewManager.enhanceDetailPage === 'function') {
+              LtxViewManager.enhanceDetailPage();
+            }
+          }
+        } catch (e) {}
+
         let v = await dbGetMovie(det.code);
         // 若当前页面已存在存入清单弹窗且包含清单项，顺路执行一次真实云端状态实时校准
         try {
@@ -27255,6 +27499,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           toWrite.detailHref = location.pathname;
         }
         await dbPutMovie(toWrite);
+        broadcastFavSync('movie', 'put', det.code);
         try {
           if (typeof Top250ViewManager !== 'undefined' && typeof Top250ViewManager.cacheMovieDetail === 'function') {
             await Top250ViewManager.cacheMovieDetail(toWrite, pageMovieId);
@@ -29332,6 +29577,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         return;
       }
       cache = nextData;
+      try {
+        if (typeof LtxIndexManager !== 'undefined' && typeof LtxIndexManager.harvestFromMovies === 'function') {
+          LtxIndexManager.harvestFromMovies(cache.videos);
+        }
+      } catch (e) {}
       favGenderMap = res[1] || {};
       noteMap = {};
       (res[2] || []).forEach(function (n) { if (n && n.key) noteMap[n.key] = n; });
@@ -29743,7 +29993,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             state.ltxOnly = false;
             saveState();
           } else {
-            const isLtx = typeof LtxIndexManager !== 'undefined' && LtxIndexManager.isLtx(v.id || '', v.code || '');
+            const isLtx = typeof LtxIndexManager !== 'undefined' && (
+              typeof LtxIndexManager.isMovieLtx === 'function'
+                ? LtxIndexManager.isMovieLtx(v)
+                : LtxIndexManager.isLtx(v.id || '', v.code || '')
+            );
             if (!isLtx) return false;
           }
         }
@@ -30071,7 +30325,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       } catch (e) {}
       // 离开前记录滚动位置（配合状态持久化，返回后可还原）
       box.addEventListener('click', function () { if (FAV.incView) FAV.incView(v.code); saveState(); });
-      try { if (typeof LtxViewManager !== 'undefined') LtxViewManager.applyToItem(item); } catch (e) {}
+      try { if (typeof LtxViewManager !== 'undefined') LtxViewManager.applyToItem(item, v); } catch (e) {}
       return item;
     }
 
@@ -39510,7 +39764,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       let html = '';
       officialCats.forEach(function (c) {
         const isDel = delCats.has(c.text);
-        html += '<span class="em-cat-wrap" style="display:inline-flex;align-items:center;margin-right:6px;margin-bottom:4px;' + (isDel ? 'opacity:0.5;' : '') + '">' +
+        html += '<span class="em-cat-wrap' + (isDel ? ' is-del-cat' : '') + '" style="display:inline-flex;align-items:center;margin-right:6px;margin-bottom:4px;' + (isDel ? 'opacity:0.5;' : '') + '">' +
           '<a class="em-cat" href="' + escapeAttr(c.href) + '" rel="noopener" style="' + (isDel ? 'color:#ef4444!important;text-decoration:line-through!important;' : '') + '">' +
             escapeHtml(c.text) +
           '</a>';
@@ -39537,6 +39791,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
 
       wrap.innerHTML = html;
+      try {
+        if (typeof LtxViewManager !== 'undefined' && typeof LtxViewManager.enhanceDetailPage === 'function') {
+          LtxViewManager.enhanceDetailPage();
+        }
+      } catch (e) {}
 
       wrap.querySelectorAll('.btn-toggle-del-cat').forEach(function (btn) {
         btn.addEventListener('click', async function (e) {

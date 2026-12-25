@@ -266,7 +266,7 @@
 - **LTX-LIST-ONLY**：`LtxIndexManager` 只请求 `TAG_PATH`（`/tags?c7=390`）的分页列表，不请求 `/v/` 详情页或其他页面（`sync` 入口及翻页循环中同时检查 `enabled && isPluginEnabled('ltxFeature')`）。否则后台巡检会写进用户的浏览历史，或在停用插件后继续发出翻页请求。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-SKIN-GATED**：`ensureFresh` 及其延迟 `idleTimer` / `requestIdleCallback` 回调、`updateNativeFilterButton` 与 `FAVUI.syncLtxPluginUI` 都须检查皮肤开启与 `ltxFeature`（`sync` 与 `ensureFresh(true)` 启动前先取消排队中的 `idleTimer`）；`LtxViewManager.teardown` 与 `FAVUI.syncLtxPluginUI` 在关闭皮肤或停用 `ltxFeature` 时清理样式、筛选态与 `#efav-ltx-btn`，并刷新瀑布流。否则首次安装、皮肤默认关闭或停用插件时仍残余样式、按钮、过滤类或迟到同步请求。
 - **LTX-BG-NO-FORCE**：后台巡检只调用 `sync(false)`，`sync(true)` 只留给滑轨的 `.jhs-ltx-refresh-btn`。否则每 6 小时都重爬全部分页，请求从 1 次涨到几十次。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
-- **LTX-INCR-CAP**：增量巡检保持「当前页出现已收录 ID 即停」和 15 页上限；翻满上限（且站点还有后续分页）或中途出错仍未命中旧索引时，保留旧 `ts` 不推进并写入 `needsFull: true` 与冷却时间戳，让下次合格巡检进入全量分支补齐中间缺口（期间保留既有 `cached.ids` 不提前覆盖存储）。否则要么漏收中间缺口、要么每次巡检翻完全部分页或丢失历史索引。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
+- **LTX-INCR-CAP**：`/tags?c7=390` 按发行日期倒序排列，常规增量巡检最少扫描 `RECENT_SCAN_MIN_PAGES`（6 页）且上限随 `seenMaxPage` 动态取 `Math.min(seenMaxPage, 15)`，超过近期窗口且已命中重叠并连续 2 页无新增时停止；`fullTs` 超过 7 天周期、首次建库、手动刷新或 `needsFull` 时走全量分支并与既有索引并集合并（骤缩守卫对比最近标签页基线 `tagCount`）。翻满 15 页上限（且站点还有后续分页）或中途出错仍未命中旧索引时，保留旧 `ts` 不推进并写入 `needsFull: true` 与冷却时间戳（期间保留既有 `cached.ids` 不提前覆盖存储）。否则要么被第 1 页预售片提前截断漏收新片、要么丢失超出站点 60 页上限的历史条目。（[ADR-0034](docs/adr/0034-ltx-local-index-from-tag-list.md)）
 - **LTX-SEED-TS-ZERO**：首次建库时第 1 页写入的种子索引必须带 `ts = 0`。否则下一次巡检把种子当成完整索引只做增量，第 1 页以后的作品永远不会入库。
 - **LTX-FORCE-NO-EARLY-WRITE**：强制刷新且已有旧索引时，第 1 页只与旧索引合并后交给界面预览，不写存储，全部分页拉完后才写入。否则拉取期间存储和界面上的收录数会从上千跳回几十。
 - **LTX-FAIL-COOLDOWN**：同步失败（第 1 页为空、`NEED_AUTH` 或其他异常）都持久化记录 `lastFailAt`，`ensureFresh` 及其延迟回调均在 `FAIL_COOLDOWN` 内不再请求。否则未登录用户每次路由变化或定时器触发都会请求一次标签页并被重定向到登录页。
@@ -277,7 +277,7 @@
 - **LTX-FILTER-MASONRY**：切换 `jhs-ltx-only` 后调用 `WaterfallEngine.refresh()`，`WaterfallEngine` 的 `visibleItems` 保持排除非命中卡片，隐藏规则保持覆盖 `.emby-masonry` 选择器。否则瀑布流留下被隐藏卡片的空位，或隐藏不生效。
 - **LTXLIB-LINK-ONLY**：ltxlib 只以新标签外链（`rel="noopener noreferrer"`）和番号信息站点模板的形式出现，脚本不向它发任何请求。否则引入未审计的第三方依赖，并可能把用户信息发给第三方。
 - **LTX-SPA-FILTER-RESET**：`checkRouteChange` 在站内换页时必须调用 `LtxViewManager.resetFilter()` 清除 `filterActive`、`.movie-list.jhs-ltx-only` 与按钮激活态。否则上一页开启「只看 LTX」后切换路由，过滤隐藏态会跨页面残留。
-- **LTX-DETAIL-INDEX-ONLY**：`LtxViewManager.enhanceDetailPage` 必须先经 `LtxIndexManager.isLtx(slug, code)` 确认当前作品已收录于 LTX 索引，再高亮精确 LTX 标签或给磁力行加 `.jhs-ltx-magnet-badge`；未命中时清理既有残留类与徽章。否则普通有码影片的「破解」磁力或普通标题子串会被误标为 LTX 破解。
+- **LTX-DETAIL-INDEX-ONLY**：`LtxViewManager.enhanceDetailPage` 先经 `LtxIndexManager.harvestDetailDoc` 识别并收获详情页官方 `c7=390` 标签，再与 `LtxIndexManager.isLtx(slug, code)` 合并判断类别高亮与通用「破解/流出」磁力行标注；明确含独立 `LTX` 词元（`isExplicitLtxText`）的磁力行允许直标 `.jhs-ltx-magnet-badge`，提取文本时须跳过已注入的 `.jhs-ltx-magnet-badge` 以保证幂等，未命中行清理既有残留类与徽章。否则普通有码影片的「破解」磁力或普通标题子串会被误标，或已上传独立 `LTX` 磁链的作品缺少专属标记。
 
 ## 四、皮肤生命周期与原生页面
 
@@ -454,7 +454,7 @@
 - **REC-FAV-VIEW-SUPPRESS**：推荐横栏的展开规则在桌面与 `max-width:700px` 断点两处都带 `html.emby-skin:not(.emby-fav-view)`，`emby-fav-view` 的隐藏列表保留 `#recommend-container.emby-rec-rail` 与完整展开选择器的同特异性压制。否则展开态直接切进全屏面板时 `display:flex !important` 胜出，推荐封面从透明面板背后透出。
 - **REC-COLLAPSE-GLOBAL**：折叠偏好只存 `SET_KEYS.homeRecCollapsed`，`data-cookie-key` 只用于 NEW 角标与 `REC_SEEN_COOKIE_KEY`。按 cookie-key 记折叠会让用户收起的横栏每期自动展开。（设计说明：`docs/design/native-ui.md`）
 - **REC-SKIN-OFF-RESTORE**：给推荐卡补的 `.box` 必须标记 `data-emby-added-box="1"` 且 `removeEmbyDOM` 只移除带标记的，接管前把原生内联 `display` 存入 `embyOrigDisplay` 并在关闭皮肤时写回，重置 `.movie-list` 内联 `display` 时跳过推荐容器。否则关闭皮肤后原生推荐卡残留皮肤样式、原生 `.box` 被误删，或用户收起的推荐区被重新展开。（设计说明：`docs/design/native-ui.md`）
-- **FAV-VIEW-HIDE-NATIVE**：`html.emby-skin.emby-fav-view` 下必须隐藏 `nav.navbar`、`nav.sub-header`、`.site-announce`、`.main-tabs-wrap`、`h1[data-controller="recommend"]`、`#emby-rec-bar`、`#recommend-container`、LTX 横轨、原生 `.movie-list`、分页和 `.has-text-centered.my-5`。否则毛玻璃和液态玻璃风格下原生公告条、标签条和推荐区从透明面板背后透出。（[ADR-0042](docs/adr/0042-fav-view-hides-native-layers.md)）
+- **FAV-VIEW-HIDE-NATIVE**：`html.emby-skin.emby-fav-view` 下必须隐藏 `nav.navbar`、`nav.sub-header`、`.site-announce`、`.main-tabs-wrap`、`h1[data-controller="recommend"]`、`#emby-rec-bar`、`#recommend-container`、LTX 横轨、原生 `.movie-list`、分页、`.has-text-centered.my-5`，以及详情页结构（`#emby-detail-root`、`#emby-detail-bg`、`#emby-detail-scrim`、`#emby-compact-bar`、`.video-detail`）和底部/浮动节点（`#footer`、`.float-buttons`、`#jhs-infinite-loader`）；四个全屏面板自身均保持不透明底色（`var(--e-bg, #14161c)` / `#1a1a1a`）承载 `.efav-bg`。否则毛玻璃和液态玻璃风格下或从详情页等任意页面切入手气不错时，底层页面内容会穿透到面板底部。（[ADR-0042](docs/adr/0042-fav-view-hides-native-layers.md)）
 - **FAV-VIEW-HIDE-SCOPE**：`.emby-fav-view` 下不得隐藏 `main` 或 `.container`，新增隐藏选择器必须为 `#emby-lucky-panel`、`#emby-favorites-panel`、`#emby-top250-panel` 内的同名结构保留带 ID 的例外或 `:not(... *)` 排除。否则面板内容被一起隐藏成空白，或用户困在空白页无法回到主页。（[ADR-0042](docs/adr/0042-fav-view-hides-native-layers.md)）
 - **LUCKY-NO-INFINITE**：`InfiniteScrollManager.init` 在 `isLuckyPage()` 为真或页面有 `a[data-controller="lucky-shuffle"]` 时移除 `#jhs-infinite-loader` 并返回。否则无分页的页面被当作末页，底部出现「已经到底了」。
 - **LUCKY-CACHE-BUST**：抽卡请求的 URL 必须带每次不同的 `_t` 参数。否则网络层的 GET 备忘与在途合并返回上一批，「换一批」看起来没有反应。
