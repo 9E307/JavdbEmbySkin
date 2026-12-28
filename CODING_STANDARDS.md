@@ -170,7 +170,7 @@
 - **MERGE-VIEWS-MAX**：合并时 `views` 取两边最大值。否则浏览次数在导入后倒退。（[ADR-0025](docs/adr/0025-merge-richness-base-protected-fields.md)）
 - **MERGE-NULL-PROTO-INDEX**：`importJSON` 里以番号或备注 key 为键的索引和去重表（`oldById`、`decided`、备注索引）用 `Object.create(null)` 创建。否则备份文件里键名与 `__proto__`、`constructor` 等原型属性相同的行会命中原型，被误判为已存在或已定稿。
 - **MERGE-DECIDE-ONCE**：一次导入里同一番号只定稿一次，文件内重复出现的番号只取第一条。否则后一条重复行会覆盖前一条的合并结果。
-- **IMPORT-OVERWRITE-ALL-STORES**：覆盖导入先清空全部仓库再写入，合并导入写入任何配置或仓库前先预读 `dbAllMovies()`，并在导入含 `notes` 时预读 `dbAllNotes()`、含 `fav_actresses` 时预读 `meta.fav_actresses`（任一读取失败中止导入，同键备注按 `updatedAt` 去重比较）；`importJSON` 必须在全部主要仓库写回成功后才调用 `restoreAllConfig` 恢复个性化配置与云端设置；`FAV_STORES_META` 与 `getStoreSummaryText` 作为六个仓库的摘要定义由 `#panel-data`、`#btn-data-clear` 与 `doImport` 共享，并与 `clearAll`、覆盖导入清空列表和 `getBackupDataObject` 的六仓库范围保持一致。否则还原后留下与备份不一致的数据、写库失败却改写本机配置、确认文案遗漏仓库，或在读取异常时继续覆盖写出。
+- **IMPORT-OVERWRITE-ALL-STORES**：覆盖导入先清空全部仓库再写入，合并导入写入任何配置或仓库前先预读 `dbAllMovies()`，并在导入含 `notes` 时预读 `dbAllNotes()`、含 `fav_actresses` 时预读 `meta.fav_actresses`、含 `fav_filter_presets` 时预读 `meta.fav_filter_presets`、含 `actor_links` 时预读 `meta.actor_links`、含 `fav_entities_v1` 时预读 `meta.fav_entities_v1`（任一读取失败中止导入，同键备注按 `updatedAt` 去重比较，筛选组合经 `mergeFilterPresetsStores` 按 `id`/`updatedAt` 合并，演员关联经 `mergeActorLinksStores` 按并查集传递闭包合并，五类关注实体经 `mergeFavEntitiesStores` 按类别与标识取并集）；`importJSON` 必须在全部主要仓库写回成功后才调用 `restoreAllConfig` 恢复个性化配置与云端设置；`FAV_STORES_META` 与 `getStoreSummaryText` 作为六个仓库的摘要定义由 `#panel-data`、`#btn-data-clear` 与 `doImport` 共享，并与 `clearAll`、覆盖导入清空列表和 `getBackupDataObject` 的六仓库范围保持一致。否则还原后留下与备份不一致的数据、写库失败却改写本机配置、确认文案遗漏仓库，或在读取异常时继续覆盖写出。
 - **GALLERY-SET-REBUILD**：批量写入画廊（`dbPutGalleries`）后调用一次 `dbAllGallery()`，由它的包装重建 `collectedSet`。否则详情页和灯箱的收藏按钮显示导入前的状态。
 
 ### 凭据与备份安全
@@ -210,6 +210,7 @@
 - **FOLLOW-IDB-META-SERIAL**：收藏女优集合存储在 IndexedDB `meta.fav_actresses`（启动初始化在 `init()` 内经 `ensureLoaded()` 完成 `localStorage` 旧键并集迁移且仅在 `dbSetMeta` 成功后删除旧键，满足 TOPLEVEL-NO-TDZ）；`persistFavSetWith` 在 `writeChain` 串行链内重读最新 `meta.fav_actresses` 基线并应用增量变更（同时校验 `resetGen`，使 `resetMemory()` / `reloadFromDb()` 后旧队列任务失效），`dbReadOk` 为假时拒绝覆写并抛错，`remoteToggleFavorite` 本地保存失败时同样抛错而不返回伪成功；`sync()` 维护在途单例 `syncPromise`、15s `AbortController` 请求超时与已访问 URL 去重回路守卫。否则并发或跨标签读写会互相覆盖、清库后残留队列会回写旧数据、挂起请求会卡死同步，或本地写失败时界面显示伪成功。
 - **FOLLOW-SYNC-THROTTLE**：`autoSync` 开始前写 `LAST_ATTEMPT_KEY`，保持 24 小时成功间隔与 6 小时尝试冷却，关注列表翻页保持 1200ms 间隔和 300 页上限。否则失败后每次打开页面都会重爬全部关注，连续请求触发 Cloudflare 429/403 风控。
 - **FOLLOW-STARID-CACHE**：内存 `starIdNamesMap` 映射遵循 MEMCACHE-CAPPED（上限 1000 条），`isLikelyStarId` 仅匹配纯数字或含小写字母混合的短 ID，排除纯大写或首字母大写的 ASCII 艺名。否则长期单页会话下映射无限增长，或把 `MINAMO` 等西文艺名误当 ID 跳过名称回退判定。
+- **FOLLOW-ENTITY-GUARD**：五类实体关注镜像（`meta.fav_entities_v1`，由 `FavoriteEntityManager` 维护）与女优关注共用同源约束：网络同步前校验登录态，请求带 15s 超时与 `_finalUrl` 边界核验，翻页保持 1200ms 间隔、`maxPages = 100` 上限与已访问 URL 去重回路守卫，按类别维护 `javdb_fav_ent_online_count_{kind}` 熔断基准（未完整遍历或骤降时只合并不覆盖且不刷新基准），`autoSync` 保持 24 小时成功间隔与 6 小时尝试冷却，写盘经 `writeChain` 串行链与 `resetGen` 防止清库或重载后旧任务回写。否则风控触发、会话过期或跨标签并发会导致五类关注被误清空或互相覆盖。
 
 ### 排行榜与 TOP250
 
@@ -416,6 +417,7 @@
 - **DF-PATROL-KEEP**：`dfBindMouse` 注册的全局 `mousemove` 巡检与 `ensureDfPreview` 注册的捕获阶段 `scroll` 收起由 `dfPopup.mouseBound`、`dfPopup.scrollBound` 防止开启期间重复绑定；关闭皮肤时必须经 `removeEmbyDOM` 调用 `dfUnbindGlobalListeners()` 统一解绑并在重新开启时按需重绑。缺少它们则网格重建后缩放卡住、滚动后气泡错位，漏解绑则在关闭态残留监听或反复累积。（设计说明：`docs/design/native-ui.md`）
 - **DF-POPUP-REUSE-SRC**：气泡图片取卡片已加载的 `currentSrc || src`，只有开启无水印封面时才经 `JavdbAppCoverService.upgradePopupImg` 升级。否则每次悬停都请求一张大图，光标快速扫过网格时对图床发出大量请求。
 - **DF-CHROME-CLEANUP**：`#emby-df-preview`、`#emby-df-scrim`、`#emby-detail-video-pop` 保留在 `SKIN_CHROME_SEL` 和 `removeEmbyDOM` 的清理列表中。否则气泡和弹窗的内容变化会触发全局 MutationObserver 重构，关闭皮肤后节点和播放残留。
+- **FAV-RIBBON-LIST-ONLY**：`FavCardBadgeManager`（`.emby-fav-ribbon` 与悬停大图 `.dfp-inlist`）仅标记 `listIds.length > 0` 的已入清单作品，严格跳过 `#emby-favorites-panel`，并通过单次读库构建的 O(1) 内存索引渲染（不得逐卡调用 `dbGetMovie`）。否则想看/看过作品会被误标为已入清单，大库下列表渲染会产生大量事务并拖慢主线程。
 
 ### 封面模式
 
@@ -435,16 +437,17 @@
 
 ### 筛选浮窗
 
-- **FILTER-DRAFT-COMMIT**：维度选项的勾选、评分滑块以及共演/头像/尺寸/常浏览排序/隐藏男优/金标/备注等开关均写入弹窗草稿局部变量，只在「确定」里写回数据域。否则取消后主列表或状态开关已经被改，用户回不到打开前的状态。
-- **FILTER-NOTED-ENTITY-SCOPE**：「只看有备注」下，演员、片商、系列的维度选项只统计有实际备注的实体自身在当前候选集中的作品数。否则同片其他演员或实体会借一部有备注的作品进入选项，候选条件与备注实体筛选的真实含义不符。
+- **FILTER-DRAFT-COMMIT**：维度选项的勾选、评分滑块以及多值维度严格交集（演员共演/类别严格/金标同入）和头像/尺寸/常浏览排序/隐藏男优/金标/备注等开关均写入弹窗草稿局部变量，只在「确定」里写回数据域。否则取消后主列表或状态开关已经被改，用户回不到打开前的状态。
+- **FILTER-NOTED-ENTITY-SCOPE**：「只看有备注」下，演员、导演、片商、系列的维度选项只统计有实际备注的实体自身在当前候选集中的作品数。否则同片其他演员或实体会借一部有备注的作品进入选项，候选条件与备注实体筛选的真实含义不符。
+- **NOTE-VCODE-NAMESPACE**：番号系列（`/video_codes/{PREFIX}`）备注统一使用 `vcode:` 前缀并对前缀做大写归一化，不得复用单部作品备注的 `code:` 前缀。否则番号系列备注会误进入作品备注集合与孤儿清洗豁免判定，也会污染「仅显示备注作品」筛选。
 - **FILTER-DOMAIN-CONSISTENT**：`cur`、草稿来源和提交目标必须按 `galleryMode` 从同一个数据域取（收藏夹 `state` / `state.filters`，画廊 `galleryFilter`，TOP250 `Top250ViewManager.getFilter` / `setFilter`）。串用会让收藏夹、画廊、TOP250 的筛选互相覆盖。
 - **FILTER-MODE-EXPLICIT-ARG**：调用 `openFilterModal` 必须显式传 `false`、`true` 或 `'top250'`，不能把函数引用直接交给 `addEventListener`。否则事件对象让三种模式判定全为假，草稿从 `galleryFilter` 拷贝却提交到 `state.filters`。
 - **FILTER-OPTIONAL-CB-GUARD**：仅部分模式创建的开关元素（`freqCb`、`onlyAwardCb`、`incompleteCb`、`notesCb`、`wantedCb`、`watchedCb`、`customMetaCb`）读写前必须判空。否则在其他模式下 `openFilterModal` 中途抛错，筛选弹窗不出现。
 - **FILTER-GENDER-CATCH**：`FAV.dbAllActorGenders()` 的失败必须就地捕获，只让「隐藏男优」降级。否则 await 抛错，筛选弹窗不出现。
 - **FILTER-VIDS-INIT**：`vids` 必须在 `modalVids` 定义之后、首次 `computeDimOpts` 与 `draw` 之前初始化，并在 `refreshModalDims` 里同步。否则开启演员头像时 `draw` 读到未初始化的 `vids` 抛错，演员维度整体消失。
-- **FILTER-RECOMPUTE-DIMS**：改变候选集的操作（只看有备注、只看未补全、想看、看過、只看金标、仅纠错记录 `#efav-custom-meta-only`、共演开关、共演模式下点选演员）之后，必须对全部维度重算 `opts` 并调用 `allDraws` 重绘；`modalVids()` 与 `applyAndRender()` 共享 `matchesCustomMetaScope` 使收藏夹默认只展示真实收藏（至少属于一个清单或有想看/看过标记），开启 `customMetaOnly` 时展示全部带有效 `customMeta` 的作品（兼顾已收藏纠错与无清单无标记受保护记录，若指定清单范围则取交集）；所有维度均创建区块并按当前可渲染列表动态切换显隐，候选收窄后不在 `opts` 中的已选值以 `0` 计数项保留供点击取消。否则打开时为空的维度放宽条件后不出现，或隐藏的已选项无法取消却继续生效。
+- **FILTER-RECOMPUTE-DIMS**：改变候选集的操作（只看有备注、只看未补全、想看、看過、只看金标、仅纠错记录 `#efav-custom-meta-only`、演员共演/类别严格/金标同入切换胶囊及严格模式下点选选项）之后，必须经 `refreshDimVidSource` 对全部维度重算 `opts` 并调用 `allDraws` 重绘；`modalVids()` 与 `applyAndRender()` 共享 `matchesCustomMetaScope` 与 `isHiddenByLists`（显式勾选清单白名单时优先放行、无清单记录不受屏蔽清单影响、仅当所属清单全部被屏蔽时才隐藏，且不影响统计中心），收藏夹默认只展示真实收藏（至少属于一个清单或有想看/看过标记），开启 `customMetaOnly` 时展示全部带有效 `customMeta` 的作品（兼顾已收藏纠错与无清单无标记受保护记录，若指定清单范围则取交集）；所有维度均创建区块并按当前可渲染列表动态切换显隐，候选收窄后不在 `opts` 中的已选值以 `0` 计数项保留供点击取消。否则打开时为空的维度放宽条件后不出现，或隐藏的已选项无法取消却继续生效。
 - **FILTER-HIDEMALE-PRUNE**：仅在「隐藏男优」变为勾选开启时从 `tmp.actors` 剔除已选男优，并同步刷新演员维度角标（共演模式下同时重算全部维度）；取消勾选时不得误删已选男优。否则勾选后角标不同步，或取消勾选反把已选男优清掉。
-- **FILTER-ACTOR-NORM**：收藏夹（`applyAndRender`、`coactVids`）与画廊（`matchGalleryFilter`）比较演员名时两侧都经 `normActorName`。否则带「(無碼)」等后缀的同一演员被当成两个人，共演交集和「去收藏夹筛选」漏掉作品。
+- **FILTER-ACTOR-NORM**：收藏夹（`applyAndRender`、`strictIntersectVids`）、画廊（`matchGalleryFilter`）与 TOP250 比较演员时两侧都经 `normActorName` 并经 `ActorLinkManager.matchMovieActors`（传入含 `href` / `slug` 的演员对象与由 `buildActorNameSlugMap` 构建的名称到 `slug` 索引）同时按 `slug` 与归一化名称做等价类匹配；同一关联组内的多个马甲在共演/严格模式下经 `expandActorEquivalenceClasses` 折叠为单个等价类（任一马甲命中即满足该等价类）。否则带「(無碼)」等后缀的同一演员、译名不一致或按 URL/ID 直连的马甲会被漏匹配，共演交集也会把同组马甲误收窄消失或筛出 0 部作品。
 
 ### 每周推荐与手气不错
 

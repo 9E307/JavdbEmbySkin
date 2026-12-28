@@ -4,4 +4,4 @@
 
 ## 后果
 
-- 完整性判定按入口分别定义：`runSync` 按选中清单判定，`syncReviewStatus` 分别判定普通标记列表与五个评分分桶，`runPassiveCollect` 只接受当前详情页的单条明确信号，`FavoriteActressManager` 还要求遍历完成并通过数量骤降熔断；不共用一个笼统的“同步成功”条件。
+- 完整性判定按入口分别定义：`runSync` 按选中清单判定，`syncReviewStatus` 分别判定普通标记列表与五个评分分桶，`runPassiveCollect` 只接受当前详情页的单条明确信号，`FavoriteActressManager` 与 `FavoriteEntityManager`（系列/片商/导演/番号系列四类收藏页）还各自要求遍历完成、未触及页数或回路截断并通过人数骤降熔断；不共用一个笼统的“同步成功”条件。

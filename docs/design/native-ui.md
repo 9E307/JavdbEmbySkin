@@ -43,22 +43,30 @@
 ## 四、筛选浮窗：共享外壳不等于共享状态
 
 收藏夹、画廊和 TOP250 复用 `openFilterModal` 的外壳，但分别读写 `state` / `state.filters`、`galleryFilter` 和 `Top250ViewManager` 的筛选状态，避免一次提交覆盖另一个视图。
-维度选择、评分滑块以及共演/头像/尺寸/常浏览排序/隐藏男优/金标/状态开关均写入弹窗局部草稿，确定时才提交到当前数据域（取消或关闭弹窗不污染原状态）；最近发行快捷按钮仍为点选即时生效。
+维度选择、评分滑块以及多值维度严格交集（演员共演/类别严格/金标同入）与头像/尺寸/常浏览排序/隐藏男优/金标/状态开关均写入弹窗局部草稿，确定时才提交到当前数据域（取消或关闭弹窗不污染原状态）；最近发行快捷按钮仍为点选即时生效。
 所有维度均创建区块并按当前可渲染列表动态切换显隐；候选收窄后若已有选中值不在当前 `opts` 中，会在维度列表顶部以 `0` 计数虚线项（`.efav-opt-zero`）保留，供用户直接点击取消。
-`modalVids` 先按模式建立作品候选宇宙：收藏夹的清单范围与标记作品、画廊作品与收藏库元数据的 join，或 TOP250 缓存，再叠加各模式可用的备注、补全、想看／看过和金标开关。
-`coactVids` 从同一候选宇宙筛出同时含全部已选演员的作品；共演开启后，`dimVidSource` 切换到这个交集，让所有维度的选项和计数同步收窄。
+`modalVids` 先按模式建立作品候选宇宙：收藏夹的清单范围（未选白名单时再经 `isHiddenByLists` 排除所属清单全部被屏蔽的作品；统计中心不应用此屏蔽）、标记作品、画廊作品与收藏库元数据的 join，或 TOP250 缓存，再叠加各模式可用的备注、补全、想看／看过和金标开关。
+`strictIntersectVids` 从同一候选宇宙依次叠加已开启且非空的多值维度交集约束（演员共演、类别严格、金标同入）；任一严格约束生效时，`dimVidSource` 切换到这个交集，让所有维度的选项和计数同步收窄。
 演员名比较使用 `normActorName`，是为了同一人物不因采集名后缀差异而离开交集，而不是为了改变存储名。
-「只看有备注」的作品范围由 `workHasNote` 决定，作品自身或其演员、片商、系列有备注都可进入。
-但实体维度不能让同片其他演员或实体搭便车：`computeDimOpts` 此时对演员、片商、系列调用 `tallyNotedEntities`，后者只枚举 `noteMap` 中确有内容的实体，再在当前 `dimVidSource` 里累计该实体自身命中的作品。
-这样选项既保留有备注语义，计数也与当前候选及共演交集一致；共享外壳与计数函数是实现复用，不是三个领域永久合并的数据模型。
+「只看有备注」的作品范围由 `workHasNote` 决定，作品自身或其番号系列、导演、演员、片商、系列有备注都可进入。
+但实体维度不能让同片其他演员或实体搭便车：`computeDimOpts` 此时对演员、导演、片商、系列调用 `tallyNotedEntities`，后者只枚举 `noteMap` 中确有内容的实体，再在当前 `dimVidSource` 里累计该实体自身命中的作品。
+这样选项既保留有备注语义，计数也与当前候选及严格交集一致；共享外壳与计数函数是实现复用，不是三个领域永久合并的数据模型。
 
 规则：[FILTER-DRAFT-COMMIT、FILTER-DOMAIN-CONSISTENT、FILTER-MODE-EXPLICIT-ARG、FILTER-VIDS-INIT、FILTER-RECOMPUTE-DIMS、FILTER-ACTOR-NORM](../../CODING_STANDARDS.md#筛选浮窗)；验证：[筛选浮窗](../agents/browser-checks.md#筛选浮窗)。
 
-## 五、液态玻璃专项说明
+## 五、已入清单卡片角标、筛选组合、演员关联与关注聚合
+
+- **已入清单卡片角标（`FavCardBadgeManager`）**：只标记已存入至少一个清单（`listIds.length > 0`）的作品，不标记仅想看/看过、仅纠错或仅备注的记录。首次启用时以单次 `dbAllMovies()` + `dbAllLists()` 在内存中建立大写番号索引（`buildFavListIndex`），后续渲染只做 O(1) 同步查表；单番号 `emby-fav-changed` 经局部 `dbGetMovie` 增量修补，清单变动、批量导入或跨标签广播按防抖重建，`clearAll()` 触发 `reset()`。角标 `.emby-fav-ribbon` 挂入非收藏夹卡片的 `.cover` / `.rail-cover`（跳过 `#emby-favorites-panel`），保证标准网格、瀑布流、动态聚焦三种布局都可见；启用 `quickStatusPreview` 时卡片 `.box` 同步标记 `.has-csb`，悬停期间缎带书签淡出让位给右上角剧照嗅探按钮；悬停大图在非收藏夹卡片上同步展示 `.dfp-inlist` 所属清单提示。
+- **筛选组合（`fav_filter_presets`）**：保存在 IndexedDB `meta` 键 `fav_filter_presets`（结构 `{ version: 1, items }`，每条含 `id`、`name`、`domain`、`pinned`、`createdAt`、`updatedAt`、`payload`），当前域为 `'fav'`，为后续画廊/TOP250 留扩展位。`payload.filters` 含 `codePrefixes`（番号系列）。工具栏「筛选」旁提供「快捷组合 ▾」下拉菜单（支持键盘方向键与 `Esc` 归还焦点），并可将任意组合置顶至 `.efav-pinned-presets` 一键切换条（点击已激活项即取消应用）。保存入口包括下拉菜单顶部、筛选浮窗底部「保存为组合」（读取弹窗草稿而不污染主状态）与条件胶囊行「保存组合」。保存/编辑弹窗 `#efav-preset-mask` 提供两个可选范围勾选（清单范围与屏蔽清单、排序与搜索词）及实时预览文案，并要求遮罩点击的按下与抬起都落在遮罩本身才关闭。变更经 `BroadcastChannel` 的 `preset` 类型同步同源标签页。
+- **演员关联（`ActorLinkManager`）**：保存在 IndexedDB `meta.actor_links`，以并查集维护传递闭包等价组（`{A,B}` 与 `{B,C}` 自动合并为 `{A,B,C}`，拆解至仅剩 1 人时自动移除分组）。在演员主页（`/actors/{slug}`）提供 `#emby-actor-link-btn` 与 `.emby-actor-link-bar` 关联跳转胶囊，点击打开 `#emby-actor-link-mask`（支持站内搜索与粘贴 `/actors/{slug}` 链接/ID）；在详情页演员悬浮卡 `#emby-note-tip` 展示 `.ap-links-box` 快捷跳转。筛选浮窗、收藏夹、画廊与 TOP250 经 `ActorLinkManager.matchMovieActors` 同时按演员 `slug` 与归一化名称做等价类匹配（配合 `buildActorNameSlugMap` 处理译名不一致或粘贴 ID 直连），共演模式下选入同组多个马甲时按等价类去重且保持同组马甲可见。变更经 `BroadcastChannel` 的 `actorLink` 类型与 `emby-actor-links-changed` 事件同步。
+- **五类实体关注聚合（`FavoriteEntityManager`）**：在顶部保持 5 个主导航标签不变，于收藏夹工具栏新增 `#efav-following-btn`（「♥ 我的关注」）打开 `#efav-following-mask` 聚合面板（五类分类标签、搜索、本地有/无/有备注子筛选、排序、本地计数与一键跳转/筛选/编辑备注/全量同步）。筛选浮窗新增 `番号系列`（`codePrefixes`）维度、已关注实体红心高亮（`.efav-opt.is-fav` / `.efav-opt-heart`）以及「♥ 仅看已关注」「已关注置顶」开关。变更经 `BroadcastChannel` 的 `favEntities` 类型与 `emby-fav-entities-changed` 事件同步。
+- **弹层层级栈**：统一保持 `.efav-modal-mask`（`2147483200`）< `#efav-preset-mask`（`2147483210`）< `#emby-actor-link-mask`（`2147483215`）< `#emby-note-mask`（`2147483220`），保证在筛选浮窗或关注面板内打开编辑备注弹窗时不会被遮挡；`#emby-actor-link-mask` 与 `#efav-following-mask` 均采用 `role="dialog"`、`aria-modal="true"`、`aria-labelledby`、`Escape` 关闭以及按下/抬起同在遮罩才关闭的防误触机制，并登记于 `SKIN_CHROME_SEL` 与 `removeEmbyDOM`。
+
+## 六、液态玻璃专项说明
 
 折射几何、位移图采样、参数换算、样式最终写入点、嵌套 backdrop root、实例生命周期和性能验证集中在 [liquid-glass.md](liquid-glass.md)。本文不保留另一份模糊分档表；液态玻璃的目标选择、光影与文字可读性调整以该专项说明为按需阅读入口。
 
-## 六、维护边界、关闭态复原与验证入口
+## 七、维护边界、关闭态复原与验证入口
 
 - **关闭态零原生 DOM 改动**：`enabled` 为假时仅注入切换开关（`#javdb-emby-toggle` 与 `#javdb-emby-toggle-css`），所有界面增强、字体与样式注入、拦截墙改道及键盘/鼠标巡检均不介入原生页面，仅保留不改写原生 DOM 的后台采集钩子（[ADR-0017](../adr/0017-skin-opt-in-strict-activation.md)）。
 - **运行时关闭全量卸载**：`removeEmbyDOM` 统一回收 `clearDelayedSkinTimers`、`dfUnbindGlobalListeners`、`unbindRankingClickGuard`、`ReviewListInfiniteManager.teardown`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`、`Top250ViewManager.unmount`、`InfiniteScrollManager.stop`、4 个 `#emby-font-*` 节点与全部皮肤面板/弹层，确保重复开关不累积监听与节点。

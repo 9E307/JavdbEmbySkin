@@ -28,7 +28,7 @@
 | 想看/看过标记 | `reviewStatus`（`'wishlist'`、`'watched'`） |
 | 元数据纠错 | `customMeta`，`getEffectiveMovie` |
 | 纠错自愈 | `tryAutoHealCustomMeta` |
-| 备注 | `notes` 仓库，键为 `'code:'`、`'actor:'`、`'maker:'`、`'series:'` 加 ID；旧字段 `m.notes` 经 `legacyWorkNote` 读取；`hasWorkNote`、`workNoteCodeSet` |
+| 备注 | `notes` 仓库，键为 `'code:'`、`'vcode:'`、`'actor:'`、`'director:'`、`'maker:'`、`'series:'` 加 ID；`NOTE_KEY_BY_SEG`、`extractVideoCodePrefix`；旧字段 `m.notes` 经 `legacyWorkNote` 读取；`hasWorkNote`、`workNoteCodeSet` |
 | 清单 | `lists` 仓库（`type: 'mine'`），`listIds`；他人清单 `getStarredLists` |
 | 收藏库 | `FAV`，IndexedDB 库 `javdb_emby_fav` |
 | 收藏夹 | `FAVUI` |
@@ -51,7 +51,8 @@
 | 瀑布流 | `WaterfallEngine` |
 | 动态聚焦 | `attachDynamicFocus` |
 | 卡牌倾斜 | `attachCard3D` |
-| 悬停大图 | `#emby-df-preview`，`dfHoverStart` |
+| 悬停大图 | `#emby-df-preview`，`dfHoverStart`，`.dfp-inlist` |
+| 已入清单卡片角标 | `FavCardBadgeManager`，`buildFavListIndex`，`.emby-fav-ribbon`，`favCardBadge` |
 | 共演折叠徽章 | `.efav-actor-stack-badge`，`bindActorStackBadges` |
 | 封面模式 | `SET_KEYS.coverMode`（`crop`、`full`、`fusion`、`hybrid`） |
 | 紧凑条 | `#emby-compact-bar`，`ensureCompactBar` |
@@ -79,7 +80,10 @@
 | 筛选浮窗 | `openFilterModal` |
 | 候选作品集 | `modalVids` |
 | 维度 | `computeDimOpts` |
-| 共演筛选 | `coactMode`，`coactVids` |
+| 共演筛选、严格筛选 | `coactMode`、`tagStrictMode`、`awardStrictMode`，`strictIntersectVids` |
+| 筛选组合 | `fav_filter_presets`，`mergeFilterPresetsStores`，`openSavePresetModal`，`applyFilterPreset` |
+| 关联马甲 | `ActorLinkManager`，`meta.actor_links`，`mergeActorLinksStores`，`matchMovieActorsWithLinks`，`openActorLinkModal` |
+| 我的关注 | `FavoriteEntityManager`，`meta.fav_entities_v1`，`mergeFavEntitiesStores`，`openFollowingPanel`，`#efav-following-btn` |
 
 ## 子系统
 
@@ -100,8 +104,8 @@
 - 职责：收藏库 IndexedDB 的连接、结构升级、批量读写与清库，榜单缓存库，以及各模块的内存镜像和会话缓存上限。
 - 入口：`FAV —— 收藏夹数据模块`、`FAVUI —— 收藏夹界面模块`、`TOP250 与热播榜单管理器 (Top250ViewManager)`
 - 关键标识符：`FAV`、`dbOpen`、`FAV_DB_VERSION`、`FAV_STORES_META`、`getStoreSummaryText`、`dbWriteTx`、`dbBulkWrite`、`dbBulkPut`、`dbBulkDelete`、`dbPutMovies`、`dbReplaceLists`、`dbDeleteMeta`、`mutateMovie`、`getAll`、`collectedSet`、`getGalleryState`、`ensureGalleryReady`、`broadcastFavSync`、`favSyncChannel`、`memCacheSetCapped`、`runIntegrityCheck`、`clearAll`
-- 存储：IndexedDB `javdb_emby_fav`（仓库 `lists`、`movies`、`meta`、`actorGenders`、`gallery`、`notes`；`meta` 里有 `lastFullSync`、`lastImgHost`、`fav_actresses`、`jhs_prev_` 前缀的剧照缓存和 Gfriends 头像索引）；IndexedDB `javdb_top250_cache`（仓库 `cache_items`，键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；`localStorage` 的 `javdbEmbyConcurrency`；跨标签页同步频道 `BroadcastChannel('javdb_emby_fav_sync')`
-- 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`FAV_STORES_META`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`（设置面板 `#panel-data`、`#btn-data-clear` 与 `doImport` 通过 `getStoreSummaryText` 共用仓库清单）；写用户数据后仅在 `document` 派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册防抖监听（少量单番号更新经 `applyIncrementalMoviePatch` 增量补丁，否则调用 `reload`）；作品、清单、画廊与备注写入成功后经 `broadcastFavSync` 广播同源其他标签页，触发 `emby-fav-changed` / `emby-gallery-changed` / `emby-notes-changed` 刷新内存镜像与界面（监听均按 `enabled` 门控）。
+- 存储：IndexedDB `javdb_emby_fav`（仓库 `lists`、`movies`、`meta`、`actorGenders`、`gallery`、`notes`；`meta` 里有 `lastFullSync`、`lastImgHost`、`fav_actresses`、`fav_filter_presets`、`jhs_prev_` 前缀的剧照缓存和 Gfriends 头像索引）；IndexedDB `javdb_top250_cache`（仓库 `cache_items`，键前缀 `playback_`、`top_web_`、`top_api_`、`t250_detail_`、`movie_score_`）；`localStorage` 的 `javdbEmbyConcurrency`；跨标签页同步频道 `BroadcastChannel('javdb_emby_fav_sync')`
+- 联动：新增仓库时同改 `onupgradeneeded`、`FAV_DB_VERSION`、`FAV_STORES_META`、`clearAll`、`importJSON` 覆盖模式的清空列表和 `getBackupDataObject`（设置面板 `#panel-data`、`#btn-data-clear` 与 `doImport` 通过 `getStoreSummaryText` 共用仓库清单）；写用户数据后仅在 `document` 派发 `emby-fav-changed`，由 `FAVUI` 的 `mount` 注册防抖监听（少量单番号更新经 `applyIncrementalMoviePatch` 增量补丁，否则调用 `reload`）；作品、清单、画廊、备注与筛选组合（`preset`）写入成功后经 `broadcastFavSync` 广播同源其他标签页，触发 `emby-fav-changed` / `emby-gallery-changed` / `emby-notes-changed` / `emby-presets-changed` 刷新内存镜像与界面（监听均按 `enabled` 门控）。
 - 决策：[ADR-0002](../adr/0002-ranking-cache-separate-db.md)、[ADR-0038](../adr/0038-expose-fav-to-page-console.md)。
 
 #### 网络调度层
@@ -318,9 +322,9 @@
 
 - 职责：动态聚焦布局的无间距竖版宫格与悬停放大，以及三种布局共用的悬停大图气泡（延迟弹出、跟随光标定位、信息栏、全局巡检收起）。
 - 入口：`未裁切大封面气泡预览（全局，7.114 起从动态聚焦解耦）`（JS）、`动态聚焦模式`（CSS，含 `#emby-df-scrim` / `#emby-df-preview` 样式）。
-- 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`_onDfMouseMove`、`dfBindMouse`、`dfUnbindGlobalListeners`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`。
-- 存储：`SET_KEYS.dfPreview`（插件管理注册为 `dfPreview`）、`SET_KEYS.dfPreviewDelay`、`SET_KEYS.dfPreviewSize`、`SET_KEYS.layout`、`SET_KEYS.coverSize`（驱动 `--df-col-w`）。
-- 联动：`applyLayout` 与 `ensureLayoutClasses`、`attachCard3D`（悬停入口）、悬停短视频预览（`startDfVideoPreview`、`stopDfVideoPreview`、`SET_KEYS.dfVideoPreview`）、`JavdbAppCoverService.upgradePopupImg`、`switchTab`、`SKIN_CHROME_SEL`、`removeEmbyDOM`（调用 `dfUnbindGlobalListeners()` 解绑全局 `mousemove` / `scroll`）。
+- 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`_onDfMouseMove`、`dfBindMouse`、`dfUnbindGlobalListeners`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`、`FavCardBadgeManager`、`buildFavListIndex`、`.emby-fav-ribbon`、`.dfp-inlist`。
+- 存储：`SET_KEYS.dfPreview`（插件管理注册为 `dfPreview`）、`SET_KEYS.dfPreviewDelay`、`SET_KEYS.dfPreviewSize`、`SET_KEYS.layout`、`SET_KEYS.coverSize`（驱动 `--df-col-w`）、插件开关 `javdb_plugin_favCardBadge`（默认开启）。
+- 联动：`applyLayout` 与 `ensureLayoutClasses`、`attachCard3D`（悬停入口）、悬停短视频预览（`startDfVideoPreview`、`stopDfVideoPreview`、`SET_KEYS.dfVideoPreview`）、`JavdbAppCoverService.upgradePopupImg`、`switchTab`、`SKIN_CHROME_SEL`、`SKIN_INJECTED_CHILD_SEL`（`.emby-fav-ribbon`）、`attachCoverStatusAndPreview`（标记 `.has-csb` 以悬停避让缎带书签）、`enhanceCardItem` / `LtxViewManager` / `Top250ViewManager` / `buildRow`（调用 `FavCardBadgeManager.applyToItem` / `applyToContainer`）、`removeEmbyDOM`（调用 `dfUnbindGlobalListeners()` 与 `FavCardBadgeManager.teardown()`）。
 - 设计：[native-ui.md](../design/native-ui.md)（悬停大图与巡检）；[card-layout.md](../design/card-layout.md)（聚焦坐标与 transform 分工）。
 
 #### 封面模式
@@ -337,9 +341,9 @@
 
 - 职责：收藏夹、预览画廊、TOP250 共用的多维筛选弹窗，按 `galleryMode` 绑定数据域，窗内改动写草稿，按状态开关和共演选择实时重算维度候选与计数。
 - 入口：`FAVUI —— 收藏夹界面模块` 下的 `筛选浮窗（galleryMode=true 为画廊模式：候选来自画廊已有作品，元数据与收藏库 join）`、`筛选与排序`、`状态持久化（从详情页返回不丢筛选/排序/滚动）`（`/* ---------- */` 子节）。
-- 关键标识符：`openFilterModal`、`modalVids`、`matchesCustomMetaScope`、`hasValidCustomMeta`、`refreshScopeMenu`、`refreshModalDims`、`computeDimOpts`、`tallyNotedEntities`、`coactVids`、`refreshDimVidSource`、`onActorToggle`、`applyAndRender`、`matchGalleryFilter`、`galleryFilter`、`filterByDetail`、`normActorName`、`workHasNote`。
-- 存储：`SET_KEYS.filterCollapsed`（localStorage）、sessionStorage 键 `javdbEmbyFavState`（`STATE_KEY`）、IndexedDB `actorGenders` 仓库（经 `FAV.dbAllActorGenders`）。
-- 联动：`Top250ViewManager` 的 `getFilter` / `setFilter` / `resetFilter` / `renderMoviesList`、`renderGallery`、`ensureDetailFilterBtn` 与实体名解析、`sanitizeSearchInputs`、`GfriendsAvatarService.getAvatarUrl`。
+- 关键标识符：`openFilterModal`、`modalVids`、`matchesCustomMetaScope`、`hasValidCustomMeta`、`isHiddenByLists`、`loadHiddenLists`、`saveHiddenLists`、`getActiveHiddenListIds`、`refreshScopeMenu`、`refreshModalDims`、`computeDimOpts`、`tallyNotedEntities`、`strictIntersectVids`、`onStrictDimChange`、`refreshDimVidSource`、`applyAndRender`、`matchGalleryFilter`、`galleryFilter`、`filterByDetail`、`normActorName`、`workHasNote`、`extractVideoCodePrefix`、`normalizeFilterPresetsStore`、`mergeFilterPresetsStores`、`hasSavableFilterPreset`、`buildAutoPresetName`、`summarizeFilterPreset`、`openSavePresetModal`、`applyFilterPreset`、`refreshPresetsUI`、`#efav-presets-btn`、`#efav-preset-mask`、`openFollowingPanel`、`refreshFollowingBtn`、`#efav-following-btn`、`#efav-following-mask`、`codePrefixes`、`onlyFavEntities`、`pinFavEntities`。
+- 存储：`SET_KEYS.filterCollapsed`、`SET_KEYS.favHiddenLists`（localStorage，随备份导入导出），sessionStorage 键 `javdbEmbyFavState`（`STATE_KEY`，含 `activePresetId`），IndexedDB `actorGenders` 仓库（经 `FAV.dbAllActorGenders`）、`meta.fav_filter_presets`、`meta.actor_links` 与 `meta.fav_entities_v1`。
+- 联动：`Top250ViewManager` 的 `getFilter` / `setFilter` / `resetFilter` / `renderMoviesList`、`renderGallery`、`ensureDetailFilterBtn` 与实体名解析、`ActorLinkManager`、`FavoriteEntityManager`、`sanitizeSearchInputs`（新增 `#emby-actor-link-search`、`#efav-follow-search`）、`GfriendsAvatarService.getAvatarUrl`、`LiquidGlass.TARGETS`（`.efav-presets-menu`）、`SKIN_CHROME_SEL` 与 `removeEmbyDOM`（`#efav-preset-mask`、`#emby-actor-link-mask`、`#efav-following-mask`）、`importJSON`（预读并合并 `meta.fav_filter_presets`、`meta.actor_links` 与 `meta.fav_entities_v1`）。
 - 设计：`docs/design/native-ui.md`。
 
 

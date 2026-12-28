@@ -11,6 +11,7 @@
 - `syncReviewStatus` 分开取得想看、看过普通列表和五个评分分桶。普通列表的完整性控制标记清理，五个分桶的完整性控制缺席评分清理，两者不是一个“同步成功”标志。
 - `runPassiveCollect` 只观察当前详情页的一部已入库作品，不发额外请求，也不枚举账号；标记状态、个人评分与删除链接查询经 `getDetailMetaPanelScope` / `queryDetailMetaOne` / `queryDetailMetaAll` 限定于元信息面板并排除公开短评区；只有明确登录且操作区可信时才更新标记，明确没有激活标记与 `.review-title` 时才清除，绝不把单页观察外推为账号全量。
 - `FavoriteActressManager.sync` 维护在途单例 `syncPromise`，数据持久化于 IndexedDB `meta.fav_actresses`（通过串行 `writeChain` 在链内重读最新基线并应用增量变更，并由 `resetGen` 在 `resetMemory()` / `reloadFromDb()` 时使旧排队写失效），单页请求带 15 秒 `AbortController` 超时、分页循环带 `visited` URL 去重；仅当遍历完所有分页且 `!lastErr`、未触及页数或回路截断、未触发人数骤降熔断（熔断判定同样以 `!lastErr` 为前提，按纯数值基准 `LAST_ONLINE_COUNT_KEY` 比较；仅当此前 `< 10` 时才信任完整空集以支持真实清空全部关注）时才收敛本地集合并允许将已删除演员转入 `uncollectedStarIds`。中途分页报错且至少完成 1 页时只增量合并并保留基准，首页失败或读/写库校验失败则直接抛错；进程内 `starIdNamesMap` 映射设 1000 条上限并排除纯大写/标题式 ASCII 艺名误判 `starId`，同步返回值明确携带 `complete`、`truncated`、`circuitBroken`、`error` 等状态。
+- `FavoriteEntityManager` 管理系列、片商、导演、番号系列四类原生收藏（`meta.fav_entities_v1`），并由 `FavoriteActressManager.harvestFromDoc` / `sync` 同步结构化演员镜像（`actors` 分支）。四类各自请求 `/users/collection_{kind}`，带 1200ms 礼貌间隔、`maxPages = 100`、`visited` 去重、15 秒超时、重定向路径校验与按类数值基线（`javdb_fav_ent_online_count_{kind}`）防灾熔断；仅完整遍历且未熔断时替换该类，其余情况按 `id` 并集合并。后台 `autoSync()` 受 24h 成功冷却与 6h 尝试冷却约束；访问收藏页或实体页时以零请求顺路更新本地态。
 - 清单轻量同步 `syncListMeta` 与全量同步 `runSync` 通过 `queue.running`、`metaSyncPromise` 与 `listsWriteVersion` 互斥：`runSync` 启动后递增 `listsWriteVersion` 并等待在途 `metaSyncPromise` 退出，`syncListMeta` 在抓取与 `dbPutLists` 写回前校验 `queue.running` 与版本未变化，避免并发读写 `lists` 仓库导致名称或计数回退。
 
 ## 顺序与代码入口
