@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.9.0
+// @version      7.10.0
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -34,6 +34,10 @@
 // @connect      blogjav.net
 // @connect      projectjav.com
 // @connect      update.greasyfork.org
+// @connect      www.wikidata.org
+// @connect      upload.wikimedia.org
+// @connect      www.google.com
+// @connect      icons.duckduckgo.com
 // @connect      *
 // @description  将 JAVDB 传统前端完全重构为 Emby 风格的现代化样式结构并且提供更强大的数据收藏统计管理的功能脚本。支持全局皮肤开关与原生页面兼容共存，Emby+毛玻璃+液态玻璃三种视觉风格。番号详情页播放支持 JAVDB 官方影片播放与外部多源站点选择与检测。同时对用户在 JAVDB 清单中的作品建立本地数据库机制形成收藏夹，用于解决 JAVDB 没有更进一步的收藏统计管理等功能。
 // @author       AI
@@ -302,7 +306,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.9.0';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.10.0';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -994,6 +998,68 @@
   function normActorName(s) {
     if (!s) return '';
     return String(s).replace(/\s*[（(][^（）()]*[）)]\s*$/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  // 无码演员官方标记正则与剥离助手（遵循 TOPLEVEL-NO-TDZ，供 FavoriteActressManager / FAV / FavoriteEntityManager 共用）
+  const ACTOR_UNCENSORED_SUFFIX_RE = /\s*[（(]\s*(?:無[碼码]|无[碼码]|uncensored)\s*[）)]\s*$/i;
+  const ACTOR_UNCENSORED_TEXT_RE = /無[碼码]|无[碼码]|uncensored/i;
+  function stripActorUncensoredSuffix(name) {
+    const raw = String(name || '').trim();
+    if (!raw) return '';
+    const stripped = raw.replace(ACTOR_UNCENSORED_SUFFIX_RE, '').trim();
+    return stripped || raw;
+  }
+  function parseActorPageMeta(doc) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') {
+      return { siteCount: 0, uncensored: undefined, gender: '' };
+    }
+    const metas = doc.querySelectorAll('.section-meta');
+    let metaTxt = '';
+    let siteCount = 0;
+    metas.forEach(function (m) {
+      const t = (m.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!t) return;
+      metaTxt += t + ' ';
+      if (!siteCount) {
+        const cm = t.match(/(\d[\d,]*)\s*(?:部影片|部作品|部|本|件|(?:videos?|movies?|works?)\b)/i);
+        if (cm) {
+          const n = parseInt(cm[1].replace(/,/g, ''), 10);
+          if (isFinite(n) && n > 0) siteCount = n;
+        }
+      }
+    });
+    const gender = metaTxt
+      ? ((/男優|男优|\bactor\b|\bmale\b/i.test(metaTxt) && !/\bactress\b|女優|女优/i.test(metaTxt)) ? 'M' : 'F')
+      : '';
+    const titleEl = (typeof doc.querySelector === 'function')
+      ? doc.querySelector('.actor-section-name, .section-title h2, h2.title')
+      : null;
+    const titleTxt = titleEl ? (titleEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    const uncensored = titleTxt
+      ? /[（(]\s*(?:無[碼码]|无[碼码]|uncensored)\s*[）)]/i.test(titleTxt)
+      : undefined;
+    return { siteCount: siteCount, uncensored: uncensored, gender: gender };
+  }
+  function parseEntityCollectWriteUrl(url, method) {
+    const mth = String(method || '').toUpperCase();
+    if (mth !== 'POST' && mth !== 'DELETE') return null;
+    if (!url) return null;
+    let pathname = String(url);
+    try {
+      const origin = (typeof location !== 'undefined' && location && location.origin) ? location.origin : 'https://javdb.com';
+      pathname = new URL(pathname, origin).pathname;
+    } catch (e) {
+      pathname = pathname.split(/[?#]/)[0];
+    }
+    const m = pathname.match(/^\/(actors|series|makers|directors|video_codes)\/([^\/?#]+)\/(collect|uncollect)\/?$/i);
+    if (!m) return null;
+    const seg = m[1].toLowerCase();
+    const kind = seg === 'video_codes' ? 'codes' : seg;
+    let rawId = m[2];
+    try { rawId = decodeURIComponent(rawId); } catch (e) {}
+    const id = kind === 'codes' ? rawId.trim().toUpperCase() : rawId.trim();
+    if (!id) return null;
+    return { kind: kind, seg: seg, id: id, isCollect: m[3].toLowerCase() === 'collect' };
   }
 
   function getMovieScore(m) {
@@ -2137,7 +2203,7 @@
         item.innerHTML =
           (finAva ? '<img referrerpolicy="no-referrer" data-gfriends-actress="' + escapeAttr(act.name) + '" data-official-avatar="' + escapeAttr(offAva) + '" src="' + escapeAttr(finAva) + '" style="width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0;" alt="">' : '') +
           '<span class="actor-search-ava-fallback" style="width:28px;height:28px;border-radius:50%;' + (finAva ? 'display:none;' : 'display:inline-flex;') + 'align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;flex-shrink:0;background:' + fb.bgGrad + ';">' + escapeHtml(fb.initial) + '</span>' +
-          '<span style="font-size:12.5px;color:var(--e-text);font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(act.name) + ' <small style="opacity:.55;font-weight:400;">(' + escapeHtml(act.slug) + ')</small></span>' +
+          '<span style="font-size:12.5px;color:var(--e-text);font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(act.name) + (act.uncensored ? ' <span class="efav-follow-unc-badge">无码</span>' : '') + ' <small style="opacity:.55;font-weight:400;">(' + escapeHtml(act.slug) + ')</small></span>' +
           '<span class="al-act-tag">' + (linked ? '已关联 ✓' : '点击关联') + '</span>';
         if (!linked) {
           item.addEventListener('click', async function () {
@@ -2238,6 +2304,67 @@
   };
   var DETAIL_ALSO_STARRED_RE = /還出演過|还出演过|also\s*(?:starred|appeared)|starred\s*in|other\s*works|他の出演/i;
   var DETAIL_YOU_MIGHT_LIKE_RE = /你可能也喜歡|你可能也喜欢|you\s*(?:may|might)\s*also\s*like|similar\s*videos|related\s*videos|おすすめ/i;
+
+  function detectDetailUiLocale(root, docLang) {
+    if (root && typeof root.querySelectorAll === 'function') {
+      const strongs = root.querySelectorAll('.panel-block strong');
+      for (let i = 0; i < strongs.length; i++) {
+        const t = String(strongs[i].textContent || '').replace(/[:：\s]+$/g, '').trim();
+        if (!t) continue;
+        if (/^(?:ID|Released\s*Date|Release\s*Date|Duration|Director|Maker|Studio|Rating|Tags?|Genres?)$/i.test(t)) return 'en';
+        if (/^(?:番号|时长|导演|评分|类别|卖家|发行日期)$/.test(t)) return 'zh-CN';
+        if (/^(?:番號|時長|導演|評分|類別|賣家|發行日期)$/.test(t)) return 'zh-TW';
+      }
+    }
+    const lang = String(docLang != null ? docLang : ((typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) || '')).trim();
+    if (/^en\b/i.test(lang)) return 'en';
+    if (/^zh[-_](?:cn|sg|hans)/i.test(lang)) return 'zh-CN';
+    if (/^zh[-_](?:tw|hk|mo|hant)/i.test(lang)) return 'zh-TW';
+    return 'zh-CN';
+  }
+
+  function getDetailUiText(root, docLang) {
+    const locale = detectDetailUiLocale(root, docLang);
+    const dicts = {
+      'zh-CN': {
+        code: '番号', date: '日期', duration: '时长', director: '导演', maker: '片商', series: '系列', rating: '评分', categories: '类别',
+        copyTitle: '复制番号', copiedTitle: '已复制 ✓', noteTitle: '备注',
+        edit: '✎ 编辑', editDirector: '编辑导演', editMaker: '编辑片商', editSeries: '编辑系列', editCategories: '编辑类别', editActor: '编辑演员',
+        previewTitle: '预览图 / 预览影片', alsoStarred: 'TA(们)还出演过', youMightLike: '你可能也喜欢'
+      },
+      'zh-TW': {
+        code: '番號', date: '日期', duration: '時長', director: '導演', maker: '片商', series: '系列', rating: '評分', categories: '類別',
+        copyTitle: '複製番號', copiedTitle: '已複製 ✓', noteTitle: '備註',
+        edit: '✎ 編輯', editDirector: '編輯導演', editMaker: '編輯片商', editSeries: '編輯系列', editCategories: '編輯類別', editActor: '編輯演員',
+        previewTitle: '預覽圖 / 預覽影片', alsoStarred: 'TA(們)還出演過', youMightLike: '你可能也喜歡'
+      },
+      'en': {
+        code: 'ID', date: 'Released Date', duration: 'Duration', director: 'Director', maker: 'Maker', series: 'Series', rating: 'Rating', categories: 'Tags',
+        copyTitle: 'Copy ID', copiedTitle: 'Copied ✓', noteTitle: 'Note',
+        edit: '✎ Edit', editDirector: 'Edit Director', editMaker: 'Edit Maker', editSeries: 'Edit Series', editCategories: 'Edit Tags', editActor: 'Edit Actors',
+        previewTitle: 'Preview Images / Video', alsoStarred: 'Also Starred In', youMightLike: 'You Might Also Like'
+      }
+    };
+    const base = Object.assign({ locale: locale }, dicts[locale] || dicts['zh-CN']);
+    if (root && typeof findDetailBlock === 'function' && typeof DETAIL_FIELD_RES === 'object') {
+      ['code', 'date', 'duration', 'director', 'maker', 'series', 'rating', 'categories'].forEach(function (k) {
+        const blk = findDetailBlock(root, DETAIL_FIELD_RES[k]);
+        const sEl = blk ? blk.querySelector('strong') : null;
+        const lbl = sEl ? String(sEl.textContent || '').replace(/[:：\s]+$/g, '').trim() : '';
+        if (lbl) base[k] = lbl;
+      });
+    }
+    base.formatRating = function (r) {
+      const hasSc = ratingHasScore(r);
+      const scoreTxt = hasSc ? (r.score.toFixed(2) + (locale === 'en' ? '' : '分')) : (r.text || '');
+      const hasCnt = ratingHasCount(r);
+      if (!hasCnt) return scoreTxt;
+      if (locale === 'en') return scoreTxt + (scoreTxt ? ', by ' : 'by ') + r.count + ' users';
+      if (locale === 'zh-TW') return scoreTxt + (scoreTxt ? ', ' : '') + '由' + r.count + '人評價';
+      return scoreTxt + (scoreTxt ? ', ' : '') + '由' + r.count + '人评价';
+    };
+    return base;
+  }
 
   function parseJavdbRatingText(rawText) {
     const v = String(rawText || '').replace(/\s+/g, ' ').trim();
@@ -3799,6 +3926,7 @@ html.emby-skin .emby-play-btn:hover {
 .emby-meta { margin:.7em 0 1.1em; display:flex; flex-direction:column; }
 .em-row { display:flex; align-items:center; gap:.7em; font-size:.92em; padding:.26em 0; flex-wrap:wrap; }
 .em-k { color:var(--e-text3); font-size:.8em; min-width:2.6em; flex-shrink:0; letter-spacing:.04em; }
+html.emby-skin #emby-detail-root[data-locale="en"] .em-k { min-width:7.2em; }
 .em-v { color:var(--e-text); }
 .em-link { color:var(--e-accent); text-decoration:none; }
 .em-link:hover { text-decoration:underline; }
@@ -3937,25 +4065,104 @@ html.emby-skin .efav-following-cnt {
   border-radius:999px; background:rgba(244,63,94,.22); color:#fda4af;
   font-size:.74em; font-weight:700; line-height:1;
 }
-html.emby-skin .efav-following-modal { max-width:62em; width:min(62em, 96vw); max-height:88vh; }
+html.emby-skin .efav-following-modal { max-width:74em; width:min(74em, 96vw); max-height:90vh; }
+html.emby-skin .efav-following-new-badge {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:1.4em; height:1.35em; padding:0 .38em; margin-left:.26em;
+  border-radius:999px; background:rgba(245,158,11,.24); color:#fde68a;
+  border:1px solid rgba(251,191,36,.5);
+  font-size:.72em; font-weight:700; line-height:1;
+}
+html.emby-skin .efav-follow-ack-all {
+  margin-left:auto; margin-right:.35em; font-size:.74em !important; padding:.28em .65em !important;
+  color:#fde68a !important; border-color:rgba(251,191,36,.48) !important; background:rgba(245,158,11,.14) !important;
+}
 html.emby-skin .efav-follow-sync-btn {
   margin-left:auto; margin-right:.5em; font-size:.76em !important; padding:.3em .72em !important;
 }
+html.emby-skin .efav-follow-ack-all + .efav-follow-sync-btn { margin-left:0; }
 html.emby-skin .efav-follow-sync-btn .material-symbols-outlined { font-size:1.1em; }
 html.emby-skin .efav-follow-tabs {
-  display:flex; flex-wrap:wrap; gap:.4em; margin-bottom:.65em; flex-shrink:0;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.45em; margin-bottom:.65em; flex-shrink:0;
+}
+html.emby-skin .efav-follow-tabs-list {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.4em; min-width:0;
 }
 html.emby-skin .efav-follow-tab { font-size:.78em !important; padding:.32em .72em !important; }
+html.emby-skin .efav-follow-actor-tools {
+  margin-left:auto; display:inline-flex; align-items:center; gap:.45em; flex-wrap:wrap; flex-shrink:0;
+}
+html.emby-skin .efav-follow-view-seg {
+  display:inline-flex; align-items:center; gap:2px; padding:2px;
+  border-radius:999px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14);
+  flex-shrink:0;
+}
+html.emby-skin .efav-follow-view-seg button {
+  display:inline-flex; align-items:center; gap:.22em; border:0; background:transparent;
+  color:var(--e-text2); font-size:.74em; font-weight:600; padding:.24em .68em; border-radius:999px;
+  cursor:pointer; white-space:nowrap; transition:background .16s, color .16s;
+}
+html.emby-skin .efav-follow-view-seg button:hover { color:var(--e-text); }
+html.emby-skin .efav-follow-view-seg button.on {
+  background:var(--e-accent, #00a4dc); color:#fff; box-shadow:0 1px 8px rgba(0,164,220,.32);
+}
+html.emby-skin .efav-follow-view-seg .material-symbols-outlined { font-size:1.15em; }
+html.emby-skin .efav-follow-unc-badge {
+  display:inline-flex; align-items:center; flex-shrink:0;
+  font-size:.66em; font-weight:700; line-height:1.3; padding:1px 5px; border-radius:4px;
+  background:rgba(244,63,94,.24); color:#fda4af; border:1px solid rgba(251,113,133,.55);
+  letter-spacing:.02em; white-space:nowrap;
+}
 html.emby-skin .efav-follow-controls {
-  display:flex; flex-wrap:wrap; align-items:center; gap:.5em; margin-bottom:.75em; flex-shrink:0;
+  display:flex; flex-wrap:wrap; align-items:center; gap:.5em; margin-bottom:.65em; flex-shrink:0;
 }
 html.emby-skin .efav-follow-controls input[type="search"] {
-  flex:1; min-width:14em; box-sizing:border-box; padding:.42em .72em; border-radius:.35em;
+  flex:1; min-width:13em; box-sizing:border-box; padding:.42em .72em; border-radius:.35em;
   border:1px solid rgba(255,255,255,.15); background:rgba(0,0,0,.3); color:var(--e-text); font-size:.82em; outline:none;
 }
 html.emby-skin .efav-follow-controls select {
   padding:.38em .6em; border-radius:.35em; border:1px solid rgba(255,255,255,.15);
   background:rgba(0,0,0,.32); color:var(--e-text); font-size:.8em;
+}
+/* 演员性别三段滑块（全部 / 女优 / 男优） */
+html.emby-skin .efav-follow-gender {
+  position:relative; display:inline-grid; grid-template-columns:repeat(3, 1fr);
+  padding:2px; border-radius:999px; flex-shrink:0;
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14);
+}
+html.emby-skin .efav-follow-gender .efav-fg-thumb {
+  position:absolute; top:2px; bottom:2px; left:2px; width:calc((100% - 4px) / 3);
+  border-radius:999px; background:linear-gradient(135deg, rgba(244,63,94,.72), rgba(168,85,247,.72));
+  box-shadow:0 2px 8px rgba(0,0,0,.32); transition:transform .22s cubic-bezier(.22,.8,.26,1);
+  pointer-events:none;
+}
+html.emby-skin .efav-follow-gender[data-gender="female"] .efav-fg-thumb { transform:translateX(100%); }
+html.emby-skin .efav-follow-gender[data-gender="male"] .efav-fg-thumb {
+  transform:translateX(200%);
+  background:linear-gradient(135deg, rgba(14,165,233,.78), rgba(99,102,241,.78));
+}
+html.emby-skin .efav-follow-gender button {
+  position:relative; z-index:1; border:0; background:transparent; cursor:pointer;
+  padding:.26em .78em; font-size:.76em; font-weight:600; color:var(--e-text2);
+  white-space:nowrap; transition:color .18s;
+}
+html.emby-skin .efav-follow-gender button.on { color:#fff; }
+html.emby-skin .efav-follow-gender-hint {
+  margin:-.2em 0 .6em; padding:.38em .68em; border-radius:.38em; flex-shrink:0;
+  font-size:.75em; color:#bae6fd; background:rgba(14,165,233,.12); border:1px solid rgba(56,189,248,.28);
+}
+html.emby-skin .efav-follow-col-ctrl {
+  display:inline-flex; align-items:center; gap:.38em; padding:.2em .6em;
+  border-radius:999px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14);
+  font-size:.74em; color:var(--e-text2); user-select:none; white-space:nowrap; height:1.85em; box-sizing:border-box;
+}
+html.emby-skin .efav-follow-col-ctrl .material-symbols-outlined { font-size:1.12em; color:var(--e-text3); }
+html.emby-skin .efav-follow-col-ctrl input[type="range"] {
+  width:5.4em; margin:0; cursor:pointer; accent-color:var(--e-accent, #00a4dc);
+}
+html.emby-skin .efav-follow-col-val {
+  min-width:2.2em; text-align:right; font-weight:700; color:var(--e-text);
+  font-variant-numeric:tabular-nums;
 }
 html.emby-skin .efav-follow-chips { display:flex; flex-wrap:wrap; gap:.35em; }
 html.emby-skin .efav-follow-chip {
@@ -3965,61 +4172,337 @@ html.emby-skin .efav-follow-chip {
 html.emby-skin .efav-follow-chip.on {
   background:rgba(244,63,94,.24); border-color:rgba(251,113,133,.58); color:#fff; font-weight:600;
 }
+html.emby-skin .efav-follow-chip.is-new-chip.on {
+  background:rgba(245,158,11,.24); border-color:rgba(251,191,36,.6); color:#fff;
+}
 html.emby-skin .efav-follow-grid {
-  display:grid; grid-template-columns:repeat(auto-fill, minmax(17.5em, 1fr)); gap:.65em;
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(20em, 1fr)); gap:.7em;
+}
+html.emby-skin .efav-follow-grid.is-actor-poster-grid {
+  grid-template-columns:repeat(var(--efav-actor-cols, 4), minmax(0, 1fr)); gap:.82em;
+}
+html.emby-skin .efav-follow-grid.is-actor-detail-grid {
+  grid-template-columns:repeat(var(--efav-actor-cols, 3), minmax(0, 1fr)); gap:.7em;
+}
+/* 演员海报视图：2～6 列密度自适应 */
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="2"] { gap:1.05em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="2"] .efav-poster-name-row .nm { font-size:1.1em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="2"] .efav-poster-prof { font-size:.82em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="3"] { gap:.92em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="3"] .efav-poster-name-row .nm { font-size:1em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="5"] { gap:.6em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="5"] .efav-poster-name-row .nm { font-size:.84em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="5"] .efav-poster-prof { font-size:.66em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="5"] .efav-pa-btn { width:1.78em; height:1.78em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] { gap:.48em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-poster-bottom { left:.44em; right:.44em; bottom:.44em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-poster-top-l { left:.38em; top:.38em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-poster-top-r { right:.38em; top:.38em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-poster-name-row .nm { font-size:.78em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-poster-prof { font-size:.64em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-poster-acts { right:.36em; top:2.05em; gap:.24em; }
+html.emby-skin .efav-follow-grid.is-actor-poster-grid[data-actor-cols="6"] .efav-pa-btn { width:1.62em; height:1.62em; }
+/* 演员详情视图：2～6 列密度自适应 */
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="2"] { gap:.85em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="2"] .efav-follow-card.is-actor-card { min-height:9.4em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="2"] .efav-follow-portrait { width:6.8em; min-height:9.4em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="4"] { gap:.56em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="4"] .efav-follow-card.is-actor-card { min-height:7.5em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="4"] .efav-follow-portrait { width:4.5em; min-height:7.5em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="4"] .efav-follow-actor-body { padding:.44em .52em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="5"] { gap:.48em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="5"] .efav-follow-card.is-actor-card { min-height:6.9em; font-size:.92em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="5"] .efav-follow-portrait { width:3.6em; min-height:6.9em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="5"] .efav-follow-actor-body { padding:.38em .44em; gap:.2em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="6"] { gap:.4em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="6"] .efav-follow-card.is-actor-card { min-height:6.3em; font-size:.86em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="6"] .efav-follow-portrait { width:2.9em; min-height:6.3em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="6"] .efav-follow-actor-body { padding:.32em .38em; gap:.16em; }
+html.emby-skin .efav-follow-grid.is-actor-detail-grid[data-actor-cols="6"] .efav-fa-head { flex-direction:column; gap:.14em; }
+@media (max-width: 720px) {
+  html.emby-skin .efav-follow-grid.is-actor-poster-grid { grid-template-columns:repeat(auto-fill, minmax(9.5em, 1fr)) !important; }
+  html.emby-skin .efav-follow-grid.is-actor-detail-grid { grid-template-columns:1fr !important; }
 }
 html.emby-skin .efav-follow-empty {
   grid-column:1 / -1; text-align:center; padding:3em 1em; font-size:.86em; color:var(--e-text3);
 }
+html.emby-skin .efav-follow-sentinel {
+  grid-column:1 / -1; text-align:center; padding:.9em; font-size:.76em; color:var(--e-text3);
+}
 html.emby-skin .efav-follow-card {
   display:flex; flex-direction:column; gap:.5em; padding:.72em;
-  border-radius:.48em; background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.1);
-  transition:border-color .15s, background .15s;
+  border-radius:.56em; background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.1);
+  transition:border-color .15s, background .15s, transform .15s, box-shadow .15s;
 }
 html.emby-skin .efav-follow-card:hover { background:rgba(255,255,255,.075); border-color:rgba(255,255,255,.22); }
-html.emby-skin .efav-follow-card-top { display:flex; align-items:flex-start; gap:.6em; min-width:0; }
+/* 方案 D - 视图 A：4 列全幅竖版海报墙 */
+html.emby-skin .efav-follow-card.is-actor-poster {
+  position:relative; aspect-ratio:3 / 4; padding:0; gap:0; overflow:hidden; cursor:pointer;
+  background:rgba(15,23,42,.72); border-radius:.62em;
+}
+html.emby-skin .efav-follow-card.is-actor-poster:hover {
+  transform:translateY(-2px); border-color:rgba(56,189,248,.52);
+  box-shadow:0 12px 26px rgba(0,0,0,.42);
+}
+html.emby-skin .efav-follow-card.is-actor-poster > img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:top center;
+  display:block; transition:transform .32s ease;
+}
+html.emby-skin .efav-follow-card.is-actor-poster:hover > img { transform:scale(1.04); }
+html.emby-skin .efav-follow-card.is-actor-poster > .actor-search-ava-fallback {
+  position:absolute; inset:0; width:100%; height:100%; border-radius:0;
+  align-items:center; justify-content:center; font-size:2.8em; font-weight:800; color:rgba(255,255,255,.92);
+}
+html.emby-skin .efav-poster-scrim {
+  position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(180deg, rgba(6,10,18,.42) 0%, rgba(6,10,18,0) 24%, rgba(6,10,18,.12) 52%, rgba(6,10,18,.88) 82%, rgba(6,10,18,.96) 100%);
+}
+html.emby-skin .efav-poster-top-l {
+  position:absolute; left:.52em; top:.52em; display:flex; align-items:center; gap:.25em; z-index:2; pointer-events:none;
+}
+html.emby-skin .efav-poster-top-r {
+  position:absolute; right:.52em; top:.52em; display:flex; align-items:center; gap:.25em; z-index:2;
+}
+html.emby-skin .efav-poster-cnt {
+  display:inline-flex; align-items:center; gap:2px; padding:1px 6px; border-radius:999px;
+  font-size:.66em; font-weight:600; font-variant-numeric:tabular-nums;
+  background:rgba(10,14,22,.72); color:#e2e8f0; border:1px solid rgba(255,255,255,.2);
+  white-space:nowrap;
+}
+html.emby-skin .efav-poster-cnt .pc-slash { opacity:.48; font-weight:400; }
+html.emby-skin .efav-poster-cnt.is-local { color:#86efac; border-color:rgba(74,222,128,.4); }
+html.emby-skin .efav-poster-acts {
+  position:absolute; right:.52em; top:2.35em; z-index:3;
+  display:flex; flex-direction:column; gap:.32em;
+  opacity:0; transform:translateX(4px); transition:opacity .16s ease, transform .16s ease;
+}
+html.emby-skin .efav-follow-card.is-actor-poster:hover .efav-poster-acts,
+html.emby-skin .efav-follow-card.is-actor-poster:focus-within .efav-poster-acts {
+  opacity:1; transform:translateX(0);
+}
+@media (hover: none) {
+  html.emby-skin .efav-poster-acts { opacity:1; transform:none; }
+}
+html.emby-skin .efav-pa-btn {
+  width:2em; height:2em; border-radius:999px; padding:0;
+  border:1px solid rgba(255,255,255,.24); background:rgba(12,16,24,.76);
+  color:#f8fafc; font-size:.76em; cursor:pointer; text-decoration:none;
+  display:inline-flex; align-items:center; justify-content:center;
+  transition:background .14s, border-color .14s, transform .14s;
+}
+html.emby-skin .efav-pa-btn:hover { background:var(--e-accent, #00a4dc); border-color:transparent; transform:scale(1.06); color:#fff; }
+html.emby-skin .efav-pa-btn.has-note {
+  background:rgba(245,158,11,.28); border-color:rgba(251,191,36,.68); color:#fde68a;
+}
+html.emby-skin .efav-pa-btn .material-symbols-outlined { font-size:1.35em; }
+html.emby-skin .efav-poster-note-pin {
+  position:absolute; right:.52em; top:2.35em; z-index:2;
+  width:1.65em; height:1.65em; border-radius:999px;
+  background:rgba(245,158,11,.88); color:#1f1300;
+  display:inline-flex; align-items:center; justify-content:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.36); pointer-events:none; transition:opacity .15s;
+}
+html.emby-skin .efav-poster-note-pin .material-symbols-outlined { font-size:1.05em; }
+html.emby-skin .efav-follow-card.is-actor-poster:hover .efav-poster-note-pin { opacity:0; }
+html.emby-skin .efav-poster-bottom {
+  position:absolute; left:.62em; right:.62em; bottom:.6em; z-index:2;
+  display:flex; flex-direction:column; gap:.18em; min-width:0;
+}
+html.emby-skin .efav-poster-name-row {
+  display:flex; align-items:center; gap:.26em; min-width:0;
+}
+html.emby-skin .efav-poster-name-row .nm {
+  font-size:.92em; font-weight:700; color:#fff; text-shadow:0 1px 4px rgba(0,0,0,.55);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;
+}
+html.emby-skin .efav-poster-prof {
+  font-size:.7em; color:rgba(255,255,255,.78);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+html.emby-skin .efav-poster-prof.is-empty { color:rgba(255,255,255,.52); }
+html.emby-skin .efav-poster-note {
+  font-size:.7em; color:#fde68a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  cursor:pointer;
+}
+html.emby-skin .efav-poster-peer {
+  font-size:.69em; color:#93c5fd; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+/* 方案 D - 视图 B：3 列精致左图演员卡（与片商/系列列数对齐） */
+html.emby-skin .efav-follow-card.is-actor-card {
+  flex-direction:row; align-items:stretch; gap:0; padding:0; overflow:hidden; min-height:8.6em;
+}
+html.emby-skin .efav-follow-portrait {
+  position:relative; width:5.9em; min-height:8.6em; flex-shrink:0; overflow:hidden;
+  background:rgba(15,23,42,.65); border-right:1px solid rgba(255,255,255,.09);
+}
+html.emby-skin .efav-follow-portrait img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:top center; display:block;
+}
+html.emby-skin .efav-follow-portrait .actor-search-ava-fallback {
+  position:absolute; inset:0; width:100%; height:100%; border-radius:0;
+  align-items:center; justify-content:center; font-size:1.85em; font-weight:800; color:rgba(255,255,255,.92);
+}
+html.emby-skin .efav-follow-portrait-scrim {
+  position:absolute; left:0; right:0; bottom:0; padding:.85em .38em .34em;
+  display:flex; align-items:flex-end; justify-content:space-between; gap:.2em;
+  background:linear-gradient(180deg, transparent 0%, rgba(0,0,0,.78) 100%);
+  pointer-events:none;
+}
+html.emby-skin .efav-follow-status-pill {
+  font-size:.64em; font-weight:700; padding:1px 6px; border-radius:999px; line-height:1.35;
+}
+html.emby-skin .efav-follow-status-pill.active {
+  background:rgba(16,185,129,.82); color:#ecfdf5; border:1px solid rgba(110,231,183,.45);
+}
+html.emby-skin .efav-follow-status-pill.retire {
+  background:rgba(24,28,36,.78); color:#e2e8f0; border:1px solid rgba(255,255,255,.18);
+}
+html.emby-skin .efav-follow-actor-body {
+  flex:1; min-width:0; padding:.56em .68em; display:flex; flex-direction:column; justify-content:space-between; gap:.28em;
+}
+html.emby-skin .efav-fa-head {
+  display:flex; align-items:flex-start; justify-content:space-between; gap:.35em; min-width:0;
+}
+html.emby-skin .efav-fa-head .efav-follow-card-title { flex:1; min-width:0; flex-wrap:nowrap; }
+html.emby-skin .efav-fa-cnt-wrap { display:inline-flex; align-items:center; gap:.22em; flex-shrink:0; }
+html.emby-skin .efav-fa-cnt {
+  display:inline-flex; align-items:center; gap:2px; padding:1px 6px; border-radius:999px;
+  font-size:.68em; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;
+  background:rgba(16,185,129,.16); border:1px solid rgba(52,211,153,.36); color:#86efac;
+}
+html.emby-skin .efav-fa-cnt.is-zero {
+  background:rgba(148,163,184,.14); border-color:rgba(148,163,184,.3); color:#cbd5e1;
+}
+html.emby-skin .efav-fa-cnt .fc-slash { opacity:.48; font-weight:400; color:#e2e8f0; }
+html.emby-skin .efav-fa-cnt .fc-site { color:rgba(255,255,255,.78); font-weight:500; }
+html.emby-skin .efav-follow-profile {
+  min-height:1.15em; min-width:0;
+}
+html.emby-skin .efav-follow-profile .fp-line {
+  display:block; font-size:.72em; color:var(--e-text2);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+html.emby-skin .efav-follow-profile .fp-empty {
+  display:block; font-size:.7em; color:var(--e-text3); opacity:.78;
+}
+html.emby-skin .efav-follow-card.is-actor-card .efav-follow-note {
+  border:0; border-left:2px solid #f59e0b; border-radius:0 .28em .28em 0;
+  padding:.18em .45em; font-size:.71em;
+}
+html.emby-skin .efav-follow-actor-acts {
+  display:flex; flex-direction:row; align-items:center; gap:.32em; margin-top:auto; padding-top:.12em;
+}
+html.emby-skin .efav-follow-actor-acts .efav-fa-filter {
+  flex:1; min-width:0; height:2em; padding:0 .55em !important;
+  font-size:.73em !important; font-weight:600; justify-content:center;
+  background:rgba(0,164,220,.16) !important; border-color:rgba(56,189,248,.4) !important;
+  color:#7dd3fc !important;
+}
+html.emby-skin .efav-follow-actor-acts .efav-fa-filter:hover {
+  background:var(--e-accent, #00a4dc) !important; border-color:transparent !important; color:#fff !important;
+}
+html.emby-skin .efav-follow-actor-acts .efav-fa-ico {
+  width:2em; height:2em; padding:0 !important; flex-shrink:0;
+  justify-content:center; align-items:center; text-decoration:none;
+}
+html.emby-skin .efav-follow-actor-acts .efav-fa-ico .material-symbols-outlined { font-size:1.25em; }
+html.emby-skin .efav-follow-actor-acts .efav-fa-ico.has-note {
+  background:rgba(245,158,11,.18) !important; border-color:rgba(251,191,36,.52) !important; color:#fde68a !important;
+}
+/* 通用卡片头部与片商 LOGO 容器 */
+html.emby-skin .efav-follow-card-top { display:flex; align-items:flex-start; gap:.65em; min-width:0; }
 html.emby-skin .efav-follow-ava {
   width:2.55em; height:2.55em; flex-shrink:0; overflow:hidden;
   display:inline-flex; align-items:center; justify-content:center;
 }
-html.emby-skin .efav-follow-ava.is-actor { border-radius:50%; border:1px solid rgba(255,255,255,.22); }
-html.emby-skin .efav-follow-ava.is-actor img { width:100%; height:100%; object-fit:cover; display:block; }
-html.emby-skin .efav-follow-ava.is-actor .actor-search-ava-fallback {
-  width:100%; height:100%; border-radius:50%; align-items:center; justify-content:center; font-weight:700; color:#fff;
-}
 html.emby-skin .efav-follow-ava.is-tag {
-  border-radius:.45em; font-size:.74em; font-weight:700; color:#bae6fd;
+  border-radius:.48em; font-size:.74em; font-weight:700; color:#bae6fd;
   background:rgba(14,165,233,.18); border:1px solid rgba(56,189,248,.32);
 }
+html.emby-skin .efav-follow-maker-logo {
+  position:relative; width:3.6em; height:3.6em; flex-shrink:0; padding:4px; box-sizing:border-box;
+  border-radius:.55em; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.92);
+  display:inline-flex; align-items:center; justify-content:center; overflow:hidden; cursor:pointer;
+  transition:transform .15s, border-color .15s;
+}
+html.emby-skin .efav-follow-maker-logo.is-monogram {
+  padding:0; border-color:rgba(255,255,255,.22); background:transparent;
+}
+html.emby-skin .efav-follow-maker-logo:hover { border-color:var(--e-accent, #38bdf8); transform:scale(1.03); }
+html.emby-skin .efav-follow-maker-logo img {
+  width:100%; height:100%; object-fit:contain; display:block;
+}
+html.emby-skin .efav-follow-maker-logo .ml-mono {
+  width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+  font-size:.95em; font-weight:800; color:#fff; letter-spacing:.03em; text-shadow:0 1px 3px rgba(0,0,0,.35);
+}
+html.emby-skin .efav-follow-maker-logo .ml-edit-ov {
+  position:absolute; inset:0; background:rgba(0,0,0,.58); color:#fff;
+  display:flex; align-items:center; justify-content:center; font-size:1.15em;
+  opacity:0; transition:opacity .15s; pointer-events:none;
+}
+html.emby-skin .efav-follow-maker-logo:hover .ml-edit-ov { opacity:1; }
 html.emby-skin .efav-follow-card-meta { flex:1; min-width:0; display:flex; flex-direction:column; gap:.24em; }
 html.emby-skin .efav-follow-card-title { display:flex; align-items:center; flex-wrap:wrap; gap:.28em; min-width:0; }
-html.emby-skin .efav-follow-card-title .nm { font-size:.9em; font-weight:700; color:var(--e-text); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html.emby-skin .efav-follow-card-title .nm { font-size:.92em; font-weight:700; color:var(--e-text); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 html.emby-skin .efav-follow-peer-badge {
   display:inline-flex; align-items:center; gap:.15em;
-  font-size:.68em; padding:1px 6px; border-radius:999px;
+  font-size:.67em; padding:1px 6px; border-radius:999px;
   color:#bae6fd; background:rgba(14,165,233,.18); border:1px solid rgba(56,189,248,.36);
 }
-html.emby-skin .efav-follow-peer-badge .material-symbols-outlined { font-size:1.1em; }
-html.emby-skin .efav-follow-card-sub { display:flex; flex-wrap:wrap; align-items:center; gap:.35em; font-size:.74em; color:var(--e-text3); }
+html.emby-skin .efav-follow-peer-badge .material-symbols-outlined { font-size:1.08em; }
+html.emby-skin .efav-follow-card-sub { display:flex; flex-wrap:wrap; align-items:center; gap:.32em; font-size:.73em; color:var(--e-text3); }
 html.emby-skin .efav-follow-badge {
   font-size:.92em; padding:1px 7px; border-radius:999px; font-weight:600;
 }
 html.emby-skin .efav-follow-badge.is-local { background:rgba(16,185,129,.16); border:1px solid rgba(52,211,153,.38); color:#a7f3d0; }
-html.emby-skin .efav-follow-badge.is-zero { background:rgba(244,63,94,.18); border:1px solid rgba(251,113,133,.46); color:#fecdd3; }
-html.emby-skin .efav-follow-note {
-  display:flex; align-items:center; gap:.3em; padding:.3em .5em; border-radius:.32em;
-  background:rgba(255,184,77,.1); border:1px solid rgba(255,184,77,.28);
-  font-size:.74em; color:#fde68a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+html.emby-skin .efav-follow-badge.is-zero { background:rgba(148,163,184,.16); border:1px solid rgba(148,163,184,.36); color:#cbd5e1; }
+html.emby-skin .efav-follow-badge.is-delta {
+  background:rgba(245,158,11,.22); border:1px solid rgba(251,191,36,.58); color:#fde68a;
+  cursor:pointer; transition:background .15s;
 }
+html.emby-skin .efav-follow-badge.is-delta:hover { background:rgba(245,158,11,.36); }
+html.emby-skin .efav-follow-note {
+  display:flex; align-items:center; gap:.3em; padding:.28em .48em; border-radius:.32em;
+  background:rgba(255,184,77,.1); border:1px solid rgba(255,184,77,.28);
+  font-size:.73em; color:#fde68a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer;
+}
+html.emby-skin .efav-follow-note:hover { background:rgba(255,184,77,.17); }
 html.emby-skin .efav-follow-note .material-symbols-outlined { font-size:1.1em; flex-shrink:0; color:#ffb84d; }
 html.emby-skin .efav-follow-card-acts { display:flex; flex-wrap:wrap; gap:.35em; margin-top:auto; padding-top:.15em; }
 html.emby-skin .efav-follow-card-acts .efav-btn { font-size:.74em !important; padding:.28em .6em !important; text-decoration:none; }
+/* 自定义片商 LOGO 弹窗 */
+html.emby-skin #efav-maker-logo-mask { z-index:2147483218; }
+html.emby-skin .efav-maker-logo-modal { max-width:30em; width:min(30em, 94vw); }
+html.emby-skin .efav-ml-preview-row {
+  display:flex; align-items:center; gap:.8em; margin-bottom:.75em;
+}
+html.emby-skin .efav-ml-preview-box {
+  width:4.4em; height:4.4em; border-radius:.6em; overflow:hidden; flex-shrink:0;
+  background:rgba(255,255,255,.92); border:1px solid rgba(255,255,255,.2);
+  display:flex; align-items:center; justify-content:center;
+}
+html.emby-skin .efav-ml-preview-box img { width:100%; height:100%; object-fit:contain; display:block; }
+html.emby-skin .efav-ml-preview-box .ml-mono {
+  width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+  font-size:1.2em; font-weight:800; color:#fff;
+}
+html.emby-skin .efav-ml-input {
+  width:100%; box-sizing:border-box; padding:.5em .7em; border-radius:.38em;
+  border:1px solid rgba(255,255,255,.18); background:rgba(0,0,0,.32); color:var(--e-text);
+  font-size:.84em; outline:none;
+}
 html.emby-skin.emby-style-glass .emby-actor-link-bar,
 html.emby-skin.emby-style-liquid .emby-actor-link-bar {
   background:rgba(14,165,233,.14); border-color:rgba(125,211,252,.36);
 }
 html.emby-skin.emby-style-glass .efav-follow-card {
   background:rgba(255,255,255,.07); border-color:rgba(255,255,255,.16);
+}
+html.emby-skin.emby-style-glass .efav-follow-view-seg,
+html.emby-skin.emby-style-glass .efav-follow-col-ctrl,
+html.emby-skin.emby-style-glass .efav-follow-card.is-actor-poster {
+  border-color:rgba(255,255,255,.2);
 }
 html.emby-skin.emby-style-glass .efav-opt.is-fav,
 html.emby-skin.emby-style-liquid .efav-opt.is-fav {
@@ -4029,6 +4512,15 @@ html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-card,
 html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-controls input,
 html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-controls select,
 html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-chip,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-gender,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-view-seg,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-actor-tools,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-col-ctrl,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-pa-btn,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-poster-cnt,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-maker-logo,
+html.emby-skin.emby-style-liquid .efav-following-modal .efav-follow-gender-hint,
+html.emby-skin.emby-style-liquid .efav-maker-logo-modal input,
 html.emby-skin.emby-style-liquid .emby-actor-link-modal .al-cur-row,
 html.emby-skin.emby-style-liquid .emby-actor-link-modal .al-search-wrap input,
 html.emby-skin.emby-style-liquid .emby-actor-link-modal .actor-search-item {
@@ -11099,6 +11591,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     filterCollapsed: 'javdbEmbyFilterCollapsed',
     favSort: 'javdbEmbyFavSort',
     favHiddenLists: 'javdbEmbyFavHiddenLists',
+    followActorView: 'javdbEmbyFollowActorView',
+    followActorPosterCols: 'javdbEmbyFollowActorPosterCols',
+    followActorDetailCols: 'javdbEmbyFollowActorDetailCols',
     homeRecMode: 'javdbEmbyHomeRecMode',
     homeRecCollapsed: 'javdbEmbyHomeRecCollapsed',
     luckyTab: 'javdbEmbyLuckyTab'
@@ -19043,55 +19538,76 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!isValidStarId(starId)) return;
 
       const names = [];
-      const titleEl = document.querySelector('h2.title strong, .actor-section h2 strong, .actor-info h2 strong, h2.title');
-      if (titleEl && titleEl.textContent) names.push(titleEl.textContent.trim());
+      const actorSecNameEl = document.querySelector('.actor-section-name');
+      const titleEl = actorSecNameEl || document.querySelector('h2.title strong, .actor-section h2 strong, .actor-info h2 strong, h2.title');
+      if (titleEl && titleEl.textContent) {
+        titleEl.textContent.split(/[,，\/]/).forEach(function (p) {
+          const nm = stripActorUncensoredSuffix(p);
+          if (nm) names.push(nm);
+        });
+      }
       const subTitleEl = document.querySelector('.sub-title, strong.sub-title');
       if (subTitleEl && subTitleEl.textContent) {
-        subTitleEl.textContent.split(/[,，\/]/).forEach(function (p) { names.push(p.trim()); });
+        subTitleEl.textContent.split(/[,，\/]/).forEach(function (p) {
+          const nm = stripActorUncensoredSuffix(p);
+          if (nm) names.push(nm);
+        });
       }
       const docTitle = document.title || '';
       if (docTitle.includes('|')) {
-        const t = docTitle.split('|')[0].trim();
+        const t = stripActorUncensoredSuffix(docTitle.split('|')[0]);
         if (t && t.length >= 2) names.push(t);
       }
+      const primaryCleanName = names[0] || starId;
       recordStarNames(starId, names);
 
+      const pageMeta = parseActorPageMeta(document);
+      const avaImgEl = document.querySelector('.actor-section img, .actor-info img, figure.image img, img.avatar');
+      const rawAva = avaImgEl ? (avaImgEl.getAttribute('data-javdb-app-cover-orig') || avaImgEl.getAttribute('data-src') || avaImgEl.getAttribute('src') || '') : '';
+      const cleanAva = (rawAva && rawAva.indexOf('blob:') !== 0 && typeof FAV !== 'undefined' && typeof FAV.stripHost === 'function')
+        ? FAV.stripHost(rawAva)
+        : (rawAva && rawAva.indexOf('blob:') !== 0 ? rawAva : '');
+
+      const isBtnVisible = function (el) {
+        if (!el) return false;
+        if (el.style && el.style.display === 'none') return false;
+        if (typeof getComputedStyle === 'function') {
+          try {
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+          } catch (e) {}
+        }
+        return true;
+      };
       const uncollectBtn = document.querySelector('#button-uncollect-actor, a.button-uncollect, a[href*="/uncollect"]');
       const collectBtn = document.querySelector('#button-collect-actor, a.button-collect');
+      const isVisiblyCollected = !!(uncollectBtn && isBtnVisible(uncollectBtn));
 
-      if (uncollectBtn) {
+      if (isVisiblyCollected) {
         // 用户在 JAVDB 上已收藏该演员，等待数据库持久化后更新内存镜像与徽章
         uncollectedStarIds.delete(starId);
         const s = getFavSet();
         const addedKeys = collectActorBasicKeys(starId, names).filter(function (k) { return !s.has(k); });
         if (addedKeys.length) persistKeysAfterHydrate(true, addedKeys);
       }
+      if (typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.updateActorMeta === 'function') {
+        try {
+          FavoriteEntityManager.updateActorMeta(starId, {
+            name: primaryCleanName,
+            avatar: cleanAva,
+            siteCount: pageMeta.siteCount,
+            uncensored: pageMeta.uncensored,
+            ackNew: true,
+            upsertIfMissing: !!(isVisiblyCollected && isJavdbUserLoggedIn())
+          });
+        } catch (e) {}
+      } else if (isVisiblyCollected && typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.acknowledgeNew === 'function') {
+        try { FavoriteEntityManager.acknowledgeNew('actors', starId); } catch (e) {}
+      }
 
-      // 绑定原生收藏/取消收藏按钮点击事件
-      if (collectBtn && !collectBtn._favBound) {
-        collectBtn._favBound = true;
-        collectBtn.addEventListener('click', function () {
-          if (!isJavdbUserLoggedIn()) return; // 严格守卫：未登录不将演员收藏写入本地库
-          setTimeout(function () {
-            if (!isJavdbUserLoggedIn()) return;
-            recordStarNames(starId, names);
-            uncollectedStarIds.delete(starId);
-            persistKeysAfterHydrate(true, collectActorBasicKeys(starId, names));
-          }, 600);
-        });
-      }
-      if (uncollectBtn && !uncollectBtn._favBound) {
-        uncollectBtn._favBound = true;
-        uncollectBtn.addEventListener('click', function () {
-          if (!isJavdbUserLoggedIn()) return;
-          setTimeout(function () {
-            const keys = collectActorAliasKeys(starId, names);
-            uncollectedStarIds.add(starId);
-            starIdNamesMap.delete(starId);
-            persistKeysAfterHydrate(false, keys);
-          }, 600);
-        });
-      }
+      // 仅保留页面加载时的只读核验、顺带采数与未读清零；收藏/取消收藏实时写入已由 installListIntercept 响应回包驱动
+      if (collectBtn && !collectBtn._favBound) collectBtn._favBound = true;
+      if (uncollectBtn && !uncollectBtn._favBound) uncollectBtn._favBound = true;
     }
 
     // 从 DOM 中提取演员 starId 与名字入库 (超强容错，兼容 JAVDB 各种卡片结构)
@@ -19136,6 +19652,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           ? FAV.stripHost(rawAva)
           : (rawAva && rawAva.indexOf('blob:') !== 0 ? rawAva : '');
 
+        const infoEl = card.querySelector('.info, span.info, .tag');
+        const infoTxt = infoEl ? infoEl.textContent.trim() : '';
+        const isUnc = ACTOR_UNCENSORED_TEXT_RE.test(infoTxt) ||
+          /[（(]\s*(?:無[碼码]|无[碼码]|uncensored)\s*[）)]/i.test(strongText + ' ' + titleAttr);
+
         const candidateStrings = [];
         if (titleAttr) candidateStrings.push(titleAttr);
         if (strongText) candidateStrings.push(strongText);
@@ -19145,7 +19666,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         candidateStrings.forEach(function (rawStr) {
           const parts = rawStr.split(/[,，\/]/).map(function (p) { return p.trim(); }).filter(Boolean);
           parts.forEach(function (p) {
-            const clean = p.replace(/[\s\u2640\u2642]/g, '');
+            const clean = stripActorUncensoredSuffix(p).replace(/[\s\u2640\u2642]/g, '');
             if (clean && clean.length >= 2 && !IGNORE_STRINGS.has(clean)) {
               trackAdd(clean);
               aliases.push(clean);
@@ -19154,8 +19675,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         });
         if (isValidStarId(starId) && !seenStructIds[starId]) {
           seenStructIds[starId] = 1;
-          const primaryName = strongText || aliases[0] || starId;
-          structuredActors.push({ id: starId, name: primaryName, aliases: aliases.filter(function (x) { return x !== primaryName; }), avatar: cleanAva, siteCount: 0 });
+          const cleanPrimary = stripActorUncensoredSuffix(strongText || aliases[0] || starId);
+          structuredActors.push({
+            id: starId,
+            name: cleanPrimary,
+            aliases: aliases.filter(function (x) { return x !== cleanPrimary; }),
+            avatar: cleanAva,
+            siteCount: 0,
+            uncensored: isUnc
+          });
         }
       });
 
@@ -19413,6 +19941,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const res = await fetch('/actors/' + encodeURIComponent(sid) + '/' + action, {
         method: 'POST',
         credentials: 'same-origin',
+        __embySkipIntercept: true,
         headers: {
           'X-CSRF-Token': csrf,
           'X-Requested-With': 'XMLHttpRequest',
@@ -19469,8 +19998,50 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         }
         throw new Error('JAVDB 已更新，但本地保存失败，请检查浏览器存储权限后重试');
       }
+      if (typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.handleRealtimeCollectWrite === 'function') {
+        try {
+          let chipAva = '';
+          const chipImg = document.querySelector('.emby-actor-chip[href*="/actors/' + sid + '"] img');
+          const rawChip = chipImg ? (chipImg.getAttribute('data-official-avatar') || chipImg.getAttribute('src') || '') : '';
+          if (rawChip && rawChip.indexOf('blob:') !== 0 && typeof FAV !== 'undefined' && typeof FAV.stripHost === 'function') {
+            chipAva = FAV.stripHost(rawChip);
+          }
+          FavoriteEntityManager.handleRealtimeCollectWrite('actors', sid, willFav, {
+            name: stripActorUncensoredSuffix(actorName),
+            avatar: chipAva,
+            skipActressSync: true
+          });
+        } catch (e) {}
+      }
+      if (typeof FAV !== 'undefined' && typeof FAV.broadcastFavSync === 'function') {
+        try { FAV.broadcastFavSync('favActresses', 'put'); } catch (e) {}
+      }
       markBadges(document);
       return willFav;
+    }
+
+    async function applyExternalToggle(starId, willFav, extraNames) {
+      const sid = isValidStarId(starId) ? String(starId).trim() : '';
+      if (!sid) return false;
+      const allNames = [];
+      (Array.isArray(extraNames) ? extraNames : (extraNames ? [extraNames] : [])).forEach(function (n) {
+        if (n) allNames.push(n);
+      });
+      let keys;
+      if (willFav) {
+        recordStarNames(sid, allNames);
+        uncollectedStarIds.delete(sid);
+        keys = collectActorBasicKeys(sid, allNames);
+      } else {
+        keys = collectActorAliasKeys(sid, allNames);
+        uncollectedStarIds.add(sid);
+        starIdNamesMap.delete(sid);
+      }
+      const saved = await persistKeysAfterHydrate(!!willFav, keys);
+      if (saved && typeof FAV !== 'undefined' && typeof FAV.broadcastFavSync === 'function') {
+        try { FAV.broadcastFavSync('favActresses', 'put'); } catch (e) {}
+      }
+      return saved;
     }
 
     function getCount() {
@@ -19485,6 +20056,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       isFavorite: isFavorite,
       toggleFavorite: toggleFavorite,
       remoteToggleFavorite: remoteToggleFavorite,
+      applyExternalToggle: applyExternalToggle,
       markBadges: markBadges,
       autoHarvestActorPage: autoHarvestActorPage,
       harvestFromDoc: harvestFromDoc,
@@ -21168,11 +21740,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         '<div class="jhs-qs-section">' +
           '<div class="jhs-qs-section-title">外观微调</div>' +
           '<div class="jhs-qs-row jhs-qs-row-stacked">' +
+            '<div class="jhs-qs-label"><span class="jhs-tooltip-wrap">卡片显示大小<span class="material-symbols-outlined jhs-help-icon">help</span><span class="jhs-tip-bubble">调节主页、收藏夹与榜单卡片列宽（网格 / 瀑布流 / 动态聚焦均生效）</span></span></div>' +
+            '<div class="jhs-qs-control"><div class="jhs-qs-range"><input type="range" id="qs-card-size" min="180" max="560" step="10"><span id="qs-card-size-val">300px</span></div></div>' +
+          '</div>' +
+          '<div class="jhs-qs-row jhs-qs-row-stacked">' +
             '<div class="jhs-qs-label"><span class="jhs-tooltip-wrap">背景模糊<span class="material-symbols-outlined jhs-help-icon">help</span><span class="jhs-tip-bubble">调节全站海报背景的高斯模糊半径（像素越高越柔和虚化）</span></span></div>' +
             '<div class="jhs-qs-control"><div class="jhs-qs-range"><input type="range" id="qs-blur" min="0" max="30" step="1"><span id="qs-blur-val">4px</span></div></div>' +
           '</div>' +
           '<div class="jhs-qs-row jhs-qs-row-stacked">' +
-            '<div class="jhs-qs-label"><span class="jhs-tooltip-wrap">封面框架大小<span class="material-symbols-outlined jhs-help-icon">help</span><span class="jhs-tip-bubble">调节当前封面模式的海报尺寸（裁切/融合各模式自动独立记忆）</span></span></div>' +
+            '<div class="jhs-qs-label"><span class="jhs-tooltip-wrap">封面框架大小<span class="material-symbols-outlined jhs-help-icon">help</span><span class="jhs-tip-bubble">调节详情页海报尺寸（裁切/融合各模式自动独立记忆）</span></span></div>' +
             '<div class="jhs-qs-control"><div class="jhs-qs-range"><input type="range" id="qs-cover-size" min="240" max="560" step="10"><span id="qs-cover-size-val">340px</span></div></div>' +
           '</div>' +
         '</div>' +
@@ -21277,6 +21853,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       qNotes.addEventListener('change', function () {
         localStorage.setItem(SET_KEYS.showNotes, qNotes.checked ? '1' : '0');
         window.dispatchEvent(new CustomEvent('efav-notes-change'));
+        syncSettingsControls();
+      });
+    }
+
+    const qCardSize = pop.querySelector('#qs-card-size'), qCardSizeV = pop.querySelector('#qs-card-size-val');
+    if (qCardSize && qCardSizeV) {
+      qCardSize.addEventListener('input', function () {
+        const v = applyCardDisplaySize(qCardSize.value);
+        qCardSizeV.textContent = v + 'px';
         syncSettingsControls();
       });
     }
@@ -21404,6 +21989,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             '<div class="jhs-item-row">' +
               '<div class="jhs-item-info"><div class="jhs-item-name">主页显示「手气不错」入口</div><div class="jhs-item-desc">在首页标签栏与顶栏快捷区提供内嵌随机推荐面板；关闭后仍可由侧边抽屉打开 /lucky</div></div>' +
               '<div><input type="checkbox" id="full-lucky-tab" class="mini-switch"></div>' +
+            '</div>' +
+            '<div class="jhs-item-row">' +
+              '<div class="jhs-item-info"><div class="jhs-item-name">卡片显示大小 (<span id="full-card-size-val">300px</span>)</div><div class="jhs-item-desc">调节主页、收藏夹与榜单卡片列宽（网格 / 瀑布流 / 动态聚焦均生效）</div></div>' +
+              '<div style="width:160px;"><input type="range" id="full-card-size" min="180" max="560" step="10" style="width:100%;"></div>' +
             '</div>' +
             '<div class="jhs-item-row">' +
               '<div class="jhs-item-info"><div class="jhs-item-name">背景模糊强度 (<span id="full-blur-val">4px</span>)</div><div class="jhs-item-desc">背景大图毛玻璃模糊半径</div></div>' +
@@ -21741,6 +22330,10 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                   '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://github.com/video-dev/hls.js" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">hls.js (v1.5.17) ↗</a></div>' +
                   '<div style="font-size:11px;color:#aaa;line-height:1.4;">播放 HLS 高清预告片时按需从 jsDelivr CDN 加载固定版本，用于浏览器内流媒体解码</div>' +
                 '</div>' +
+                '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:9px 12px;">' +
+                  '<div style="font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:2px;"><a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">Wikidata</a> / <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:none;">Wikimedia Commons ↗</a></div>' +
+                  '<div style="font-size:11px;color:#aaa;line-height:1.4;">「我的关注」片商卡片按需匿名查询公开厂标与官网图标，失败时自动回退至渐变字标</div>' +
+                '</div>' +
               '</div>' +
               '<div style="font-size:11.5px;color:#999;margin-bottom:8px;">感谢技术平权与前沿大模型的架构协同协助：</div>' +
               '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">' +
@@ -21905,6 +22498,14 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     if (fLuckyTab) {
       fLuckyTab.addEventListener('change', function () {
         onLuckyTabChange(fLuckyTab.checked);
+      });
+    }
+    const fCardSize = mask.querySelector('#full-card-size'), fCardSizeV = mask.querySelector('#full-card-size-val');
+    if (fCardSize && fCardSizeV) {
+      fCardSize.addEventListener('input', function () {
+        const v = applyCardDisplaySize(fCardSize.value);
+        fCardSizeV.textContent = v + 'px';
+        syncSettingsControls();
       });
     }
     const fBlur = mask.querySelector('#full-blur'), fBlurV = mask.querySelector('#full-blur-val');
@@ -23315,6 +23916,21 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
   }
 
+  function applyCardDisplaySize(rawVal) {
+    const v = Math.min(560, Math.max(180, parseInt(rawVal, 10) || 300));
+    try { localStorage.setItem(SET_KEYS.coverSize, String(v)); } catch (e) {}
+    const root = document.documentElement;
+    root.style.setProperty('--e-card-w', v + 'px');
+    root.style.setProperty('--mz-col-w', v + 'px');
+    root.style.setProperty('--df-col-w', v + 'px');
+    try {
+      if (typeof WaterfallEngine !== 'undefined' && WaterfallEngine.refresh) {
+        WaterfallEngine.refresh();
+      }
+    } catch (e) {}
+    return v;
+  }
+
   /* WebDAV 备份文件查看弹窗 */
   function resetAllSettings() {
     Object.values(SET_KEYS).forEach(function (k) {
@@ -23334,6 +23950,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     if (enabled) {
       applySettings();
       applyStyleTheme('emby');
+      try { if (typeof WaterfallEngine !== 'undefined' && WaterfallEngine.refresh) WaterfallEngine.refresh(); } catch (e) {}
       try { if (typeof refreshHomeTabsAndTopNav === 'function') refreshHomeTabsAndTopNav(); } catch (e) {}
       try { if (typeof applyHomeRecMode === 'function') applyHomeRecMode(); } catch (e) {}
     }
@@ -23390,6 +24007,17 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (qN) qN.checked = localStorage.getItem(SET_KEYS.showNotes) !== '0';
       const qv = pop.querySelector('#qs-dfvideopreview');
       if (qv) qv.checked = localStorage.getItem(SET_KEYS.dfVideoPreview) === '1';
+    }
+
+    const rawCardSize = parseInt(localStorage.getItem(SET_KEYS.coverSize), 10);
+    const cardSizeVal = !isNaN(rawCardSize) ? Math.min(560, Math.max(180, rawCardSize)) : 300;
+    if (pop) {
+      const qcs = pop.querySelector('#qs-card-size'), qcsv = pop.querySelector('#qs-card-size-val');
+      if (qcs && qcsv) { qcs.value = cardSizeVal; qcsv.textContent = cardSizeVal + 'px'; }
+    }
+    if (mask) {
+      const fcs = mask.querySelector('#full-card-size'), fcsv = mask.querySelector('#full-card-size-val');
+      if (fcs && fcsv) { fcs.value = cardSizeVal; fcsv.textContent = cardSizeVal + 'px'; }
     }
 
     const blur = parseInt(localStorage.getItem(SET_KEYS.blur), 10);
@@ -24128,7 +24756,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     '#emby-gallery-panel,#emby-top250-panel,#emby-df-preview,#emby-df-scrim,#emby-search-modal,#emby-settings-panel,#jhs-settings-mask,' +
     '#emby-quick-settings-popover,#jhs-wd-list-modal,#top250-login-modal,#emby-compact-bar,#emby-detail-root,#emby-detail-bg,' +
     '#emby-detail-scrim,#emby-backtop,#emby-toast,#javdb-emby-toggle,.emby-home-tabs,' +
-    '.emby-morph-overlay,.efav-modal-mask,#efav-preset-mask,#emby-actor-link-mask,#efav-following-mask,.emby-card-shine,.emby-note-tip,#emby-note-tip,#emby-note-mask,#efav-gallery-lb,#efav-gallery-collect,' +
+    '.emby-morph-overlay,.efav-modal-mask,#efav-preset-mask,#emby-actor-link-mask,#efav-following-mask,#efav-maker-logo-mask,.emby-card-shine,.emby-note-tip,#emby-note-tip,#emby-note-mask,#efav-gallery-lb,#efav-gallery-collect,' +
     '.jhs-whatslink-overlay,#jhs-infinite-loader,.jhs-infinite-loader,#emby-detail-video-pop,#emby-hd-trailer-modal,#jdbe-preview-modal';
   // 注入进原生卡片/实体页/详情页内的自建子控件，仅用于 observeMutations 过滤 addedRoots 避免送入 hideJavdbAds（不纳入广告保护祖先名单）
   const SKIN_INJECTED_CHILD_SEL = '.cover-status-buttons,.jhs-verify-btn,#emby-detail-filter-btn,#emby-detail-note-btn,#emby-actor-link-btn,#emby-actor-link-bar,.jhs-ltx-tag,.jhs-ltx-magnet-badge,.efav-actor-stack-badge,.emby-translated-title,.emby-fav-ribbon';
@@ -26061,10 +26689,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       broadcastFavSync('preset', 'clear');
       broadcastFavSync('actorLink', 'clear');
       broadcastFavSync('favEntities', 'clear');
+      broadcastFavSync('makerLogo', 'clear');
       if (enabled) {
         try { window.dispatchEvent(new CustomEvent('emby-presets-changed', { detail: { source: 'local', op: 'clear' } })); } catch (e) {}
         try { window.dispatchEvent(new CustomEvent('emby-actor-links-changed', { detail: { source: 'local', op: 'clear' } })); } catch (e) {}
         try { window.dispatchEvent(new CustomEvent('emby-fav-entities-changed', { detail: { source: 'local', op: 'clear' } })); } catch (e) {}
+        try { window.dispatchEvent(new CustomEvent('emby-maker-logos-changed', { detail: { source: 'local', op: 'clear' } })); } catch (e) {}
       }
       if (typeof FavoriteActressManager !== 'undefined' && typeof FavoriteActressManager.resetMemory === 'function') {
         FavoriteActressManager.resetMemory();
@@ -26074,6 +26704,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       }
       if (typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.resetMemory === 'function') {
         FavoriteEntityManager.resetMemory();
+      }
+      if (typeof MakerLogoService !== 'undefined' && typeof MakerLogoService.resetMemory === 'function') {
+        MakerLogoService.resetMemory();
       }
       if (typeof FavCardBadgeManager !== 'undefined' && typeof FavCardBadgeManager.reset === 'function') {
         FavCardBadgeManager.reset();
@@ -26468,25 +27101,45 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               }));
             } catch (e) {}
           } else if (msg.type === 'actorLink') {
-            if (typeof ActorLinkManager !== 'undefined' && typeof ActorLinkManager.reloadFromDb === 'function') {
-              try { ActorLinkManager.reloadFromDb(); } catch (e) {}
-            }
-            if (!enabled) return;
-            try {
-              window.dispatchEvent(new CustomEvent('emby-actor-links-changed', {
-                detail: { source: 'cross-tab', op: msg.op || '' }
-              }));
-            } catch (e) {}
+            const p = (typeof ActorLinkManager !== 'undefined' && typeof ActorLinkManager.reloadFromDb === 'function')
+              ? Promise.resolve(ActorLinkManager.reloadFromDb()).catch(function () {})
+              : Promise.resolve();
+            p.finally(function () {
+              if (!enabled) return;
+              try {
+                window.dispatchEvent(new CustomEvent('emby-actor-links-changed', {
+                  detail: { source: 'cross-tab', op: msg.op || '' }
+                }));
+              } catch (e) {}
+            });
           } else if (msg.type === 'favEntities') {
-            if (typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.reloadFromDb === 'function') {
-              try { FavoriteEntityManager.reloadFromDb(); } catch (e) {}
+            const p = (typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.reloadFromDb === 'function')
+              ? Promise.resolve(FavoriteEntityManager.reloadFromDb()).catch(function () {})
+              : Promise.resolve();
+            p.finally(function () {
+              if (!enabled) return;
+              try {
+                window.dispatchEvent(new CustomEvent('emby-fav-entities-changed', {
+                  detail: { source: 'cross-tab', op: msg.op || '' }
+                }));
+              } catch (e) {}
+            });
+          } else if (msg.type === 'favActresses') {
+            if (typeof FavoriteActressManager !== 'undefined' && typeof FavoriteActressManager.reloadFromDb === 'function') {
+              try { Promise.resolve(FavoriteActressManager.reloadFromDb()).catch(function () {}); } catch (e) {}
             }
-            if (!enabled) return;
-            try {
-              window.dispatchEvent(new CustomEvent('emby-fav-entities-changed', {
-                detail: { source: 'cross-tab', op: msg.op || '' }
-              }));
-            } catch (e) {}
+          } else if (msg.type === 'makerLogo') {
+            const p = (typeof MakerLogoService !== 'undefined' && typeof MakerLogoService.reloadFromDb === 'function')
+              ? Promise.resolve(MakerLogoService.reloadFromDb()).catch(function () {})
+              : Promise.resolve();
+            p.finally(function () {
+              if (!enabled) return;
+              try {
+                window.dispatchEvent(new CustomEvent('emby-maker-logos-changed', {
+                  detail: { source: 'cross-tab', op: msg.op || '' }
+                }));
+              } catch (e) {}
+            });
           }
         };
       } catch (e) {
@@ -27541,6 +28194,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (!pending.length) { report('done', '演员性别已全部识别，无需补充'); return; }
       queue.running = true; queue.paused = false; queue.abort = false;
       queue.label = '识别性别'; queue.done = 0; queue.total = pending.length;
+      const harvestedMetas = [];
       try {
         // 并发池处理（与 runComplete 一致）：worker 数 = CONCURRENCY，风控全局暂停
         await runPool(pending, async function (slug) {
@@ -27551,15 +28205,14 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             await sleep(queue.delay());
             if (queue.abort) throw new Error('ABORT');
             let gender = 'F';
+            let pageMeta = null;
             try {
               const doc = await throttledFetch('/actors/' + slug);
               if (queue.abort) throw new Error('ABORT');
               // 注意：页面存在多个 .section-meta（含主名 + 副标题「男優, NNNN 部影片」）。
-              // 必须用 querySelectorAll 拼接所有 section-meta 文本再判「男優」。
-              const metas = doc.querySelectorAll('.section-meta');
-              let txt = '';
-              metas.forEach(function (m) { txt += (m.textContent || '') + ' '; });
-              gender = (/男優|男优|\bactor\b|\bmale\b/i.test(txt) && !/\bactress\b|女優|女优/i.test(txt)) ? 'M' : 'F';
+              // 统一经 parseActorPageMeta 拼接所有 .section-meta 判性别，并顺带采集站内片数与无码标记（零额外请求）。
+              pageMeta = parseActorPageMeta(doc);
+              gender = pageMeta.gender || 'F';
             } catch (err) {
               const em = String((err && err.message) || err);
               if (em === 'ABORT') throw err;
@@ -27584,6 +28237,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               queue.done++; return; // 单条失败跳过
             }
             await dbPutActorGender(slug, gender);
+            if (pageMeta && (pageMeta.siteCount > 0 || typeof pageMeta.uncensored === 'boolean')) {
+              harvestedMetas.push({ id: slug, siteCount: pageMeta.siteCount, uncensored: pageMeta.uncensored });
+              if (harvestedMetas.length >= 25 && typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.batchUpdateExistingActorsMeta === 'function') {
+                const chunk = harvestedMetas.splice(0, 25);
+                FavoriteEntityManager.batchUpdateExistingActorsMeta(chunk).catch(function () {});
+              }
+            }
             queue.done++; report('run', (gender === 'M' ? '男 ' : '女 ') + slug);
             return;
           }
@@ -27594,6 +28254,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         if (String(err.message) === 'ABORT') report('done', '已取消');
         else report('error', '性别识别失败：' + friendlyError(err));
       } finally {
+        if (harvestedMetas.length && typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.batchUpdateExistingActorsMeta === 'function') {
+          try { await FavoriteEntityManager.batchUpdateExistingActorsMeta(harvestedMetas.splice(0)); } catch (e) {}
+        }
         queue.running = false;
       }
     }
@@ -29319,6 +29982,69 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         return '';
       }
 
+      // 抓取实体收藏/取消收藏请求发包时的页面上下文（供回包成功后实时写入「我的关注」）
+      function captureEntityWriteContext(ent) {
+        if (!ent || !ent.kind || !ent.id) return null;
+        const ctx = { kind: ent.kind, id: ent.id, name: '', avatar: '', siteCount: 0, uncensored: undefined };
+        try {
+          const curPath = (location.pathname || '');
+          const segRe = new RegExp('^\\/' + ent.seg + '\\/' + ent.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\/|$)', 'i');
+          const onOwnPage = segRe.test(curPath) || (ent.kind === 'codes' && new RegExp('^\\/video_codes\\/' + ent.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\/|$)', 'i').test(curPath));
+          if (onOwnPage) {
+            if (ent.kind === 'codes') {
+              ctx.name = ent.id;
+            } else if (ent.kind === 'actors') {
+              const secEl = document.querySelector('.actor-section-name') || document.querySelector('h2.title strong, .actor-section h2 strong, h2.title');
+              if (secEl && secEl.textContent) {
+                ctx.name = stripActorUncensoredSuffix(secEl.textContent.split(/[,，\/]/)[0] || '');
+              }
+              const avaEl = document.querySelector('.actor-section img, .actor-info img, figure.image img, img.avatar');
+              const rawAva = avaEl ? (avaEl.getAttribute('data-javdb-app-cover-orig') || avaEl.getAttribute('data-src') || avaEl.getAttribute('src') || '') : '';
+              if (rawAva && rawAva.indexOf('blob:') !== 0 && typeof FAV !== 'undefined' && typeof FAV.stripHost === 'function') {
+                ctx.avatar = FAV.stripHost(rawAva);
+              }
+              const pm = parseActorPageMeta(document);
+              ctx.siteCount = pm.siteCount || 0;
+              ctx.uncensored = pm.uncensored;
+            } else {
+              const titleEl = document.querySelector('h2.title.is-4, h1.title, .title.is-4') || document.querySelector('h1, h2');
+              if (ent.kind === 'makers' && typeof extractMakerNames === 'function') {
+                const ms = extractMakerNames(titleEl);
+                if (ms && ms.length) ctx.name = ms[0];
+              } else if (typeof extractEntityNamesWhole === 'function') {
+                const ws = extractEntityNamesWhole(titleEl);
+                if (ws && ws.length) ctx.name = ws[0];
+              }
+              const pm = parseActorPageMeta(document);
+              ctx.siteCount = pm.siteCount || 0;
+            }
+          } else {
+            const linkEl = document.querySelector('a[href*="/' + ent.seg + '/' + ent.id + '"]');
+            if (linkEl) {
+              if (ent.kind === 'actors') {
+                const box = linkEl.closest('.actor-box, .box') || linkEl;
+                const nmEl = linkEl.querySelector('strong') || linkEl.querySelector('.name');
+                const rawNm = nmEl ? nmEl.textContent : (linkEl.getAttribute('title') || linkEl.textContent || '');
+                ctx.name = stripActorUncensoredSuffix(String(rawNm).split(/[,，\/]/)[0] || '');
+                const imgEl = box.querySelector('img');
+                const rawAva = imgEl ? (imgEl.getAttribute('data-official-avatar') || imgEl.getAttribute('data-javdb-app-cover-orig') || imgEl.getAttribute('data-src') || imgEl.getAttribute('src') || '') : '';
+                if (rawAva && rawAva.indexOf('blob:') !== 0 && typeof FAV !== 'undefined' && typeof FAV.stripHost === 'function') {
+                  ctx.avatar = FAV.stripHost(rawAva);
+                }
+                const infoEl = box.querySelector('.info, span.info, .tag');
+                if (infoEl && ACTOR_UNCENSORED_TEXT_RE.test(infoEl.textContent || '')) ctx.uncensored = true;
+              } else if (ent.kind === 'codes') {
+                ctx.name = ent.id;
+              } else {
+                const nmEl = linkEl.querySelector('strong') || linkEl;
+                ctx.name = String(nmEl.textContent || '').replace(/[\(\（][\d,\s]+[\)\）]\s*$/, '').trim();
+              }
+            }
+          }
+        } catch (e) {}
+        return ctx;
+      }
+
       // 目标环境：同时覆盖油猴沙箱 window 与宿主页面 unsafeWindow
       const winTargets = [];
       if (typeof window !== 'undefined' && window) winTargets.push(window);
@@ -29346,11 +30072,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
               try {
                 const body = fetchInit.body;
                 let txt = extractBodyText(body);
-                if (isListWrite(url, method) || isReviewWrite(url, method)) {
-                  const capturedCtx = captureWriteContext(url);
+                const entWrite = parseEntityCollectWriteUrl(url, method);
+                if (isListWrite(url, method) || isReviewWrite(url, method) || entWrite) {
+                  const capturedCtx = (isListWrite(url, method) || isReviewWrite(url, method)) ? captureWriteContext(url) : null;
+                  const capturedEntCtx = entWrite ? captureEntityWriteContext(entWrite) : null;
                   const doWrite = function (t) {
                     if (isListWrite(url, method)) handleListWrite(url, t, method, capturedCtx);
                     if (isReviewWrite(url, method)) handleReviewWrite(url, t, method, capturedCtx);
+                  };
+                  const doEntWrite = function () {
+                    if (entWrite && isJavdbUserLoggedIn() && typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.handleRealtimeCollectWrite === 'function') {
+                      Promise.resolve(FavoriteEntityManager.handleRealtimeCollectWrite(entWrite.kind, entWrite.id, entWrite.isCollect, capturedEntCtx)).catch(function () {});
+                    }
                   };
                   // 可靠性保障：待服务端响应成功且未重定向至鉴权页后再写库
                   if (req && typeof req.then === 'function') {
@@ -29363,12 +30096,16 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                         log('[存入清单拦截] 响应被重定向至登录/异常页，跳过本地写库: ' + (res.url || ''));
                         return;
                       }
-                      if (txt) doWrite(txt);
-                      else if (body && typeof body.text === 'function') {
-                        body.text().then(doWrite).catch(function () {});
+                      if (entWrite) doEntWrite();
+                      if (isListWrite(url, method) || isReviewWrite(url, method)) {
+                        if (txt) doWrite(txt);
+                        else if (body && typeof body.text === 'function') {
+                          body.text().then(doWrite).catch(function () {});
+                        }
                       }
                     }).catch(function () {});
                   } else {
+                    if (entWrite) doEntWrite();
                     if (txt) doWrite(txt);
                   }
                 }
@@ -29389,10 +30126,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             const origSend = targetWin.XMLHttpRequest.prototype.send;
             targetWin.XMLHttpRequest.prototype.send = function (body) {
               try {
-                if (isListWrite(this.__emby_url, this.__emby_method) || isReviewWrite(this.__emby_url, this.__emby_method)) {
+                const entWrite = parseEntityCollectWriteUrl(this.__emby_url, this.__emby_method);
+                if (isListWrite(this.__emby_url, this.__emby_method) || isReviewWrite(this.__emby_url, this.__emby_method) || entWrite) {
                   const txt = extractBodyText(body);
                   const u = this.__emby_url, m = this.__emby_method;
-                  const capturedCtx = captureWriteContext(u);
+                  const capturedCtx = (isListWrite(u, m) || isReviewWrite(u, m)) ? captureWriteContext(u) : null;
+                  const capturedEntCtx = entWrite ? captureEntityWriteContext(entWrite) : null;
                   this.addEventListener('load', function () {
                     try {
                       if (this.status >= 200 && this.status < 400) {
@@ -29409,6 +30148,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
                         }
                         if (isListWrite(u, m)) { handleListWrite(u, txt, m, capturedCtx); log('[存入清单拦截] URL=' + u + ' METHOD=' + m); }
                         if (isReviewWrite(u, m)) handleReviewWrite(u, txt, m, capturedCtx);
+                        if (entWrite && isJavdbUserLoggedIn() && typeof FavoriteEntityManager !== 'undefined' && typeof FavoriteEntityManager.handleRealtimeCollectWrite === 'function') {
+                          Promise.resolve(FavoriteEntityManager.handleRealtimeCollectWrite(entWrite.kind, entWrite.id, entWrite.isCollect, capturedEntCtx)).catch(function () {});
+                        }
                       } else {
                         log('[存入清单拦截] XHR 返回异常状态码: ' + this.status);
                       }
@@ -29730,7 +30472,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         delete meta.lastImgHost;
         // 排除可重建的剧照嗅探缓存（保留 Gfriends 头像索引、lastFullSync、fav_actresses 等） (#8)
         Object.keys(meta).forEach(function (mk) {
-          if (mk.indexOf('jhs_prev_') === 0) delete meta[mk];
+          if (mk.indexOf('jhs_prev_') === 0 || mk === 'maker_logo_cache_v1') delete meta[mk];
         });
       }
       return {
@@ -29908,6 +30650,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       let oldFilterPresetsForMerge = null;
       let oldActorLinksForMerge = null;
       let oldFavEntitiesForMerge = null;
+      let oldMakerCustomLogosForMerge = null;
       if (!overwrite) {
         try {
           oldMoviesForMerge = await dbAllMovies();
@@ -29947,6 +30690,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             oldFavEntitiesForMerge = await dbGetMeta('fav_entities_v1');
           } catch (entErr) {
             throw new Error('读取本地实体关注失败，已中止导入以防覆盖实体关注: ' + ((entErr && entErr.message) || entErr));
+          }
+        }
+        if (obj.meta && typeof obj.meta === 'object' && obj.meta.maker_custom_logos_v1 && typeof dbGetMeta === 'function') {
+          try {
+            oldMakerCustomLogosForMerge = await dbGetMeta('maker_custom_logos_v1');
+          } catch (mlErr) {
+            throw new Error('读取本地片商自定义图标失败，已中止导入以防覆盖片商图标: ' + ((mlErr && mlErr.message) || mlErr));
           }
         }
       }
@@ -30005,7 +30755,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (obj.meta && typeof obj.meta === 'object' && !Array.isArray(obj.meta)) {
         metaToWrite = Object.create(null);
         Object.keys(obj.meta).forEach(function (mk) {
-          if (mk === '__proto__' || mk === 'constructor' || mk === 'prototype' || mk === 'lastImgHost') return;
+          if (mk === '__proto__' || mk === 'constructor' || mk === 'prototype' || mk === 'lastImgHost' || mk === 'maker_logo_cache_v1') return;
           if (mk.indexOf('jhs_prev_') === 0) return;
           metaToWrite[mk] = obj.meta[mk];
         });
@@ -30036,6 +30786,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             ? mergeFavEntitiesStores(oldFavEntitiesForMerge, metaToWrite.fav_entities_v1)
             : normalizeFavEntitiesStore(metaToWrite.fav_entities_v1);
         }
+        if (metaToWrite.maker_custom_logos_v1) {
+          metaToWrite.maker_custom_logos_v1 = (!overwrite && oldMakerCustomLogosForMerge)
+            ? mergeMakerCustomLogosStores(oldMakerCustomLogosForMerge, metaToWrite.maker_custom_logos_v1)
+            : normalizeMakerCustomLogosStore(metaToWrite.maker_custom_logos_v1);
+        }
       }
       await dbSetMetaMany(metaToWrite);
       if (metaToWrite && metaToWrite.fav_filter_presets) {
@@ -30060,6 +30815,15 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         }
         if (enabled) {
           try { window.dispatchEvent(new CustomEvent('emby-fav-entities-changed', { detail: { source: 'local', op: 'bulk' } })); } catch (e) {}
+        }
+      }
+      if (metaToWrite && metaToWrite.maker_custom_logos_v1) {
+        broadcastFavSync('makerLogo', 'bulk');
+        if (typeof MakerLogoService !== 'undefined' && typeof MakerLogoService.reloadFromDb === 'function') {
+          try { await MakerLogoService.reloadFromDb(); } catch (e) {}
+        }
+        if (enabled) {
+          try { window.dispatchEvent(new CustomEvent('emby-maker-logos-changed', { detail: { source: 'local', op: 'bulk' } })); } catch (e) {}
         }
       }
       if (typeof dbDeleteMeta === 'function') {
@@ -31153,9 +31917,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const name = rawName ? (kind === 'codes' ? rawName.toUpperCase() : rawName) : id;
     const sc = parseInt(raw.siteCount, 10);
     const siteCount = (isFinite(sc) && sc >= 0) ? sc : 0;
+    const psc = parseInt(raw.prevSiteCount, 10);
+    const nd = parseInt(raw.newDelta, 10);
+    const da = Number(raw.deltaAt);
+    const ca = Number(raw.collectedAt);
     const item = { id: id, name: name, siteCount: siteCount };
+    if (isFinite(psc) && psc >= 0) item.prevSiteCount = psc;
+    if (isFinite(nd) && nd > 0) item.newDelta = nd;
+    if (isFinite(da) && da > 0) item.deltaAt = da;
+    if (isFinite(ca) && ca > 0) item.collectedAt = ca;
     if (kind === 'actors') {
       item.avatar = typeof raw.avatar === 'string' ? raw.avatar.trim() : '';
+      if (raw.uncensored === true) item.uncensored = true;
       const al = [];
       const seenA = new Set();
       (Array.isArray(raw.aliases) ? raw.aliases : []).forEach(function (x) {
@@ -31166,11 +31939,72 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
     return item;
   }
+  function applyEntitySyncDelta(oldItem, freshItem, now) {
+    const ts = (typeof now === 'number' && isFinite(now) && now > 0) ? now : Date.now();
+    const out = Object.assign({}, oldItem || {}, freshItem || {});
+    const oldSc = (oldItem && isFinite(parseInt(oldItem.siteCount, 10)) && parseInt(oldItem.siteCount, 10) > 0) ? parseInt(oldItem.siteCount, 10) : 0;
+    const newSc = (freshItem && isFinite(parseInt(freshItem.siteCount, 10)) && parseInt(freshItem.siteCount, 10) > 0) ? parseInt(freshItem.siteCount, 10) : 0;
+    const oldPrev = (oldItem && isFinite(parseInt(oldItem.prevSiteCount, 10)) && parseInt(oldItem.prevSiteCount, 10) > 0) ? parseInt(oldItem.prevSiteCount, 10) : 0;
+    const oldDelta = (oldItem && isFinite(parseInt(oldItem.newDelta, 10)) && parseInt(oldItem.newDelta, 10) > 0) ? parseInt(oldItem.newDelta, 10) : 0;
+    const oldDeltaAt = (oldItem && typeof oldItem.deltaAt === 'number' && isFinite(oldItem.deltaAt) && oldItem.deltaAt > 0) ? oldItem.deltaAt : 0;
+
+    if (oldItem) {
+      if ((!freshItem.name || freshItem.name === freshItem.id) && oldItem.name && oldItem.name !== oldItem.id) out.name = oldItem.name;
+      if (!out.avatar && oldItem.avatar) out.avatar = oldItem.avatar;
+      if (Array.isArray(oldItem.aliases) && oldItem.aliases.length) {
+        const s = new Set(Array.isArray(freshItem.aliases) ? freshItem.aliases : []);
+        oldItem.aliases.forEach(function (a) { if (a && a !== out.name) s.add(a); });
+        if (s.size) out.aliases = Array.from(s);
+      }
+    }
+    if (freshItem && freshItem.uncensored === true) out.uncensored = true;
+    else if (freshItem && freshItem.uncensored === false) delete out.uncensored;
+    else if (oldItem && oldItem.uncensored === true) out.uncensored = true;
+    else delete out.uncensored;
+    const oldCa = (oldItem && typeof oldItem.collectedAt === 'number' && isFinite(oldItem.collectedAt) && oldItem.collectedAt > 0) ? oldItem.collectedAt : 0;
+    const newCa = (freshItem && typeof freshItem.collectedAt === 'number' && isFinite(freshItem.collectedAt) && freshItem.collectedAt > 0) ? freshItem.collectedAt : 0;
+    const maxCa = Math.max(oldCa, newCa);
+    if (maxCa > 0) out.collectedAt = maxCa;
+    else delete out.collectedAt;
+
+    if (newSc > 0) {
+      out.siteCount = newSc;
+      if (!oldItem || oldSc === 0) {
+        out.prevSiteCount = newSc;
+        delete out.newDelta;
+        delete out.deltaAt;
+      } else if (newSc > oldSc) {
+        out.prevSiteCount = oldPrev > 0 ? oldPrev : oldSc;
+        out.newDelta = oldDelta + (newSc - oldSc);
+        out.deltaAt = ts;
+      } else {
+        if (oldPrev > 0) out.prevSiteCount = oldPrev;
+        if (oldDelta > 0) out.newDelta = oldDelta; else delete out.newDelta;
+        if (oldDeltaAt > 0) out.deltaAt = oldDeltaAt; else delete out.deltaAt;
+      }
+    } else {
+      out.siteCount = oldSc;
+      if (oldPrev > 0) out.prevSiteCount = oldPrev;
+      if (oldDelta > 0) out.newDelta = oldDelta; else delete out.newDelta;
+      if (oldDeltaAt > 0) out.deltaAt = oldDeltaAt; else delete out.deltaAt;
+    }
+    return out;
+  }
   function _mergeOneFavEntityItem(ex, incoming) {
     const out = Object.assign({}, ex);
     if ((!out.name || out.name === out.id) && incoming.name && incoming.name !== incoming.id) out.name = incoming.name;
     if ((incoming.siteCount || 0) > (out.siteCount || 0)) out.siteCount = incoming.siteCount;
+    if ((incoming.prevSiteCount || 0) > 0 && !(out.prevSiteCount > 0)) out.prevSiteCount = incoming.prevSiteCount;
+    if ((incoming.deltaAt || 0) > (out.deltaAt || 0)) {
+      out.deltaAt = incoming.deltaAt;
+      if ((incoming.newDelta || 0) > 0) out.newDelta = incoming.newDelta;
+    } else if ((incoming.newDelta || 0) > (out.newDelta || 0)) {
+      out.newDelta = incoming.newDelta;
+    }
     if (!out.avatar && incoming.avatar) out.avatar = incoming.avatar;
+    if (incoming.uncensored) out.uncensored = true;
+    const maxCa = Math.max(ex.collectedAt || 0, incoming.collectedAt || 0);
+    if (maxCa > 0) out.collectedAt = maxCa;
     if (Array.isArray(incoming.aliases) && incoming.aliases.length) {
       const s = new Set(Array.isArray(out.aliases) ? out.aliases : []);
       incoming.aliases.forEach(function (a) { if (a && a !== out.name) s.add(a); });
@@ -31388,24 +32222,231 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     }
     function syncActorsMirror(items, isFullReplace) {
       if (!Array.isArray(items)) return Promise.resolve(false);
+      const now = Date.now();
       return persistMutate(function (base) {
+        const oldById = Object.create(null);
+        (base.actors || []).forEach(function (it) { if (it && it.id) oldById[it.id] = it; });
+        const mergeOne = function (it) {
+          const norm = normalizeFavEntityItem('actors', it);
+          if (!norm) return null;
+          if (it && typeof it.uncensored === 'boolean') norm.uncensored = it.uncensored;
+          return applyEntitySyncDelta(oldById[norm.id], norm, now);
+        };
         if (isFullReplace) {
-          base.actors = items.map(function (it) { return normalizeFavEntityItem('actors', it); }).filter(Boolean);
+          base.actors = items.map(mergeOne).filter(Boolean);
         } else {
-          const merged = mergeFavEntitiesStores(base, { actors: items });
-          base.actors = merged.actors;
+          const newHead = [];
+          const seenNew = Object.create(null);
+          items.forEach(function (it) {
+            const merged = mergeOne(it);
+            if (!merged) return;
+            if (!oldById[merged.id]) {
+              if (!seenNew[merged.id]) { seenNew[merged.id] = 1; newHead.push(merged); }
+              oldById[merged.id] = merged;
+            } else {
+              oldById[merged.id] = merged;
+            }
+          });
+          const kept = [];
+          const seenK = Object.create(null);
+          (base.actors || []).forEach(function (it) {
+            if (it && it.id && oldById[it.id] && !seenK[it.id]) {
+              seenK[it.id] = 1;
+              kept.push(oldById[it.id]);
+            }
+          });
+          base.actors = newHead.concat(kept);
         }
         return base;
       });
     }
+    function isSameActorRecord(a, b) {
+      if (!a || !b) return false;
+      return a.name === b.name &&
+        (a.avatar || '') === (b.avatar || '') &&
+        (a.siteCount || 0) === (b.siteCount || 0) &&
+        (a.prevSiteCount || 0) === (b.prevSiteCount || 0) &&
+        (a.newDelta || 0) === (b.newDelta || 0) &&
+        !!a.uncensored === !!b.uncensored;
+    }
+    function updateActorMeta(id, patch) {
+      const sid = String(id || '').trim();
+      if (!sid || !patch || typeof patch !== 'object') return Promise.resolve(false);
+      const curMem = (memStore.actors || []).find(function (it) { return it && it.id === sid; });
+      if (!curMem && !patch.upsertIfMissing && loadedFromDb) return Promise.resolve(false);
+      const now = Date.now();
+      return persistMutate(function (base) {
+        const idx = (base.actors || []).findIndex(function (it) { return it && it.id === sid; });
+        const existing = idx >= 0 ? base.actors[idx] : null;
+        if (!existing && !patch.upsertIfMissing) return base;
+        const fresh = {
+          id: sid,
+          name: (typeof patch.name === 'string' && patch.name.trim()) ? patch.name.trim() : ((existing && existing.name) || sid),
+          avatar: (typeof patch.avatar === 'string' && patch.avatar.trim()) ? patch.avatar.trim() : ((existing && existing.avatar) || ''),
+          siteCount: (isFinite(parseInt(patch.siteCount, 10)) && parseInt(patch.siteCount, 10) > 0) ? parseInt(patch.siteCount, 10) : 0
+        };
+        if (typeof patch.uncensored === 'boolean') fresh.uncensored = patch.uncensored;
+        const updated = applyEntitySyncDelta(existing, fresh, now);
+        if (patch.ackNew && updated.newDelta > 0) {
+          updated.prevSiteCount = updated.siteCount || 0;
+          delete updated.newDelta;
+          delete updated.deltaAt;
+        }
+        if (existing && isSameActorRecord(existing, updated)) return base;
+        const nextActors = (base.actors || []).slice();
+        if (idx >= 0) nextActors[idx] = updated;
+        else nextActors.push(updated);
+        base.actors = nextActors;
+        return base;
+      });
+    }
+    function batchUpdateExistingActorsMeta(updates) {
+      if (!Array.isArray(updates) || !updates.length) return Promise.resolve(false);
+      const memIds = Object.create(null);
+      (memStore.actors || []).forEach(function (it) { if (it && it.id) memIds[it.id] = 1; });
+      const relevant = loadedFromDb
+        ? updates.filter(function (u) { return u && u.id && memIds[String(u.id).trim()]; })
+        : updates.filter(function (u) { return u && u.id; });
+      if (!relevant.length) return Promise.resolve(false);
+      const now = Date.now();
+      return persistMutate(function (base) {
+        const idxById = Object.create(null);
+        const nextActors = (base.actors || []).slice();
+        nextActors.forEach(function (it, i) { if (it && it.id) idxById[it.id] = i; });
+        let changed = false;
+        relevant.forEach(function (u) {
+          const sid = String(u.id || '').trim();
+          const idx = idxById[sid];
+          if (idx === undefined) return;
+          const existing = nextActors[idx];
+          const fresh = {
+            id: sid,
+            name: existing.name || sid,
+            avatar: existing.avatar || '',
+            siteCount: (isFinite(parseInt(u.siteCount, 10)) && parseInt(u.siteCount, 10) > 0) ? parseInt(u.siteCount, 10) : 0
+          };
+          if (typeof u.uncensored === 'boolean') fresh.uncensored = u.uncensored;
+          const updated = applyEntitySyncDelta(existing, fresh, now);
+          if (!isSameActorRecord(existing, updated)) {
+            nextActors[idx] = updated;
+            changed = true;
+          }
+        });
+        if (changed) base.actors = nextActors;
+        return base;
+      });
+    }
+    function acknowledgeNew(kind, id) {
+      const key = kind === 'codes' ? String(id || '').trim().toUpperCase() : String(id || '').trim();
+      if (!key || !FAV_ENTITY_PATH_SEG[kind]) return Promise.resolve(false);
+      const cur = (memStore[kind] || []).find(function (it) { return it && it.id === key; });
+      if (!cur || !(cur.newDelta > 0)) return Promise.resolve(false);
+      return persistMutate(function (base) {
+        base[kind] = (base[kind] || []).map(function (it) {
+          if (!it || it.id !== key) return it;
+          const next = Object.assign({}, it);
+          next.prevSiteCount = next.siteCount || 0;
+          delete next.newDelta;
+          delete next.deltaAt;
+          return next;
+        });
+        return base;
+      });
+    }
+    function acknowledgeAllNew(kind) {
+      const targets = (kind && FAV_ENTITY_PATH_SEG[kind]) ? [kind] : FAV_ENTITY_KINDS;
+      let any = false;
+      targets.forEach(function (k) {
+        if ((memStore[k] || []).some(function (it) { return it && it.newDelta > 0; })) any = true;
+      });
+      if (!any) return Promise.resolve(false);
+      return persistMutate(function (base) {
+        targets.forEach(function (k) {
+          base[k] = (base[k] || []).map(function (it) {
+            if (!it || !(it.newDelta > 0)) return it;
+            const next = Object.assign({}, it);
+            next.prevSiteCount = next.siteCount || 0;
+            delete next.newDelta;
+            delete next.deltaAt;
+            return next;
+          });
+        });
+        return base;
+      });
+    }
+    function getTotalNewCount() {
+      let entities = 0;
+      let totalDelta = 0;
+      FAV_ENTITY_KINDS.forEach(function (k) {
+        (memStore[k] || []).forEach(function (it) {
+          if (it && it.newDelta > 0) { entities++; totalDelta += it.newDelta; }
+        });
+      });
+      return { entities: entities, totalDelta: totalDelta };
+    }
     function upsertEntity(kind, item) {
       const clean = normalizeFavEntityItem(kind, item);
       if (!clean) return Promise.resolve(false);
+      const now = Date.now();
       return persistMutate(function (base) {
-        const merged = mergeFavEntitiesStores(base, (function () { const o = {}; o[kind] = [clean]; return o; })());
-        base[kind] = merged[kind];
+        const list = (base[kind] || []).slice();
+        const idx = list.findIndex(function (it) { return it && it.id === clean.id; });
+        if (idx >= 0) {
+          list[idx] = applyEntitySyncDelta(list[idx], clean, now);
+        } else {
+          list.unshift(applyEntitySyncDelta(null, clean, now));
+        }
+        base[kind] = list;
         return base;
       });
+    }
+    async function handleRealtimeCollectWrite(kind, id, isCollect, ctx) {
+      if (!FAV_ENTITY_PATH_SEG[kind] || !isJavdbUserLoggedIn()) return false;
+      const key = kind === 'codes' ? String(id || '').trim().toUpperCase() : String(id || '').trim();
+      if (!key) return false;
+      const info = (ctx && typeof ctx === 'object') ? ctx : {};
+      const now = Date.now();
+      let displayName = info.name || key;
+      const saved = await persistMutate(function (base) {
+        const list = (base[kind] || []).slice();
+        const idx = list.findIndex(function (it) { return it && it.id === key; });
+        if (isCollect) {
+          const existing = idx >= 0 ? list[idx] : null;
+          const fresh = {
+            id: key,
+            name: (typeof info.name === 'string' && info.name.trim()) ? info.name.trim() : ((existing && existing.name) || key),
+            siteCount: (isFinite(parseInt(info.siteCount, 10)) && parseInt(info.siteCount, 10) > 0) ? parseInt(info.siteCount, 10) : 0,
+            collectedAt: now
+          };
+          if (kind === 'actors') {
+            fresh.avatar = (typeof info.avatar === 'string' && info.avatar.trim()) ? info.avatar.trim() : ((existing && existing.avatar) || '');
+            if (typeof info.uncensored === 'boolean') fresh.uncensored = info.uncensored;
+          }
+          const merged = applyEntitySyncDelta(existing, fresh, now);
+          displayName = merged.name || key;
+          const rest = list.filter(function (it) { return it && it.id !== key; });
+          rest.unshift(merged);
+          base[kind] = rest;
+        } else {
+          if (idx >= 0) {
+            displayName = list[idx].name || displayName;
+            base[kind] = list.filter(function (it) { return it && it.id !== key; });
+          }
+        }
+        return base;
+      });
+      if (saved && kind === 'actors' && !info.skipActressSync && typeof FavoriteActressManager !== 'undefined' && typeof FavoriteActressManager.applyExternalToggle === 'function') {
+        try {
+          FavoriteActressManager.applyExternalToggle(key, !!isCollect, displayName ? [displayName] : []);
+        } catch (e) {}
+      }
+      if (saved && enabled && typeof showToast === 'function') {
+        try {
+          const lbl = FAV_ENTITY_LABELS[kind] || '实体';
+          showToast(isCollect ? ('♥ 已实时加入关注' + lbl + '：' + displayName) : ('已从「我的关注」移除' + lbl + '：' + displayName));
+        } catch (e) {}
+      }
+      return saved;
     }
     function removeEntity(kind, id) {
       const key = kind === 'codes' ? String(id || '').trim().toUpperCase() : String(id || '').trim();
@@ -31539,11 +32580,26 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const baseCnt = hasBase ? parseInt(rawBase, 10) : 0;
       const circuitBroken = !lastErr && hasBase && baseCnt >= 10 && onlineItems.length < Math.floor(baseCnt * 0.3);
       const useFullReplace = !!(isComplete && !circuitBroken);
+      const syncNow = Date.now();
       const saved = await persistMutate(function (base) {
-        if (useFullReplace) base[kind] = onlineItems;
-        else {
-          const merged = mergeFavEntitiesStores(base, (function () { const o = {}; o[kind] = onlineItems; return o; })());
-          base[kind] = merged[kind];
+        const oldById = Object.create(null);
+        (base[kind] || []).forEach(function (it) { if (it && it.id) oldById[it.id] = it; });
+        if (useFullReplace) {
+          base[kind] = onlineItems.map(function (it) {
+            const norm = normalizeFavEntityItem(kind, it);
+            return norm ? applyEntitySyncDelta(oldById[norm.id], norm, syncNow) : null;
+          }).filter(Boolean);
+        } else {
+          const order = (base[kind] || []).map(function (it) { return it && it.id; }).filter(Boolean);
+          const seenO = Object.create(null);
+          order.forEach(function (id) { seenO[id] = 1; });
+          onlineItems.forEach(function (it) {
+            const norm = normalizeFavEntityItem(kind, it);
+            if (!norm) return;
+            if (!seenO[norm.id]) { seenO[norm.id] = 1; order.push(norm.id); }
+            oldById[norm.id] = applyEntitySyncDelta(oldById[norm.id], norm, syncNow);
+          });
+          base[kind] = order.map(function (id) { return oldById[id]; }).filter(Boolean);
         }
         return base;
       });
@@ -31617,9 +32673,24 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       if (SYNC_KINDS.indexOf(kind) === -1) return;
       const items = parseCollectionEntitiesFromDoc(doc || document, kind);
       if (!items.length) return;
+      const now = Date.now();
       persistMutate(function (base) {
-        const merged = mergeFavEntitiesStores(base, (function () { const o = {}; o[kind] = items; return o; })());
-        base[kind] = merged[kind];
+        const oldById = Object.create(null);
+        const keptIds = [];
+        (base[kind] || []).forEach(function (it) {
+          if (it && it.id && !oldById[it.id]) { keptIds.push(it.id); oldById[it.id] = it; }
+        });
+        const newIds = [];
+        const seenNew = Object.create(null);
+        items.forEach(function (it) {
+          const norm = normalizeFavEntityItem(kind, it);
+          if (!norm) return;
+          if (!oldById[norm.id]) {
+            if (!seenNew[norm.id]) { seenNew[norm.id] = 1; newIds.push(norm.id); }
+          }
+          oldById[norm.id] = applyEntitySyncDelta(oldById[norm.id], norm, now);
+        });
+        base[kind] = newIds.concat(keptIds).map(function (id) { return oldById[id]; }).filter(Boolean);
         return base;
       });
     }
@@ -31654,28 +32725,13 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const uncollectBtn = document.querySelector('.button-uncollect, a[href*="/uncollect"]');
       const collectBtn = document.querySelector('.button-collect');
       if (isBtnVisible(uncollectBtn) && isJavdbUserLoggedIn()) {
-        upsertEntity(kind, { id: id, name: name });
+        const pageSiteCount = parseActorPageMeta(document).siteCount || 0;
+        upsertEntity(kind, { id: id, name: name, siteCount: pageSiteCount });
+        acknowledgeNew(kind, id);
       }
-      if (collectBtn && !collectBtn._favEntBound) {
-        collectBtn._favEntBound = true;
-        collectBtn.addEventListener('click', function () {
-          if (!isJavdbUserLoggedIn()) return;
-          setTimeout(function () {
-            if (!isJavdbUserLoggedIn() || !isBtnVisible(uncollectBtn)) return;
-            upsertEntity(kind, { id: id, name: name });
-          }, 600);
-        });
-      }
-      if (uncollectBtn && !uncollectBtn._favEntBound) {
-        uncollectBtn._favEntBound = true;
-        uncollectBtn.addEventListener('click', function () {
-          if (!isJavdbUserLoggedIn()) return;
-          setTimeout(function () {
-            if (!isJavdbUserLoggedIn() || isBtnVisible(uncollectBtn)) return;
-            removeEntity(kind, id);
-          }, 600);
-        });
-      }
+      // 收藏/取消收藏实时写入已统一由 installListIntercept 在服务端回包 2xx 后驱动
+      if (collectBtn && !collectBtn._favEntBound) collectBtn._favEntBound = true;
+      if (uncollectBtn && !uncollectBtn._favEntBound) uncollectBtn._favEntBound = true;
     }
     return {
       ensureLoaded: ensureLoaded,
@@ -31684,14 +32740,428 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       getStore: getStore,
       isFavorite: isFavorite,
       syncActorsMirror: syncActorsMirror,
+      updateActorMeta: updateActorMeta,
+      batchUpdateExistingActorsMeta: batchUpdateExistingActorsMeta,
       upsertEntity: upsertEntity,
+      handleRealtimeCollectWrite: handleRealtimeCollectWrite,
       removeEntity: removeEntity,
+      acknowledgeNew: acknowledgeNew,
+      acknowledgeAllNew: acknowledgeAllNew,
+      getTotalNewCount: getTotalNewCount,
       getMergedActors: getMergedActors,
       syncKind: syncKind,
       syncAll: syncAll,
       autoSync: autoSync,
       harvestCollectionPage: harvestCollectionPage,
       autoHarvestEntityPage: autoHarvestEntityPage
+    };
+  })();
+
+  /* =======================================================================
+   * 片商 LOGO 三级分级服务（MakerLogoService）
+   * L1 内置主流商业大厂映射（Wikimedia Commons 官方图 + 官网 Favicon）
+   * L2 Wikidata 公开 API（P154 官方 LOGO / P856 官网 Favicon，匿名无 Cookie，30天缓存/24h 失败冷却）
+   * L3 现代渐变字标兜底 + 用户自定义 LOGO 链接（meta.maker_custom_logos_v1，随备份合并）
+   * ===================================================================== */
+  function normalizeMakerLogoKey(name) {
+    return String(name || '')
+      .toLowerCase()
+      .replace(/[（(][^）)]*[）)]/g, '')
+      .replace(/[\s　·・•\-_.,!?'"`:/\\&+]+/g, '')
+      .trim();
+  }
+  function isSafeLogoUrl(url) {
+    const s = String(url || '').trim();
+    if (!s || /["'<>\\\s]/.test(s)) return false;
+    return /^https?:\/\/[^\s"'<>\\]+$/i.test(s);
+  }
+  function _googleFavicon(domain) {
+    return 'https://www.google.com/s2/favicons?sz=128&domain=' + encodeURIComponent(domain);
+  }
+  function _ddgFavicon(domain) {
+    return 'https://icons.duckduckgo.com/ip3/' + encodeURIComponent(domain) + '.ico';
+  }
+  function _commonsFile(filename) {
+    return 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(filename);
+  }
+  const BUILTIN_MAKER_LOGOS = [
+    { keys: ['s1no1style', 's1', 'エスワン', 'エスワンナンバーワンスタイル'], img: _commonsFile('S1_logo_changed_in_2024.jpg'), domain: 's1s1s1.com' },
+    { keys: ['moodyz', 'ムーディーズ'], img: _commonsFile('Moodyz_logo.gif'), domain: 'moodyz.com' },
+    { keys: ['sodcreate', 'sodクリエイト', 'sod', 'softondemand', 'ソフトオンデマンド'], img: _commonsFile('SOD_LOGO.png'), domain: 'ec.sod.co.jp' },
+    { keys: ['ideapocket', 'アイデアポケット', 'ip'], domain: 'ideapocket.com' },
+    { keys: ['madonna', 'マドンナ'], domain: 'madonna-av.com' },
+    { keys: ['prestige', 'プレステージ'], domain: 'prestige-av.com' },
+    { keys: ['attackers', 'アタッカーズ'], domain: 'attackers.net' },
+    { keys: ['faleno', 'ファレノ'], domain: 'faleno.jp' },
+    { keys: ['kawaii', 'カワイイ'], domain: 'kawaiikawaii.jp' },
+    { keys: ['fitch', 'フィッチ'], domain: 'fitch-av.com' },
+    { keys: ['ebody', 'イーボディ'], domain: 'e-body.tv' },
+    { keys: ['oppai', 'オッパイ'], domain: 'oppai-av.com' },
+    { keys: ['premium', 'プレミアム'], domain: 'premium-beauty.com' },
+    { keys: ['wanzfactory', 'wanz', 'ワンズファクトリー'], domain: 'wanz-factory.com' },
+    { keys: ['kmproduce', 'kmp', 'ケイ・エム・プロデュース', 'ケイエムプロデュース'], domain: 'km-produce.com' },
+    { keys: ['tameike', 'tameikegoro', '溜池ゴロー'], domain: 'tameikegoro.jp' },
+    { keys: ['das', 'das!', 'ダスッ'], domain: 'dasdas.jp' },
+    { keys: ['befree', 'ビーフリー'], domain: 'befreebe.com' },
+    { keys: ['muku', '無垢'], domain: 'muku.tv' },
+    { keys: ['honaka', 'honnaka', '本中'], domain: 'honnaka.jp' },
+    { keys: ['bi', '美'], domain: 'bi-av.com' },
+    { keys: ['fanza', 'dmm'], domain: 'dmm.co.jp' },
+    { keys: ['alicejapan', 'アリスjapan'], domain: 'alicejapan.co.jp' },
+    { keys: ['maxing', 'マキシング'], domain: 'maxing.jp' },
+    { keys: ['maxa', 'マックスエー'], domain: 'max-a.co.jp' },
+    { keys: ['kirakira', 'キラキラ'], domain: 'kirakira-av.com' },
+    { keys: ['mvg', 'mvg!'], domain: 'mvg.jp' },
+    { keys: ['rookie', 'ルーキー'], domain: 'rookie-av.com' },
+    { keys: ['v'], domain: 'v-av.com' },
+    { keys: ['muteki', 'ムテキ'], domain: 'mutekimuteki.com' },
+    { keys: ['mousouzoku', '妄想族'], domain: 'mousouzoku-av.com' },
+    { keys: ['naturalhigh', 'ナチュラルハイ'], domain: 'naturalhigh.co.jp' },
+    { keys: ['rocket', 'ロケット'], domain: 'rocket-inc.net' },
+    { keys: ['dandy', 'ダンディ'], domain: 'dandy-av.com' },
+    { keys: ['deep', "deep's", 'ディープス'], domain: 'deeps.net' },
+    { keys: ['hunter', 'ハンター'], domain: 'hunter-av.jp' },
+    { keys: ['gloryquest', 'グローリークエスト'], domain: 'gloryquest.tv' },
+    { keys: ['switch', 'スイッチ'], domain: 'switch-av.com' },
+    { keys: ['hibino', 'ヒビノ'], domain: 'hibino-av.com' },
+    { keys: ['venus', 'ヴィーナス'], domain: 'venus-av.com' },
+    { keys: ['hmp', 'エイチエムピー'], domain: 'hmp.jp' },
+    { keys: ['tokyo-hot', 'tokyohot'], domain: 'tokyo-hot.com' },
+    { keys: ['caribbeancom', 'カリビアンコム'], domain: 'caribbeancom.com' },
+    { keys: ['1pondo', '一本道'], domain: '1pondo.tv' },
+    { keys: ['heyzo'], domain: 'heyzo.com' },
+    { keys: ['pacopacomama', 'パコパコママ'], domain: 'pacopacomama.com' },
+    { keys: ['10musume', '天然むすめ'], domain: '10musume.com' },
+    { keys: ['mgstage', 'mgs'], domain: 'mgstage.com' },
+    { keys: ['dahlia', 'ダリア'], domain: 'dahlia-av.jp' },
+    { keys: ['kream', 'cinnamon'], domain: 'kawaiikawaii.jp' }
+  ];
+  const BUILTIN_MAKER_LOOKUP = (function () {
+    const map = Object.create(null);
+    BUILTIN_MAKER_LOGOS.forEach(function (entry) {
+      entry.keys.forEach(function (k) {
+        const nk = normalizeMakerLogoKey(k);
+        if (nk && !map[nk]) map[nk] = entry;
+      });
+    });
+    return map;
+  })();
+  function lookupBuiltinMakerLogo(name) {
+    const raw = String(name || '').trim();
+    if (!raw) return null;
+    const candidates = [raw];
+    const paren = raw.match(/[（(]([^）)]+)[）)]/g);
+    if (paren) {
+      paren.forEach(function (seg) {
+        const inner = seg.slice(1, -1).trim();
+        if (inner) candidates.push(inner);
+      });
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const nk = normalizeMakerLogoKey(candidates[i]);
+      if (!nk) continue;
+      const entry = BUILTIN_MAKER_LOOKUP[nk];
+      if (entry) {
+        const favPrimary = entry.domain ? _googleFavicon(entry.domain) : '';
+        const favFallback = entry.domain ? _ddgFavicon(entry.domain) : '';
+        return {
+          url: entry.img || favPrimary,
+          fallbackUrl: entry.img ? favPrimary : favFallback,
+          domain: entry.domain || '',
+          source: 'builtin'
+        };
+      }
+    }
+    return null;
+  }
+  function getMakerMonogram(name) {
+    const raw = String(name || '').trim() || '?';
+    const grads = [
+      'linear-gradient(135deg,#0ea5e9,#6366f1)',
+      'linear-gradient(135deg,#ec4899,#f43f5e)',
+      'linear-gradient(135deg,#8b5cf6,#6366f1)',
+      'linear-gradient(135deg,#10b981,#06b6d4)',
+      'linear-gradient(135deg,#f59e0b,#ef4444)',
+      'linear-gradient(135deg,#14b8a6,#3b82f6)',
+      'linear-gradient(135deg,#d946ef,#8b5cf6)'
+    ];
+    let hash = 0;
+    for (let i = 0; i < raw.length; i++) hash = (hash * 31 + raw.charCodeAt(i)) & 0xffff;
+    const cleaned = raw.replace(/[（(][^）)]*[）)]/g, '').trim() || raw;
+    let text = '';
+    const asciiWords = cleaned.match(/[A-Za-z0-9]+/g);
+    if (asciiWords && asciiWords.length && cleaned.replace(/[^A-Za-z0-9\s.&]/g, '').length >= cleaned.length * 0.5) {
+      text = asciiWords.length >= 2
+        ? (asciiWords[0].slice(0, 1) + asciiWords[1].slice(0, 1)).toUpperCase()
+        : asciiWords[0].slice(0, 3).toUpperCase();
+    } else {
+      text = cleaned.slice(0, 2);
+    }
+    return { text: text || '?', bgGrad: grads[Math.abs(hash) % grads.length] };
+  }
+  function normalizeMakerCustomLogosStore(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const itemsRaw = (src.items && typeof src.items === 'object' && !Array.isArray(src.items)) ? src.items : {};
+    const items = Object.create(null);
+    Object.keys(itemsRaw).forEach(function (k) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+      const entry = itemsRaw[k];
+      const url = typeof entry === 'string' ? entry.trim() : (entry && typeof entry.url === 'string' ? entry.url.trim() : '');
+      if (!isSafeLogoUrl(url)) return;
+      const ts = (entry && typeof entry.updatedAt === 'number' && isFinite(entry.updatedAt) && entry.updatedAt > 0) ? entry.updatedAt : 0;
+      items[k] = { url: url, updatedAt: ts };
+    });
+    return { version: 1, items: items };
+  }
+  function mergeMakerCustomLogosStores(localRaw, incomingRaw) {
+    const ls = normalizeMakerCustomLogosStore(localRaw);
+    const is = normalizeMakerCustomLogosStore(incomingRaw);
+    const out = Object.create(null);
+    Object.keys(ls.items).forEach(function (k) { out[k] = Object.assign({}, ls.items[k]); });
+    Object.keys(is.items).forEach(function (k) {
+      if (!out[k] || (is.items[k].updatedAt || 0) > (out[k].updatedAt || 0)) {
+        out[k] = Object.assign({}, is.items[k]);
+      }
+    });
+    return { version: 1, items: out };
+  }
+
+  const MakerLogoService = (function () {
+    const CUSTOM_META_KEY = 'maker_custom_logos_v1';
+    const CACHE_META_KEY = 'maker_logo_cache_v1';
+    const POS_TTL_MS = 30 * 86400000;
+    const FAIL_TTL_MS = 24 * 3600000;
+    const MAX_CACHE = 500;
+    let customStore = { version: 1, items: Object.create(null) };
+    let cacheMap = Object.create(null);
+    let loaded = false;
+    let loadPromise = null;
+    let writeChain = Promise.resolve(true);
+    let cacheDirty = false;
+    let cacheSaveTimer = null;
+    let resetGen = 0;
+    let resolveChain = Promise.resolve();
+    const inflight = Object.create(null);
+
+    function pruneCache() {
+      const keys = Object.keys(cacheMap);
+      if (keys.length <= MAX_CACHE) return;
+      keys.sort(function (a, b) { return ((cacheMap[a] && cacheMap[a].ts) || 0) - ((cacheMap[b] && cacheMap[b].ts) || 0); });
+      const drop = keys.length - MAX_CACHE;
+      for (let i = 0; i < drop; i++) delete cacheMap[keys[i]];
+    }
+    function scheduleCacheSave() {
+      cacheDirty = true;
+      if (cacheSaveTimer) return;
+      cacheSaveTimer = setTimeout(function () {
+        cacheSaveTimer = null;
+        if (!cacheDirty || typeof FAV === 'undefined' || typeof FAV.dbSetMeta !== 'function') return;
+        cacheDirty = false;
+        pruneCache();
+        const snap = Object.assign({}, cacheMap);
+        FAV.dbSetMeta(CACHE_META_KEY, snap).catch(function () {});
+      }, 600);
+    }
+    async function ensureLoaded() {
+      if (loaded) return;
+      if (loadPromise) return loadPromise;
+      const myResetGen = resetGen;
+      loadPromise = (async function () {
+        if (typeof FAV === 'undefined' || typeof FAV.dbGetMeta !== 'function') return;
+        try {
+          const res = await Promise.all([
+            FAV.dbGetMeta(CUSTOM_META_KEY).catch(function () { return null; }),
+            FAV.dbGetMeta(CACHE_META_KEY).catch(function () { return null; })
+          ]);
+          if (myResetGen !== resetGen) return;
+          customStore = normalizeMakerCustomLogosStore(res[0]);
+          const nextCache = Object.create(null);
+          if (res[1] && typeof res[1] === 'object' && !Array.isArray(res[1])) {
+            Object.keys(res[1]).forEach(function (k) {
+              if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+              const e = res[1][k];
+              if (e && typeof e === 'object') nextCache[k] = e;
+            });
+          }
+          cacheMap = nextCache;
+          loaded = true;
+        } catch (e) {}
+      })().finally(function () { loadPromise = null; });
+      return loadPromise;
+    }
+    async function reloadFromDb() {
+      resetGen++;
+      loaded = false;
+      return ensureLoaded();
+    }
+    function resetMemory() {
+      resetGen++;
+      clearTimeout(cacheSaveTimer);
+      cacheSaveTimer = null;
+      cacheDirty = false;
+      customStore = { version: 1, items: Object.create(null) };
+      cacheMap = Object.create(null);
+      loaded = true;
+    }
+    function getSyncLogo(makerId, makerName) {
+      const idKey = String(makerId || '').trim();
+      const custom = (idKey && customStore.items[idKey]) || null;
+      const mono = getMakerMonogram(makerName || makerId);
+      if (custom && isSafeLogoUrl(custom.url)) {
+        return { url: custom.url, fallbackUrl: '', source: 'custom', isCustom: true, monogram: mono };
+      }
+      const builtin = lookupBuiltinMakerLogo(makerName);
+      if (builtin && builtin.url) {
+        return { url: builtin.url, fallbackUrl: builtin.fallbackUrl || '', source: 'builtin', isCustom: false, monogram: mono };
+      }
+      const ck = idKey || normalizeMakerLogoKey(makerName);
+      const cached = ck ? cacheMap[ck] : null;
+      if (cached && cached.ts) {
+        const age = Date.now() - cached.ts;
+        if (cached.url && age < POS_TTL_MS && isSafeLogoUrl(cached.url)) {
+          return { url: cached.url, fallbackUrl: cached.fallbackUrl || '', source: 'wiki', isCustom: false, monogram: mono };
+        }
+        if (cached.miss && age < FAIL_TTL_MS) {
+          return { url: '', fallbackUrl: '', source: 'miss', isCustom: false, monogram: mono };
+        }
+      }
+      return { url: '', fallbackUrl: '', source: 'none', isCustom: false, monogram: mono };
+    }
+    async function fetchJsonAnon(url) {
+      if (typeof gmHttp !== 'undefined' && typeof gmHttp.request === 'function') {
+        const r = await gmHttp.request({ method: 'GET', url: url, timeout: 8000, anonymous: true, headers: { 'Accept': 'application/json' } });
+        if (!r || r.status < 200 || r.status >= 300) throw new Error('HTTP ' + (r ? r.status : 0));
+        return JSON.parse(r.responseText || '{}');
+      }
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tm = setTimeout(function () { try { if (ac) ac.abort(); } catch (e) {} }, 8000);
+      try {
+        const res = await fetch(url, { method: 'GET', credentials: 'omit', signal: ac ? ac.signal : undefined, headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json();
+      } finally { clearTimeout(tm); }
+    }
+    async function queryWikidataLogo(makerName) {
+      const cleanName = String(makerName || '').replace(/[（(][^）)]*[）)]/g, '').trim();
+      if (!cleanName || cleanName.length < 2) return null;
+      const langs = ['ja', 'en'];
+      for (let li = 0; li < langs.length; li++) {
+        const lang = langs[li];
+        const sUrl = 'https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&language=' + lang + '&limit=3&search=' + encodeURIComponent(cleanName);
+        const sJson = await fetchJsonAnon(sUrl);
+        const hits = (sJson && Array.isArray(sJson.search)) ? sJson.search : [];
+        if (!hits.length) continue;
+        // 严格过滤与 AV / 影视 / 出版 / 制作相关词条，避免撞名无关词条
+        const qids = hits.map(function (h) { return h && h.id; }).filter(Boolean);
+        if (!qids.length) continue;
+        const eUrl = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=claims|descriptions|labels&languages=ja|en|zh&ids=' + encodeURIComponent(qids.join('|'));
+        const eJson = await fetchJsonAnon(eUrl);
+        const ents = (eJson && eJson.entities) || {};
+        for (let hi = 0; hi < hits.length; hi++) {
+          const hit = hits[hi];
+          const ent = ents[hit.id];
+          if (!ent || !ent.claims) continue;
+          const desc = (hit.description || '') + ' ' + ((ent.descriptions && ((ent.descriptions.en && ent.descriptions.en.value) || (ent.descriptions.ja && ent.descriptions.ja.value))) || '');
+          const labelTxt = ((ent.labels && ((ent.labels.ja && ent.labels.ja.value) || (ent.labels.en && ent.labels.en.value))) || hit.label || '');
+          const exactLabel = normalizeMakerLogoKey(labelTxt) === normalizeMakerLogoKey(cleanName);
+          const studioDesc = /adult|porn|studio|video|maker|label|company|publisher|アダルト|メーカー|レーベル|制作|製作|企業|会社/i.test(desc);
+          if (!exactLabel && !studioDesc) continue;
+          const p154 = ent.claims.P154;
+          if (Array.isArray(p154) && p154[0] && p154[0].mainsnak && p154[0].mainsnak.datavalue) {
+            const fname = p154[0].mainsnak.datavalue.value;
+            if (typeof fname === 'string' && fname.trim()) {
+              return { url: _commonsFile(fname.trim().replace(/\s+/g, '_')), fallbackUrl: '' };
+            }
+          }
+          const p856 = ent.claims.P856;
+          if (Array.isArray(p856) && p856[0] && p856[0].mainsnak && p856[0].mainsnak.datavalue && studioDesc) {
+            const site = String(p856[0].mainsnak.datavalue.value || '').trim();
+            if (isSafeLogoUrl(site)) {
+              try {
+                const host = new URL(site).hostname;
+                if (host) return { url: _googleFavicon(host), fallbackUrl: _ddgFavicon(host) };
+              } catch (e) {}
+            }
+          }
+        }
+      }
+      return null;
+    }
+    function resolveAsync(makerId, makerName) {
+      const ck = String(makerId || '').trim() || normalizeMakerLogoKey(makerName);
+      if (!ck) return Promise.resolve(getSyncLogo(makerId, makerName));
+      const cur = getSyncLogo(makerId, makerName);
+      if (cur.source === 'custom' || cur.source === 'builtin' || cur.source === 'wiki' || cur.source === 'miss') {
+        return Promise.resolve(cur);
+      }
+      if (inflight[ck]) return inflight[ck];
+      const p = new Promise(function (resolve) {
+        resolveChain = resolveChain.catch(function () {}).then(async function () {
+          try {
+            await new Promise(function (r) { setTimeout(r, 800); });
+            const found = await queryWikidataLogo(makerName);
+            if (found && isSafeLogoUrl(found.url)) {
+              cacheMap[ck] = { url: found.url, fallbackUrl: found.fallbackUrl || '', ts: Date.now() };
+            } else {
+              cacheMap[ck] = { miss: true, ts: Date.now() };
+            }
+            scheduleCacheSave();
+          } catch (e) {
+            cacheMap[ck] = { miss: true, ts: Date.now() };
+            scheduleCacheSave();
+          }
+          resolve(getSyncLogo(makerId, makerName));
+        });
+      }).finally(function () { delete inflight[ck]; });
+      inflight[ck] = p;
+      return p;
+    }
+    function persistCustomMutate(mutatorFn) {
+      const myResetGen = resetGen;
+      writeChain = writeChain.catch(function () { return false; }).then(async function () {
+        if (myResetGen !== resetGen) return false;
+        if (typeof FAV === 'undefined' || typeof FAV.dbGetMeta !== 'function' || typeof FAV.dbSetMeta !== 'function') return false;
+        let base;
+        try { base = normalizeMakerCustomLogosStore(await FAV.dbGetMeta(CUSTOM_META_KEY)); }
+        catch (e) { return false; }
+        if (myResetGen !== resetGen) return false;
+        const next = normalizeMakerCustomLogosStore(mutatorFn(base));
+        try {
+          await FAV.dbSetMeta(CUSTOM_META_KEY, next);
+          if (myResetGen !== resetGen) return false;
+          customStore = next;
+          loaded = true;
+          if (typeof FAV.broadcastFavSync === 'function') FAV.broadcastFavSync('makerLogo', 'put');
+          try { window.dispatchEvent(new CustomEvent('emby-maker-logos-changed', { detail: { source: 'local' } })); } catch (e) {}
+          return true;
+        } catch (e) { return false; }
+      });
+      return writeChain;
+    }
+    function setCustomLogo(makerId, url) {
+      const idKey = String(makerId || '').trim();
+      if (!idKey || !isSafeLogoUrl(url)) return Promise.resolve(false);
+      return persistCustomMutate(function (base) {
+        base.items[idKey] = { url: String(url).trim(), updatedAt: Date.now() };
+        return base;
+      });
+    }
+    function removeCustomLogo(makerId) {
+      const idKey = String(makerId || '').trim();
+      if (!idKey) return Promise.resolve(false);
+      return persistCustomMutate(function (base) {
+        delete base.items[idKey];
+        return base;
+      });
+    }
+    return {
+      ensureLoaded: ensureLoaded,
+      reloadFromDb: reloadFromDb,
+      resetMemory: resetMemory,
+      getSyncLogo: getSyncLogo,
+      resolveAsync: resolveAsync,
+      setCustomLogo: setCustomLogo,
+      removeCustomLogo: removeCustomLogo
     };
   })();
 
@@ -31853,7 +33323,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const f = state.filters;
       return f.actors.length || f.makers.length || f.series.length || f.directors.length ||
              f.tags.length || (f.codePrefixes && f.codePrefixes.length) || f.years.length || f.awards.length || (f.scoreMax != null && f.scoreMax < 5.0) ||
-             f.codePrefix || state.keyword || state.scope.length || getActiveHiddenListIds().length ||
+             f.codePrefix || state.keyword || state.scope.length ||
              state.onlyAward || state.incompleteOnly || state.notesOnly || state.notesWorkOnly ||
              state.customMetaOnly || state.ltxOnly || state.reviewWanted || state.reviewWatched || state.recentDays > 0;
     }
@@ -32851,6 +34321,11 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         applyAndRender();
       });
       bar.appendChild(nwBtn);
+      const followingBtn = h('<button type="button" class="efav-btn efav-following-btn" id="efav-following-btn" title="聚合查看在 JAVDB 原生收藏的 5 类实体（演员/系列/番号系列/片商/导演），含新片提醒与未入库筛选">' +
+        '<span class="efav-follow-heart-ico">♥</span>我的关注<span class="efav-following-cnt" style="display:none;"></span></button>');
+      followingBtn.addEventListener('click', openFollowingPanel);
+      bar.appendChild(followingBtn);
+      refreshFollowingBtn();
       // 收藏夹 LTX 破解作品专属筛选开关
       const ltxFavBtn = h('<button class="efav-btn" id="efav-ltx-btn">' + icon('auto_awesome') + 'LTX 破解</button>');
       ltxFavBtn.title = '只显示已收录 LTX 破解磁链的收藏作品；再次点击恢复全部展示。';
@@ -32878,11 +34353,6 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       bar.appendChild(ltxFavBtn);
       syncLtxFavBtn();
       bar.appendChild(mkBtn('auto_awesome', '获取和整理收藏', openCollectModal, false, '获取和整理收藏：同步清单 / 补全信息 / 刷新详情 / 识别性别 统一入口'));
-      const followingBtn = h('<button type="button" class="efav-btn efav-following-btn" id="efav-following-btn" title="聚合查看在 JAVDB 原生收藏的 5 类实体（演员/系列/番号系列/片商/导演），含 0 部站外追新">' +
-        '<span class="efav-follow-heart-ico">♥</span>我的关注<span class="efav-following-cnt" style="display:none;"></span></button>');
-      followingBtn.addEventListener('click', openFollowingPanel);
-      bar.appendChild(followingBtn);
-      refreshFollowingBtn();
       const starredBtn = h('<button class="efav-btn">' + sym('cards_star') + '收藏的清单</button>');
       starredBtn.title = '浏览你收藏的他人分享清单（实时抓取，纯预览）';
       starredBtn.addEventListener('click', openBrowse);
@@ -32914,27 +34384,6 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       ccInput.addEventListener('input', onConc);
       ccInput.addEventListener('change', onConc);
       bar.appendChild(cc);
-      // 显示大小滑块：实时控制收藏夹封面大小（工厂构造）
-      // - 网格模式吃 --e-card-w（.movie-list 的 grid minmax 基准）
-      // - 瀑布流模式吃 --mz-col-w（column 列宽）；二者同步设置，滑块对两种布局都生效
-      const sizeWrap = rangeSlider({
-        cls: 'efav-gallery-size efav-cover-size',
-        title: '显示大小：滑动设置封面大小（网格 / 瀑布流 / 动态聚焦均生效）',
-        styleVar: ['--e-card-w', '--mz-col-w', '--df-col-w'],
-        storeKey: SET_KEYS.coverSize,
-        min: '180', max: '560', step: '10',
-        load: function () { return parseInt(localStorage.getItem(SET_KEYS.coverSize) || '300', 10) || 300; },
-        cssVal: function (v) { return parseFloat(v) + 'px'; },
-        fmt: function (v) { return Math.round(parseFloat(v)) + 'px'; },
-        onInput: function (v) {
-          try {
-            if (typeof WaterfallEngine !== 'undefined' && WaterfallEngine.refresh) {
-              WaterfallEngine.refresh();
-            }
-          } catch (e) {}
-        }
-      });
-      bar.appendChild(sizeWrap.wrap);
       cc.style.display = 'none';  // 初始隐藏：仅当用户点击数据拉取类按钮后才显示并发滑块
       concWrap = cc;
       panel.appendChild(bar);
@@ -33128,20 +34577,6 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           refreshScopeMenu();
         });
       });
-      if (!state.scope.length) {
-        getActiveHiddenListIds().forEach(function (id) {
-          const l = (cache.lists || []).find(function (x) { return x.id === id; });
-          const c = h('<span class="efav-chip is-hidden-list">' + escapeHtml('不显示:' + (l ? l.name : id)) + '<span class="x">✕</span></span>');
-          c.querySelector('.x').addEventListener('click', function () {
-            saveHiddenLists((state.hiddenLists || []).filter(function (x) { return x !== id; }));
-            activePresetId = ''; refreshPresetsUI();
-            refreshScopeMenu();
-            saveState();
-            applyAndRender();
-          });
-          chipsRow.appendChild(c);
-        });
-      }
       ['actors', 'awards', 'tags', 'codePrefixes', 'series', 'makers', 'directors', 'years'].forEach(function (dim) {
         const baseLbl = { actors: '演员', awards: '金标', tags: '类别', codePrefixes: '番号系列', series: '系列', makers: '片商', directors: '导演', years: '年份' }[dim];
         const isStrict = (dim === 'actors' && state.coactMode && f.actors.length >= 2)
@@ -33891,6 +35326,109 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const total = actors.length + (st.series || []).length + (st.makers || []).length + (st.directors || []).length + (st.codes || []).length;
       cntEl.textContent = total > 0 ? String(total) : '';
       cntEl.style.display = total > 0 ? '' : 'none';
+      const newInfo = (typeof FavoriteEntityManager.getTotalNewCount === 'function') ? FavoriteEntityManager.getTotalNewCount() : { entities: 0, totalDelta: 0 };
+      let nb = btn.querySelector('.efav-following-new-badge');
+      if (newInfo.entities > 0) {
+        if (!nb) {
+          nb = h('<span class="efav-following-new-badge"></span>');
+          btn.appendChild(nb);
+        }
+        nb.textContent = '+' + newInfo.entities;
+        nb.title = newInfo.entities + ' 个关注实体有新片（累计 +' + newInfo.totalDelta + ' 部）';
+      } else if (nb) {
+        nb.remove();
+      }
+    }
+
+    function openMakerLogoModal(makerId, makerName, onSaved) {
+      if (!makerId || typeof MakerLogoService === 'undefined') return;
+      const oldMask = document.getElementById('efav-maker-logo-mask');
+      if (oldMask) { if (typeof oldMask._embyClose === 'function') oldMask._embyClose(); else oldMask.remove(); }
+      const cur = MakerLogoService.getSyncLogo(makerId, makerName);
+      const mask = h('<div class="efav-modal-mask" id="efav-maker-logo-mask">' +
+        '<div class="efav-modal efav-maker-logo-modal" role="dialog" aria-modal="true" aria-labelledby="efav-maker-logo-title">' +
+          '<h3 id="efav-maker-logo-title"><span class="material-symbols-outlined">image</span>自定义片商 LOGO · ' + escapeHtml(makerName) +
+            '<button type="button" class="efav-modal-close material-symbols-outlined" title="关闭">close</button></h3>' +
+          '<div class="efav-modal-body">' +
+            '<div class="efav-ml-preview-row">' +
+              '<div class="efav-ml-preview-box" id="efav-ml-preview"></div>' +
+              '<div style="font-size:.78em;color:var(--e-text2);line-height:1.5;">粘贴公开的 <code>https://</code> 图片链接（支持 PNG/SVG/JPG/WebP），留空或点击「恢复自动」回退至内置/Wikidata 图标。</div>' +
+            '</div>' +
+            '<input type="url" class="efav-ml-input" id="efav-ml-url" placeholder="https://example.com/logo.png" value="' + escapeAttr(cur.isCustom ? cur.url : '') + '">' +
+          '</div>' +
+          '<div class="foot">' +
+            '<button type="button" class="efav-btn" data-a="reset">恢复自动</button>' +
+            '<button type="button" class="efav-btn" data-a="cancel">取消</button>' +
+            '<button type="button" class="efav-btn accent" data-a="save">保存</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>');
+      const prevEl = mask.querySelector('#efav-ml-preview');
+      const urlInp = mask.querySelector('#efav-ml-url');
+      function renderPrev(u) {
+        prevEl.innerHTML = '';
+        const clean = String(u || '').trim();
+        if (clean && isSafeLogoUrl(clean)) {
+          const img = document.createElement('img');
+          img.referrerPolicy = 'no-referrer';
+          img.src = clean;
+          img.alt = makerName;
+          img.addEventListener('error', function () {
+            prevEl.innerHTML = '<span class="ml-mono" style="background:' + cur.monogram.bgGrad + ';">' + escapeHtml(cur.monogram.text) + '</span>';
+          }, { once: true });
+          prevEl.appendChild(img);
+        } else {
+          prevEl.innerHTML = '<span class="ml-mono" style="background:' + cur.monogram.bgGrad + ';">' + escapeHtml(cur.monogram.text) + '</span>';
+        }
+      }
+      renderPrev(cur.url);
+      let pvT = null;
+      urlInp.addEventListener('input', function () {
+        clearTimeout(pvT);
+        pvT = setTimeout(function () { renderPrev(urlInp.value || (cur.isCustom ? '' : cur.url)); }, 220);
+      });
+      function closeModal() {
+        document.removeEventListener('keydown', onKeyDown, true);
+        mask.remove();
+      }
+      function onKeyDown(e) {
+        if (e.key === 'Escape') { e.stopPropagation(); closeModal(); }
+      }
+      mask._embyClose = closeModal;
+      document.addEventListener('keydown', onKeyDown, true);
+      let pressedOutside = false;
+      mask.addEventListener('pointerdown', function (e) { pressedOutside = (e.target === mask); });
+      mask.addEventListener('pointerup', function (e) { if (pressedOutside && e.target === mask) closeModal(); });
+      mask.querySelector('.efav-modal-close').addEventListener('click', closeModal);
+      mask.querySelector('[data-a="cancel"]').addEventListener('click', closeModal);
+      mask.querySelector('[data-a="reset"]').addEventListener('click', async function () {
+        await MakerLogoService.removeCustomLogo(makerId);
+        if (typeof showToast === 'function') showToast('已恢复片商自动图标：' + makerName);
+        if (typeof onSaved === 'function') onSaved();
+        closeModal();
+      });
+      mask.querySelector('[data-a="save"]').addEventListener('click', async function () {
+        const val = urlInp.value.trim();
+        if (!val) {
+          await MakerLogoService.removeCustomLogo(makerId);
+          if (typeof showToast === 'function') showToast('已清除自定义图标：' + makerName);
+          if (typeof onSaved === 'function') onSaved();
+          closeModal();
+          return;
+        }
+        if (!isSafeLogoUrl(val)) {
+          if (typeof showToast === 'function') showToast('请输入有效的 http:// 或 https:// 图片链接');
+          return;
+        }
+        const ok = await MakerLogoService.setCustomLogo(makerId, val);
+        if (ok) {
+          if (typeof showToast === 'function') showToast('已保存片商自定义 LOGO：' + makerName);
+          if (typeof onSaved === 'function') onSaved();
+          closeModal();
+        }
+      });
+      document.body.appendChild(mask);
+      requestAnimationFrame(function () { mask.classList.add('open'); urlInp.focus(); });
     }
 
     function openFollowingPanel() {
@@ -33901,37 +35439,120 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           '<h3 id="efav-following-title">' +
             '<span class="efav-follow-heart-ico">♥</span>' +
             '<span>我的关注（JAVDB 原生 5 类聚合）</span>' +
+            '<button type="button" class="efav-btn efav-follow-ack-all" id="efav-follow-ack-all" style="display:none;" title="将全部新片提醒标记为已读">全部已读</button>' +
             '<button type="button" class="efav-btn efav-follow-sync-btn" id="efav-follow-sync-btn" title="同步演员、系列、番号系列、片商、导演 5 类原生收藏"><span class="material-symbols-outlined">sync</span><span>同步全部 5 类</span></button>' +
             '<button type="button" class="efav-modal-close material-symbols-outlined" title="关闭">close</button>' +
           '</h3>' +
-          '<div class="efav-follow-tabs" id="efav-follow-tabs"></div>' +
+          '<div class="efav-follow-tabs" id="efav-follow-tabs">' +
+            '<div class="efav-follow-tabs-list" id="efav-follow-tabs-list"></div>' +
+            '<div class="efav-follow-actor-tools" id="efav-follow-actor-tools" style="display:none;">' +
+              '<label class="efav-follow-col-ctrl" title="调整每行显示的演员列数（2～6 列，海报与详情视图各自记忆）">' +
+                '<span class="material-symbols-outlined">view_column</span>' +
+                '<span>列数</span>' +
+                '<input type="range" id="efav-follow-cols" min="2" max="6" step="1" value="4">' +
+                '<span class="efav-follow-col-val" id="efav-follow-cols-val">4 列</span>' +
+              '</label>' +
+              '<div class="efav-follow-view-seg" id="efav-follow-view-seg" role="radiogroup" aria-label="演员视图模式">' +
+                '<button type="button" role="radio" aria-checked="true" data-av="poster" class="on" title="全幅竖版海报墙"><span class="material-symbols-outlined">grid_view</span><span>海报</span></button>' +
+                '<button type="button" role="radio" aria-checked="false" data-av="detail" title="左图详情卡"><span class="material-symbols-outlined">view_list</span><span>详情</span></button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
           '<div class="efav-follow-controls">' +
             '<input type="search" id="efav-follow-search" name="follow_search" role="searchbox" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="搜索名字 / 别名 / 马甲 / 备注…">' +
+            '<div class="efav-follow-gender" id="efav-follow-gender" role="radiogroup" aria-label="演员性别筛选" data-gender="all">' +
+              '<span class="efav-fg-thumb" aria-hidden="true"></span>' +
+              '<button type="button" role="radio" aria-checked="true" data-g="all" class="on">全部</button>' +
+              '<button type="button" role="radio" aria-checked="false" data-g="female">女优</button>' +
+              '<button type="button" role="radio" aria-checked="false" data-g="male">男优</button>' +
+            '</div>' +
             '<div class="efav-follow-chips" id="efav-follow-chips">' +
               '<button type="button" class="efav-follow-chip on" data-fchip="all">全部</button>' +
+              '<button type="button" class="efav-follow-chip is-new-chip" data-fchip="hasNew">✨ 有新片</button>' +
               '<button type="button" class="efav-follow-chip" data-fchip="hasLocal">本地已有</button>' +
-              '<button type="button" class="efav-follow-chip" data-fchip="zeroLocal">仅 0 部追新</button>' +
+              '<button type="button" class="efav-follow-chip" data-fchip="zeroLocal">仅看未入库</button>' +
               '<button type="button" class="efav-follow-chip" data-fchip="hasNote">仅有备注</button>' +
             '</div>' +
             '<select id="efav-follow-sort">' +
               '<option value="localDesc">本地已藏 多→少</option>' +
+              '<option value="collectDesc">最近收藏 新→旧</option>' +
+              '<option value="collectAsc">最早收藏 旧→新</option>' +
+              '<option value="deltaDesc">近期上新 多→少</option>' +
               '<option value="siteDesc">站内总片 多→少</option>' +
               '<option value="nameAsc">名称 A→Z</option>' +
             '</select>' +
           '</div>' +
-          '<div class="efav-modal-body efav-follow-body"><div class="efav-follow-grid" id="efav-follow-grid"></div></div>' +
+          '<div class="efav-follow-gender-hint" id="efav-follow-gender-hint" style="display:none;">尚未识别演员性别，请先在「获取和整理收藏 → 识别性别」同步性别表后再按女优/男优筛选。</div>' +
+          '<div class="efav-modal-body efav-follow-body" id="efav-follow-body"><div class="efav-follow-grid" id="efav-follow-grid"></div></div>' +
         '</div>' +
       '</div>');
 
-      const tabsEl = mask.querySelector('#efav-follow-tabs');
+      const tabsListEl = mask.querySelector('#efav-follow-tabs-list');
+      const actorToolsEl = mask.querySelector('#efav-follow-actor-tools');
+      const viewSegEl = mask.querySelector('#efav-follow-view-seg');
+      const bodyEl = mask.querySelector('#efav-follow-body');
       const gridEl = mask.querySelector('#efav-follow-grid');
       const searchEl = mask.querySelector('#efav-follow-search');
+      const genderEl = mask.querySelector('#efav-follow-gender');
+      const genderHintEl = mask.querySelector('#efav-follow-gender-hint');
+      const colsInputEl = mask.querySelector('#efav-follow-cols');
+      const colsValEl = mask.querySelector('#efav-follow-cols-val');
       const chipsEl = mask.querySelector('#efav-follow-chips');
       const sortEl = mask.querySelector('#efav-follow-sort');
       const syncBtn = mask.querySelector('#efav-follow-sync-btn');
-      const uiState = { cat: 'all', chip: 'all', kw: '', sort: 'localDesc' };
+      const ackAllBtn = mask.querySelector('#efav-follow-ack-all');
+      function loadActorViewMode() {
+        try {
+          const v = localStorage.getItem(SET_KEYS.followActorView);
+          return (v === 'poster' || v === 'detail') ? v : 'poster';
+        } catch (e) { return 'poster'; }
+      }
+      function saveActorViewMode(mode) {
+        try { localStorage.setItem(SET_KEYS.followActorView, mode); } catch (e) {}
+      }
+      function clampActorCols(raw, fallback) {
+        const n = parseInt(raw, 10);
+        if (!isFinite(n)) return fallback;
+        return Math.max(2, Math.min(6, n));
+      }
+      function loadActorCols(view) {
+        const def = view === 'detail' ? 3 : 4;
+        const key = view === 'detail' ? SET_KEYS.followActorDetailCols : SET_KEYS.followActorPosterCols;
+        try { return clampActorCols(localStorage.getItem(key), def); } catch (e) { return def; }
+      }
+      function saveActorCols(view, cols) {
+        const key = view === 'detail' ? SET_KEYS.followActorDetailCols : SET_KEYS.followActorPosterCols;
+        try { localStorage.setItem(key, String(clampActorCols(cols, view === 'detail' ? 3 : 4))); } catch (e) {}
+      }
+      function applyActorCols(cols, persist) {
+        const def = uiState.actorView === 'detail' ? 3 : 4;
+        const c = clampActorCols(cols, def);
+        gridEl.style.setProperty('--efav-actor-cols', String(c));
+        gridEl.setAttribute('data-actor-cols', String(c));
+        if (colsInputEl) colsInputEl.value = String(c);
+        if (colsValEl) colsValEl.textContent = c + ' 列';
+        if (persist) saveActorCols(uiState.actorView, c);
+      }
+      const uiState = { cat: 'all', chip: 'all', gender: 'all', kw: '', sort: 'localDesc', actorView: loadActorViewMode() };
+      const BATCH_SIZE = 60;
+      let panelGenderMap = favGenderMap || {};
+      let localCountCache = null;
+      let currentList = [];
+      let renderedCount = 0;
+      let loadMoreObs = null;
+      let lazyObs = null;
+      let modalGen = 1;
+      let wikiQueue = [];
+      let wikiQueuedSet = new Set();
+      let wikiBusy = false;
+
+      function disconnectObservers() {
+        if (loadMoreObs) { try { loadMoreObs.disconnect(); } catch (e) {} loadMoreObs = null; }
+        if (lazyObs) { try { lazyObs.disconnect(); } catch (e) {} lazyObs = null; }
+      }
 
       function computeLocalCounts() {
+        if (localCountCache) return localCountCache;
         const videos = (cache && Array.isArray(cache.videos)) ? cache.videos : [];
         const res = {
           actorsBySlug: Object.create(null),
@@ -33974,7 +35595,160 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             if (nm && !seenActorKey.has('N:' + nm)) { seenActorKey.add('N:' + nm); inc(res.actorsByName, nm); }
           });
         });
+        localCountCache = res;
         return res;
+      }
+
+      function lookupCachedActorProfile(it) {
+        if (typeof ActressService === 'undefined' || typeof ActressService.getLocalCache !== 'function') return null;
+        const c = ActressService.getLocalCache();
+        const names = [normActorName(it.name), it.name].concat(it.aliases || []);
+        const seen = new Set();
+        let sawMiss = false;
+        for (let i = 0; i < names.length; i++) {
+          const nm = names[i];
+          if (!nm || seen.has(nm)) continue;
+          seen.add(nm);
+          const hit = c[nm];
+          if (!hit) continue;
+          if (!hit._miss) return hit;
+          sawMiss = true;
+        }
+        return sawMiss ? { _miss: true } : null;
+      }
+
+      function formatActorProfileLine(data) {
+        if (!data || data._miss) return { text: '', title: '' };
+        const compact = [data.age, data.height, data.braSize, data.threeSizeText].filter(Boolean).join(' · ');
+        const full = [data.age, data.birthday ? ('生日 ' + data.birthday) : '', data.height, data.braSize, data.threeSizeText].filter(Boolean).join(' · ');
+        return { text: compact || (data.birthday || ''), title: full };
+      }
+
+      function patchActorCardProfile(card, data) {
+        if (!card || !card.isConnected) return;
+        const hasReal = !!(data && !data._miss);
+        const line = hasReal ? formatActorProfileLine(data) : { text: '', title: '' };
+        if (card.classList.contains('is-actor-poster')) {
+          const profEl = card.querySelector('.efav-poster-prof');
+          if (profEl) {
+            if (line.text) {
+              profEl.classList.remove('is-empty');
+              profEl.textContent = line.text;
+              profEl.title = line.title;
+            } else {
+              profEl.classList.add('is-empty');
+              profEl.textContent = '暂无维基资料';
+              profEl.title = '';
+            }
+          }
+          if (hasReal && data.status) {
+            const topL = card.querySelector('.efav-poster-top-l');
+            if (topL) {
+              let stEl = topL.querySelector('.efav-follow-status-pill');
+              const isRetire = data.status === '引退';
+              if (!stEl) { stEl = document.createElement('span'); topL.appendChild(stEl); }
+              stEl.className = 'efav-follow-status-pill ' + (isRetire ? 'retire' : 'active');
+              stEl.textContent = data.status;
+            }
+          }
+          return;
+        }
+        const profEl = card.querySelector('.efav-follow-profile');
+        if (profEl) {
+          if (line.text) {
+            profEl.innerHTML = '<span class="fp-line" title="' + escapeAttr(line.title) + '">' + escapeHtml(line.text) + '</span>';
+          } else {
+            profEl.innerHTML = '<span class="fp-empty">暂无维基资料</span>';
+          }
+        }
+        if (hasReal && data.status) {
+          const scrim = card.querySelector('.efav-follow-portrait-scrim');
+          if (scrim) {
+            let stEl = scrim.querySelector('.efav-follow-status-pill');
+            const isRetire = data.status === '引退';
+            if (!stEl) {
+              stEl = document.createElement('span');
+              scrim.insertBefore(stEl, scrim.firstChild);
+            }
+            stEl.className = 'efav-follow-status-pill ' + (isRetire ? 'retire' : 'active');
+            stEl.textContent = data.status;
+          }
+        }
+      }
+
+      function renderMakerLogoInner(btn, logoInfo, makerName) {
+        btn.innerHTML = '';
+        const mono = logoInfo.monogram || { text: '?', bgGrad: 'linear-gradient(135deg,#0ea5e9,#6366f1)' };
+        const showMono = function () {
+          btn.classList.add('is-monogram');
+          btn.innerHTML = '<span class="ml-mono" style="background:' + mono.bgGrad + ';">' + escapeHtml(mono.text) + '</span>' +
+            '<span class="ml-edit-ov material-symbols-outlined">edit</span>';
+        };
+        if (logoInfo.url && isSafeLogoUrl(logoInfo.url)) {
+          btn.classList.remove('is-monogram');
+          const img = document.createElement('img');
+          img.loading = 'lazy';
+          img.referrerPolicy = 'no-referrer';
+          img.alt = makerName;
+          let triedFallback = false;
+          img.addEventListener('error', function () {
+            if (!triedFallback && logoInfo.fallbackUrl && isSafeLogoUrl(logoInfo.fallbackUrl)) {
+              triedFallback = true;
+              img.src = logoInfo.fallbackUrl;
+            } else {
+              showMono();
+            }
+          });
+          img.src = logoInfo.url;
+          btn.appendChild(img);
+          const ov = document.createElement('span');
+          ov.className = 'ml-edit-ov material-symbols-outlined';
+          ov.textContent = 'edit';
+          btn.appendChild(ov);
+        } else {
+          showMono();
+        }
+      }
+
+      async function drainWikiQueue(myGen) {
+        if (wikiBusy) return;
+        wikiBusy = true;
+        try {
+          while (wikiQueue.length && myGen === modalGen && mask.isConnected) {
+            const job = wikiQueue.shift();
+            if (!job || !job.el || !job.el.isConnected) continue;
+            if (job.kind === 'maker' && typeof MakerLogoService !== 'undefined') {
+              try {
+                const res = await MakerLogoService.resolveAsync(job.id, job.name);
+                if (myGen === modalGen && job.el.isConnected && res && res.url) {
+                  renderMakerLogoInner(job.el, res, job.name);
+                }
+              } catch (e) {}
+            } else if (job.kind === 'actor' && isPluginEnabled('actressInfo') && typeof ActressService !== 'undefined') {
+              let fetched = null;
+              try {
+                fetched = await ActressService.getActressData(normActorName(job.name) || job.name);
+              } catch (e) {}
+              if (myGen === modalGen && job.el.isConnected) {
+                patchActorCardProfile(job.el, fetched || null);
+              }
+              await new Promise(function (r) { setTimeout(r, 1200); });
+            }
+          }
+        } finally {
+          wikiBusy = false;
+          if (wikiQueue.length && myGen === modalGen && mask.isConnected) {
+            drainWikiQueue(myGen);
+          }
+        }
+      }
+
+      function enqueueLazy(job) {
+        const key = job.kind + ':' + job.id;
+        if (wikiQueuedSet.has(key)) return;
+        wikiQueuedSet.add(key);
+        wikiQueue.push(job);
+        drainWikiQueue(modalGen);
       }
 
       function buildAllItems() {
@@ -33988,11 +35762,12 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           ? FavoriteEntityManager.getMergedActors(videos)
           : (st.actors || []);
 
+        const actorRankById = Object.create(null);
+        (st.actors || []).forEach(function (it, i) { if (it && it.id && actorRankById[it.id] === undefined) actorRankById[it.id] = i; });
         actors.forEach(function (a) {
           const gInfo = (typeof ActorLinkManager !== 'undefined' && ActorLinkManager.getGroupFor)
             ? ActorLinkManager.getGroupFor(a.id, a.name)
             : { peers: [], allSlugs: [a.id], allNames: [a.name] };
-          // 若有关联马甲，用影片级联合计片避免同片重复计数
           let lc = 0;
           if (gInfo.peers && gInfo.peers.length) {
             const nameSet = new Set(gInfo.allNames.concat(a.aliases || []).concat([a.name]).map(normActorName).filter(Boolean));
@@ -34011,11 +35786,16 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           }
           const nKey = 'actor:' + a.id;
           const noteRec = noteMap && noteMap[nKey];
+          const cleanDispName = stripActorUncensoredSuffix(a.name || a.id);
+          const isUnc = !!(a.uncensored || ACTOR_UNCENSORED_SUFFIX_RE.test(a.name || ''));
           items.push({
-            kind: 'actors', kindLabel: '演员', id: a.id, name: a.name || a.id,
+            kind: 'actors', kindLabel: '演员', id: a.id, name: cleanDispName || a.id,
             href: '/actors/' + encodeURIComponent(a.id),
-            siteCount: a.siteCount || 0, localCount: lc,
+            siteCount: a.siteCount || 0, newDelta: a.newDelta || 0, localCount: lc,
+            collectRank: actorRankById[a.id] !== undefined ? actorRankById[a.id] : Infinity,
+            collectedAt: (typeof a.collectedAt === 'number' && isFinite(a.collectedAt)) ? a.collectedAt : 0,
             avatar: a.avatar || '', aliases: a.aliases || [],
+            uncensored: isUnc,
             peers: gInfo.peers || [],
             noteKey: nKey, note: (noteRec && noteRec.content) ? String(noteRec.content).trim() : '',
             filterDim: 'actors'
@@ -34027,7 +35807,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           { k: 'makers', label: '片商', seg: 'makers', nNs: 'maker:', dim: 'makers' },
           { k: 'directors', label: '导演', seg: 'directors', nNs: 'director:', dim: 'directors' }
         ].forEach(function (meta) {
-          (st[meta.k] || []).forEach(function (it) {
+          (st[meta.k] || []).forEach(function (it, idx) {
             let lc = 0;
             if (meta.k === 'codes') lc = localCnt.codes[it.id] || 0;
             else if (meta.k === 'series') lc = Math.max(localCnt.seriesBySlug[it.id] || 0, localCnt.seriesByName[it.name] || 0);
@@ -34038,7 +35818,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             items.push({
               kind: meta.k, kindLabel: meta.label, id: it.id, name: it.name || it.id,
               href: '/' + meta.seg + '/' + encodeURIComponent(it.id),
-              siteCount: it.siteCount || 0, localCount: lc,
+              siteCount: it.siteCount || 0, newDelta: it.newDelta || 0, localCount: lc,
+              collectRank: idx,
+              collectedAt: (typeof it.collectedAt === 'number' && isFinite(it.collectedAt)) ? it.collectedAt : 0,
               avatar: '', aliases: [], peers: [],
               noteKey: nKey, note: (noteRec && noteRec.content) ? String(noteRec.content).trim() : '',
               filterDim: meta.dim
@@ -34048,10 +35830,268 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         return items;
       }
 
+      function createCardElement(it) {
+        const peerBadge = (it.peers && it.peers.length)
+          ? '<span class="efav-follow-peer-badge" title="已关联马甲：' + escapeAttr(it.peers.map(function (p) { return p.name; }).join('、')) + '"><span class="material-symbols-outlined">link</span>' + escapeHtml(it.peers.map(function (p) { return p.name; }).join(' / ')) + '</span>'
+          : '';
+        const localBadge = it.localCount > 0
+          ? '<span class="efav-follow-badge is-local">本地 ' + it.localCount + ' 部</span>'
+          : '<span class="efav-follow-badge is-zero">本地未藏（0 部）</span>';
+        const deltaBadge = it.newDelta > 0
+          ? '<span class="efav-follow-badge is-delta" data-fa="ack" title="较上次同步新增 ' + it.newDelta + ' 部（点击标为已读）">+' + it.newDelta + ' 新</span>'
+          : '';
+        const noteBlock = it.note
+          ? '<div class="efav-follow-note" data-fa="note" title="点击编辑备注：\n' + escapeAttr(it.note) + '"><span class="material-symbols-outlined">history_edu</span><span>' + escapeHtml(it.note) + '</span></div>'
+          : '';
+
+        let card;
+        if (it.kind === 'actors') {
+          const usePosterView = (uiState.cat === 'actors' && uiState.actorView === 'poster');
+          const rawOff = it.avatar ? ((typeof FAV !== 'undefined' && FAV.resolveImg) ? FAV.resolveImg(it.avatar) : it.avatar) : '';
+          const offAva = rawOff ? safeHref(rawOff, '') : '';
+          let finAva = offAva;
+          if (typeof GfriendsAvatarService !== 'undefined') finAva = GfriendsAvatarService.getAvatarUrl(it.name, offAva);
+          const fb = (typeof getActorFallbackMeta === 'function')
+            ? getActorFallbackMeta(it.name)
+            : { initial: (it.name || '?').charAt(0), bgGrad: 'linear-gradient(135deg,#ec4899,#8b5cf6)' };
+          const uncBadge = it.uncensored ? '<span class="efav-follow-unc-badge" title="JAVDB 官方标注无码演员">无码</span>' : '';
+          const cachedProf = lookupCachedActorProfile(it);
+          const hasRealProf = !!(cachedProf && !cachedProf._miss);
+          const isMissProf = !!(cachedProf && cachedProf._miss);
+          const profInfo = hasRealProf ? formatActorProfileLine(cachedProf) : { text: '', title: '' };
+          const statusHtml = (hasRealProf && cachedProf.status)
+            ? '<span class="efav-follow-status-pill ' + (cachedProf.status === '引退' ? 'retire' : 'active') + '">' + escapeHtml(cachedProf.status) + '</span>'
+            : '';
+          const isMale = panelGenderMap && panelGenderMap[it.id] === 'M';
+          const needsWikiLoad = (!cachedProf && isPluginEnabled('actressInfo') && !isMale);
+          const emptyProfTxt = isMissProf
+            ? '暂无维基资料'
+            : (needsWikiLoad ? '加载资料中…' : (isMale ? '男优' : '资料未缓存'));
+          const countTitle = it.siteCount > 0
+            ? ('本地已藏 ' + it.localCount + ' 部 / JAVDB 站内共 ' + it.siteCount + ' 部')
+            : (it.localCount > 0 ? ('本地已藏 ' + it.localCount + ' 部') : '本地未入库');
+          const imgHtml = finAva
+            ? '<img loading="lazy" referrerpolicy="no-referrer" data-gfriends-actress="' + escapeAttr(it.name) + '" data-official-avatar="' + escapeAttr(offAva) + '" src="' + escapeAttr(finAva) + '" alt="">'
+            : '';
+          const fbHtml = '<span class="actor-search-ava-fallback" style="background:' + fb.bgGrad + ';' + (finAva ? 'display:none;' : 'display:inline-flex;') + '">' + escapeHtml(fb.initial) + '</span>';
+
+          if (usePosterView) {
+            const pCnt = it.siteCount > 0
+              ? (it.localCount + '<span class="pc-slash">/</span>' + it.siteCount)
+              : (it.localCount > 0 ? (it.localCount + '部') : '0部');
+            const pDelta = it.newDelta > 0
+              ? '<span class="efav-follow-badge is-delta" data-fa="ack" title="较上次新增 ' + it.newDelta + ' 部（点击标为已读）">+' + it.newDelta + '</span>'
+              : '';
+            const pProf = profInfo.text
+              ? '<div class="efav-poster-prof" title="' + escapeAttr(profInfo.title) + '">' + escapeHtml(profInfo.text) + '</div>'
+              : '<div class="efav-poster-prof is-empty">' + escapeHtml(emptyProfTxt) + '</div>';
+            const pSubLine = it.note
+              ? '<div class="efav-poster-note" data-fa="note" title="点击编辑备注：\n' + escapeAttr(it.note) + '">✎ ' + escapeHtml(it.note) + '</div>'
+              : ((it.peers && it.peers.length)
+                ? '<div class="efav-poster-peer" title="已关联马甲：' + escapeAttr(it.peers.map(function (p) { return p.name; }).join('、')) + '">⇄ ' + escapeHtml(it.peers.map(function (p) { return p.name; }).join(' / ')) + '</div>'
+                : '');
+            card = h('<article class="efav-follow-card is-actor-poster" title="点击筛选「' + escapeAttr(it.name) + '」本地作品">' +
+              imgHtml + fbHtml +
+              '<div class="efav-poster-scrim"></div>' +
+              '<div class="efav-poster-top-l">' + statusHtml + '</div>' +
+              '<div class="efav-poster-top-r">' + pDelta + '<span class="efav-poster-cnt' + (it.localCount > 0 ? ' is-local' : '') + '" title="' + escapeAttr(countTitle) + '">' + pCnt + '</span></div>' +
+              (it.note ? '<span class="efav-poster-note-pin" title="已有备注"><span class="material-symbols-outlined">edit_note</span></span>' : '') +
+              '<div class="efav-poster-acts">' +
+                '<button type="button" class="efav-pa-btn" data-fa="filter" title="去收藏夹筛选"><span class="material-symbols-outlined">filter_alt</span></button>' +
+                '<a class="efav-pa-btn" data-fa="visit" href="' + escapeAttr(it.href) + '" target="_blank" rel="noopener" title="前往 JAVDB 主页"><span class="material-symbols-outlined">open_in_new</span></a>' +
+                '<button type="button" class="efav-pa-btn' + (it.note ? ' has-note' : '') + '" data-fa="note" title="' + (it.note ? '编辑备注' : '添加备注') + '"><span class="material-symbols-outlined">edit_note</span></button>' +
+              '</div>' +
+              '<div class="efav-poster-bottom">' +
+                '<div class="efav-poster-name-row"><span class="nm" title="' + escapeAttr(it.name) + '">' + escapeHtml(it.name) + '</span>' + uncBadge + '<span class="efav-follow-heart-ico">♥</span></div>' +
+                pProf + pSubLine +
+              '</div>' +
+            '</article>');
+            card.addEventListener('click', function (e) {
+              if (e.target && e.target.closest('button, a, [data-fa]')) return;
+              if (it.localCount === 0 && typeof showToast === 'function') {
+                showToast('本地收藏库暂无「' + it.name + '」的作品，可先点击右上角「前往 JAVDB」查看');
+                return;
+              }
+              closeModal();
+              filterByDetail(it.filterDim, [it.name], it.id);
+            });
+          } else {
+            const dCnt = it.siteCount > 0
+              ? (it.localCount + '<span class="fc-slash">/</span><span class="fc-site">' + it.siteCount + '</span>')
+              : (it.localCount > 0 ? ('本地 ' + it.localCount + ' 部') : '未入库');
+            const dDelta = it.newDelta > 0
+              ? '<span class="efav-follow-badge is-delta" data-fa="ack" title="较上次新增 ' + it.newDelta + ' 部（点击标为已读）">+' + it.newDelta + '</span>'
+              : '';
+            const profHtml = profInfo.text
+              ? '<span class="fp-line" title="' + escapeAttr(profInfo.title) + '">' + escapeHtml(profInfo.text) + '</span>'
+              : '<span class="fp-empty">' + escapeHtml(emptyProfTxt) + '</span>';
+            card = h('<article class="efav-follow-card is-actor-card">' +
+              '<div class="efav-follow-portrait">' + imgHtml + fbHtml +
+                '<div class="efav-follow-portrait-scrim">' + statusHtml + '</div>' +
+              '</div>' +
+              '<div class="efav-follow-actor-body">' +
+                '<div class="efav-fa-head">' +
+                  '<div class="efav-follow-card-title"><span class="nm" title="' + escapeAttr(it.name) + '">' + escapeHtml(it.name) + '</span>' + uncBadge + '<span class="efav-follow-heart-ico">♥</span></div>' +
+                  '<div class="efav-fa-cnt-wrap">' + dDelta + '<span class="efav-fa-cnt' + (it.localCount > 0 ? '' : ' is-zero') + '" title="' + escapeAttr(countTitle) + '">' + dCnt + '</span></div>' +
+                '</div>' +
+                '<div class="efav-follow-profile">' + profHtml + '</div>' +
+                (noteBlock || peerBadge) +
+                '<div class="efav-follow-actor-acts">' +
+                  '<button type="button" class="efav-btn efav-fa-filter" data-fa="filter">筛选作品</button>' +
+                  '<a class="efav-btn efav-fa-ico" data-fa="visit" href="' + escapeAttr(it.href) + '" target="_blank" rel="noopener" title="前往 JAVDB 主页"><span class="material-symbols-outlined">open_in_new</span></a>' +
+                  '<button type="button" class="efav-btn efav-fa-ico' + (it.note ? ' has-note' : '') + '" data-fa="note" title="' + (it.note ? '编辑备注' : '添加备注') + '"><span class="material-symbols-outlined">edit_note</span></button>' +
+                '</div>' +
+              '</div>' +
+            '</article>');
+          }
+          if (needsWikiLoad) {
+            card.dataset.lazyKind = 'actor';
+            card.dataset.lazyId = it.id;
+            card.dataset.lazyName = it.name;
+            if (lazyObs) lazyObs.observe(card);
+          }
+        } else if (it.kind === 'makers') {
+          card = h('<article class="efav-follow-card is-maker-card">' +
+            '<div class="efav-follow-card-top">' +
+              '<button type="button" class="efav-follow-maker-logo" title="点击自定义或重置片商 LOGO"></button>' +
+              '<div class="efav-follow-card-meta">' +
+                '<div class="efav-follow-card-title"><span class="nm" title="' + escapeAttr(it.name) + '">' + escapeHtml(it.name) + '</span><span class="efav-follow-heart-ico">♥</span></div>' +
+                '<div class="efav-follow-card-sub">' +
+                  '<span>' + escapeHtml(it.kindLabel) + '</span>' +
+                  (it.siteCount > 0 ? '<span>· 站内 ' + it.siteCount + ' 部</span>' : '') +
+                  localBadge + deltaBadge +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            noteBlock +
+            '<div class="efav-follow-card-acts">' +
+              '<a class="efav-btn" data-fa="visit" href="' + escapeAttr(it.href) + '" target="_blank" rel="noopener">前往 JAVDB ↗</a>' +
+              '<button type="button" class="efav-btn accent" data-fa="filter">去收藏夹筛选</button>' +
+              '<button type="button" class="efav-btn" data-fa="note">' + (it.note ? '编辑备注' : '添加备注') + '</button>' +
+            '</div>' +
+          '</article>');
+          const logoBtn = card.querySelector('.efav-follow-maker-logo');
+          if (logoBtn) {
+            logoBtn.dataset.makerId = it.id;
+            logoBtn.dataset.makerName = it.name;
+          }
+          if (typeof MakerLogoService !== 'undefined') {
+            const logoInfo = MakerLogoService.getSyncLogo(it.id, it.name);
+            renderMakerLogoInner(logoBtn, logoInfo, it.name);
+            logoBtn.addEventListener('click', function () {
+              openMakerLogoModal(it.id, it.name, function () {
+                const refreshed = MakerLogoService.getSyncLogo(it.id, it.name);
+                renderMakerLogoInner(logoBtn, refreshed, it.name);
+              });
+            });
+            if (logoInfo.source === 'none') {
+              logoBtn.dataset.lazyKind = 'maker';
+              logoBtn.dataset.lazyId = it.id;
+              logoBtn.dataset.lazyName = it.name;
+              if (lazyObs) lazyObs.observe(logoBtn);
+            }
+          }
+        } else {
+          card = h('<article class="efav-follow-card">' +
+            '<div class="efav-follow-card-top">' +
+              '<span class="efav-follow-ava is-tag">' + escapeHtml(it.kindLabel.slice(0, 2)) + '</span>' +
+              '<div class="efav-follow-card-meta">' +
+                '<div class="efav-follow-card-title"><span class="nm" title="' + escapeAttr(it.name) + '">' + escapeHtml(it.name) + '</span><span class="efav-follow-heart-ico">♥</span></div>' +
+                '<div class="efav-follow-card-sub">' +
+                  '<span>' + escapeHtml(it.kindLabel) + '</span>' +
+                  (it.siteCount > 0 ? '<span>· 站内 ' + it.siteCount + ' 部</span>' : '') +
+                  localBadge + deltaBadge +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            noteBlock +
+            '<div class="efav-follow-card-acts">' +
+              '<a class="efav-btn" data-fa="visit" href="' + escapeAttr(it.href) + '" target="_blank" rel="noopener">前往 JAVDB ↗</a>' +
+              '<button type="button" class="efav-btn accent" data-fa="filter">去收藏夹筛选</button>' +
+              '<button type="button" class="efav-btn" data-fa="note">' + (it.note ? '编辑备注' : '添加备注') + '</button>' +
+            '</div>' +
+          '</article>');
+        }
+
+        const ackEl = card.querySelector('[data-fa="ack"]');
+        if (ackEl) {
+          ackEl.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (typeof FavoriteEntityManager !== 'undefined' && FavoriteEntityManager.acknowledgeNew) {
+              FavoriteEntityManager.acknowledgeNew(it.kind, it.id);
+            }
+          });
+        }
+        const visitEl = card.querySelector('[data-fa="visit"]');
+        if (visitEl && it.newDelta > 0) {
+          visitEl.addEventListener('click', function () {
+            if (typeof FavoriteEntityManager !== 'undefined' && FavoriteEntityManager.acknowledgeNew) {
+              FavoriteEntityManager.acknowledgeNew(it.kind, it.id);
+            }
+          });
+        }
+        card.querySelector('[data-fa="filter"]').addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (it.localCount === 0 && typeof showToast === 'function') {
+            showToast('本地收藏库暂无「' + it.name + '」的作品，可先点击「前往 JAVDB ↗」查看');
+            return;
+          }
+          closeModal();
+          if (it.kind === 'codes') filterByDetail('codePrefixes', [it.id]);
+          else filterByDetail(it.filterDim, [it.name], it.kind === 'actors' ? it.id : '');
+        });
+        card.querySelectorAll('[data-fa="note"]').forEach(function (nb) {
+          nb.addEventListener('click', function (e) { e.stopPropagation(); openNoteModal(it.noteKey, it.name); });
+        });
+        return card;
+      }
+
+      function appendNextBatch() {
+        const oldSent = gridEl.querySelector('.efav-follow-sentinel');
+        if (oldSent) oldSent.remove();
+        const slice = currentList.slice(renderedCount, renderedCount + BATCH_SIZE);
+        const frag = document.createDocumentFragment();
+        slice.forEach(function (it) { frag.appendChild(createCardElement(it)); });
+        gridEl.appendChild(frag);
+        renderedCount += slice.length;
+        if (renderedCount < currentList.length) {
+          const sent = h('<div class="efav-follow-sentinel">正在加载更多… (' + renderedCount + ' / ' + currentList.length + ')</div>');
+          gridEl.appendChild(sent);
+          if (loadMoreObs) loadMoreObs.observe(sent);
+        }
+      }
+
       function render() {
+        disconnectObservers();
+        modalGen++;
+        wikiQueue = [];
+        wikiQueuedSet.clear();
         const all = buildAllItems();
         const counts = { all: all.length, actors: 0, series: 0, codes: 0, makers: 0, directors: 0 };
-        all.forEach(function (it) { if (counts[it.kind] != null) counts[it.kind]++; });
+        let newCountAll = 0;
+        all.forEach(function (it) {
+          if (counts[it.kind] != null) counts[it.kind]++;
+          if (it.newDelta > 0) newCountAll++;
+        });
+        if (ackAllBtn) ackAllBtn.style.display = newCountAll > 0 ? '' : 'none';
+        const hasNewChip = chipsEl.querySelector('[data-fchip="hasNew"]');
+        if (hasNewChip) hasNewChip.textContent = newCountAll > 0 ? ('✨ 有新片 (' + newCountAll + ')') : '✨ 有新片';
+
+        const showGender = (uiState.cat === 'all' || uiState.cat === 'actors');
+        if (genderEl) {
+          genderEl.style.display = showGender ? '' : 'none';
+          genderEl.setAttribute('data-gender', uiState.gender);
+          genderEl.querySelectorAll('button').forEach(function (b) {
+            const on = b.getAttribute('data-g') === uiState.gender;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+        }
+        const genderKnownCount = panelGenderMap ? Object.keys(panelGenderMap).length : 0;
+        if (genderHintEl) {
+          genderHintEl.style.display = (showGender && uiState.gender !== 'all' && genderKnownCount === 0) ? '' : 'none';
+        }
+
         const tabDefs = [
           { k: 'all', lbl: '全部' },
           { k: 'actors', lbl: '演员' },
@@ -34060,33 +36100,83 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           { k: 'makers', lbl: '片商' },
           { k: 'directors', lbl: '导演' }
         ];
-        tabsEl.innerHTML = '';
+        tabsListEl.innerHTML = '';
         tabDefs.forEach(function (td) {
           const b = h('<button type="button" class="efav-btn efav-follow-tab' + (uiState.cat === td.k ? ' accent' : '') + '">' + td.lbl + ' (' + counts[td.k] + ')</button>');
           b.addEventListener('click', function () { uiState.cat = td.k; render(); });
-          tabsEl.appendChild(b);
+          tabsListEl.appendChild(b);
         });
+        if (actorToolsEl) actorToolsEl.style.display = (uiState.cat === 'actors') ? '' : 'none';
+        if (viewSegEl) {
+          viewSegEl.querySelectorAll('button').forEach(function (vb) {
+            const on = vb.getAttribute('data-av') === uiState.actorView;
+            vb.classList.toggle('on', on);
+            vb.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+        }
 
         let list = all.filter(function (it) {
           if (uiState.cat !== 'all' && it.kind !== uiState.cat) return false;
+          if (it.kind === 'actors' && showGender && uiState.gender !== 'all' && genderKnownCount > 0) {
+            const isM = panelGenderMap[it.id] === 'M';
+            if (uiState.gender === 'male' && !isM) return false;
+            if (uiState.gender === 'female' && isM) return false;
+          }
+          if (uiState.chip === 'hasNew' && !(it.newDelta > 0)) return false;
           if (uiState.chip === 'hasLocal' && it.localCount === 0) return false;
           if (uiState.chip === 'zeroLocal' && it.localCount > 0) return false;
           if (uiState.chip === 'hasNote' && !it.note) return false;
           if (uiState.kw) {
             const q = uiState.kw.toLowerCase();
             const peerStr = it.peers.map(function (p) { return p.name; }).join(' ');
-            const blob = (it.name + ' ' + it.id + ' ' + (it.aliases || []).join(' ') + ' ' + peerStr + ' ' + it.note).toLowerCase();
+            const uncStr = it.uncensored ? ' 无码 無碼 uncensored' : '';
+            const blob = (it.name + ' ' + it.id + ' ' + (it.aliases || []).join(' ') + ' ' + peerStr + ' ' + it.note + uncStr).toLowerCase();
             if (blob.indexOf(q) === -1) return false;
           }
           return true;
         });
         list.sort(function (a, b) {
+          if (uiState.sort === 'collectDesc') {
+            const ar = isFinite(a.collectRank) ? a.collectRank : Infinity;
+            const br = isFinite(b.collectRank) ? b.collectRank : Infinity;
+            if (a.kind !== b.kind && (a.collectedAt || b.collectedAt)) {
+              if ((b.collectedAt || 0) !== (a.collectedAt || 0)) return (b.collectedAt || 0) - (a.collectedAt || 0);
+            }
+            return (ar - br) || ((b.collectedAt || 0) - (a.collectedAt || 0)) || (b.localCount - a.localCount);
+          }
+          if (uiState.sort === 'collectAsc') {
+            const aOk = isFinite(a.collectRank);
+            const bOk = isFinite(b.collectRank);
+            if (aOk && !bOk) return -1;
+            if (!aOk && bOk) return 1;
+            if (aOk && bOk) {
+              if (a.kind !== b.kind && (a.collectedAt || b.collectedAt)) {
+                if (a.collectedAt && !b.collectedAt) return 1;
+                if (!a.collectedAt && b.collectedAt) return -1;
+                if (a.collectedAt !== b.collectedAt) return a.collectedAt - b.collectedAt;
+              }
+              if (b.collectRank !== a.collectRank) return b.collectRank - a.collectRank;
+            }
+            return (b.localCount - a.localCount);
+          }
+          if (uiState.sort === 'deltaDesc') return (b.newDelta - a.newDelta) || (b.localCount - a.localCount) || (b.siteCount - a.siteCount);
           if (uiState.sort === 'siteDesc') return (b.siteCount - a.siteCount) || (b.localCount - a.localCount);
           if (uiState.sort === 'nameAsc') return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
-          return (b.localCount - a.localCount) || (b.siteCount - a.siteCount);
+          return (b.localCount - a.localCount) || (b.newDelta - a.newDelta) || (b.siteCount - a.siteCount);
         });
 
+        const isActorsTab = uiState.cat === 'actors';
+        gridEl.classList.toggle('is-actor-poster-grid', isActorsTab && uiState.actorView === 'poster');
+        gridEl.classList.toggle('is-actor-detail-grid', isActorsTab && uiState.actorView !== 'poster');
+        if (isActorsTab) {
+          applyActorCols(loadActorCols(uiState.actorView), false);
+        } else {
+          gridEl.style.removeProperty('--efav-actor-cols');
+          gridEl.removeAttribute('data-actor-cols');
+        }
         gridEl.innerHTML = '';
+        currentList = list;
+        renderedCount = 0;
         if (!all.length) {
           gridEl.innerHTML = '<div class="efav-follow-empty">尚未同步任何原生关注实体。请点击右上角「同步全部 5 类」或先在 JAVDB 关注演员/系列/片商/导演/番号系列。</div>';
           return;
@@ -34095,62 +36185,25 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
           gridEl.innerHTML = '<div class="efav-follow-empty">当前筛选条件下没有匹配的关注实体。</div>';
           return;
         }
-        list.forEach(function (it) {
-          let avaHtml = '';
-          if (it.kind === 'actors') {
-            const rawOff = it.avatar ? ((typeof FAV !== 'undefined' && FAV.resolveImg) ? FAV.resolveImg(it.avatar) : it.avatar) : '';
-            const offAva = rawOff ? safeHref(rawOff, '') : '';
-            let finAva = offAva;
-            if (typeof GfriendsAvatarService !== 'undefined') finAva = GfriendsAvatarService.getAvatarUrl(it.name, offAva);
-            const fb = (typeof getActorFallbackMeta === 'function')
-              ? getActorFallbackMeta(it.name)
-              : { initial: (it.name || '?').charAt(0), bgGrad: 'linear-gradient(135deg,#ec4899,#8b5cf6)' };
-            avaHtml = '<span class="efav-follow-ava is-actor">' +
-              (finAva ? '<img loading="lazy" referrerpolicy="no-referrer" data-gfriends-actress="' + escapeAttr(it.name) + '" data-official-avatar="' + escapeAttr(offAva) + '" src="' + escapeAttr(finAva) + '" alt="">' : '') +
-              '<span class="actor-search-ava-fallback" style="background:' + fb.bgGrad + ';' + (finAva ? 'display:none;' : 'display:inline-flex;') + '">' + escapeHtml(fb.initial) + '</span>' +
-            '</span>';
-          } else {
-            avaHtml = '<span class="efav-follow-ava is-tag">' + escapeHtml(it.kindLabel.slice(0, 2)) + '</span>';
-          }
-          const peerBadge = (it.peers && it.peers.length)
-            ? '<span class="efav-follow-peer-badge" title="已关联马甲：' + escapeAttr(it.peers.map(function (p) { return p.name; }).join('、')) + '"><span class="material-symbols-outlined">link</span>' + escapeHtml(it.peers.map(function (p) { return p.name; }).join(' / ')) + '</span>'
-            : '';
-          const localBadge = it.localCount > 0
-            ? '<span class="efav-follow-badge is-local">本地 ' + it.localCount + ' 部</span>'
-            : '<span class="efav-follow-badge is-zero">站外追新（0 部）</span>';
-          const card = h('<article class="efav-follow-card">' +
-            '<div class="efav-follow-card-top">' +
-              avaHtml +
-              '<div class="efav-follow-card-meta">' +
-                '<div class="efav-follow-card-title"><span class="nm" title="' + escapeAttr(it.name) + '">' + escapeHtml(it.name) + '</span><span class="efav-follow-heart-ico">♥</span>' + peerBadge + '</div>' +
-                '<div class="efav-follow-card-sub">' +
-                  '<span>' + escapeHtml(it.kindLabel) + '</span>' +
-                  (it.siteCount > 0 ? '<span>· 站内 ' + it.siteCount + ' 部</span>' : '') +
-                  localBadge +
-                '</div>' +
-              '</div>' +
-            '</div>' +
-            (it.note ? '<div class="efav-follow-note" title="' + escapeAttr(it.note) + '"><span class="material-symbols-outlined">history_edu</span><span>' + escapeHtml(it.note) + '</span></div>' : '') +
-            '<div class="efav-follow-card-acts">' +
-              '<a class="efav-btn" href="' + escapeAttr(it.href) + '" target="_blank" rel="noopener">前往 JAVDB ↗</a>' +
-              '<button type="button" class="efav-btn accent" data-fa="filter">去收藏夹筛选</button>' +
-              '<button type="button" class="efav-btn" data-fa="note">' + (it.note ? '编辑备注' : '添加备注') + '</button>' +
-            '</div>' +
-          '</article>');
-          card.querySelector('[data-fa="filter"]').addEventListener('click', function () {
-            if (it.localCount === 0 && typeof showToast === 'function') {
-              showToast('本地收藏库暂无「' + it.name + '」的作品，可先点击「前往 JAVDB ↗」查看');
-              return;
+
+        if (typeof IntersectionObserver !== 'undefined') {
+          lazyObs = new IntersectionObserver(function (entries) {
+            entries.forEach(function (en) {
+              if (!en.isIntersecting) return;
+              const el = en.target;
+              if (lazyObs) lazyObs.unobserve(el);
+              if (!el.dataset.lazyKind) return;
+              enqueueLazy({ kind: el.dataset.lazyKind, id: el.dataset.lazyId, name: el.dataset.lazyName, el: el });
+            });
+          }, { root: bodyEl, rootMargin: '140px 0px' });
+          loadMoreObs = new IntersectionObserver(function (entries) {
+            if (entries.some(function (en) { return en.isIntersecting; })) {
+              if (loadMoreObs) loadMoreObs.disconnect();
+              appendNextBatch();
             }
-            closeModal();
-            if (it.kind === 'codes') filterByDetail('codePrefixes', [it.id]);
-            else filterByDetail(it.filterDim, [it.name], it.kind === 'actors' ? it.id : '');
-          });
-          card.querySelector('[data-fa="note"]').addEventListener('click', function () {
-            openNoteModal(it.noteKey, it.name);
-          });
-          gridEl.appendChild(card);
-        });
+          }, { root: bodyEl, rootMargin: '240px 0px' });
+        }
+        appendNextBatch();
       }
 
       function onNotesUpdated() {
@@ -34163,18 +36216,33 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         }).catch(function () {});
       }
       function onEntitiesUpdated() {
-        if (mask.isConnected) render();
+        if (mask.isConnected) { refreshFollowingBtn(); render(); }
+      }
+      function onMakerLogosUpdated() {
+        if (!mask.isConnected || typeof MakerLogoService === 'undefined') return;
+        gridEl.querySelectorAll('.efav-follow-card.is-maker-card').forEach(function (card) {
+          const btn = card.querySelector('.efav-follow-maker-logo');
+          if (!btn) return;
+          const id = btn.dataset.makerId || '';
+          const nm = btn.dataset.makerName || '';
+          if (id) renderMakerLogoInner(btn, MakerLogoService.getSyncLogo(id, nm), nm);
+        });
       }
       function closeModal() {
+        modalGen++;
+        wikiQueue = [];
+        wikiQueuedSet.clear();
+        disconnectObservers();
         document.removeEventListener('keydown', onKeyDown, true);
         document.removeEventListener('emby-fav-changed', onNotesUpdated);
         window.removeEventListener('emby-notes-changed', onNotesUpdated);
         window.removeEventListener('emby-fav-entities-changed', onEntitiesUpdated);
         window.removeEventListener('emby-actor-links-changed', onEntitiesUpdated);
+        window.removeEventListener('emby-maker-logos-changed', onMakerLogosUpdated);
         mask.remove();
       }
       function onKeyDown(e) {
-        if (e.key === 'Escape' && !document.getElementById('emby-note-mask')) {
+        if (e.key === 'Escape' && !document.getElementById('emby-note-mask') && !document.getElementById('efav-maker-logo-mask')) {
           e.stopPropagation();
           closeModal();
         }
@@ -34185,11 +36253,20 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       window.addEventListener('emby-notes-changed', onNotesUpdated);
       window.addEventListener('emby-fav-entities-changed', onEntitiesUpdated);
       window.addEventListener('emby-actor-links-changed', onEntitiesUpdated);
+      window.addEventListener('emby-maker-logos-changed', onMakerLogosUpdated);
 
       let pressedOutside = false;
       mask.addEventListener('pointerdown', function (e) { pressedOutside = (e.target === mask); });
       mask.addEventListener('pointerup', function (e) { if (pressedOutside && e.target === mask) closeModal(); });
       mask.querySelector('.efav-modal-close').addEventListener('click', closeModal);
+      if (genderEl) {
+        genderEl.querySelectorAll('button').forEach(function (gb) {
+          gb.addEventListener('click', function () {
+            uiState.gender = gb.getAttribute('data-g') || 'all';
+            render();
+          });
+        });
+      }
       chipsEl.querySelectorAll('.efav-follow-chip').forEach(function (cb) {
         cb.addEventListener('click', function () {
           uiState.chip = cb.getAttribute('data-fchip') || 'all';
@@ -34198,11 +36275,36 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
         });
       });
       sortEl.addEventListener('change', function () { uiState.sort = sortEl.value; render(); });
+      if (colsInputEl) {
+        colsInputEl.addEventListener('input', function () { applyActorCols(colsInputEl.value, false); });
+        colsInputEl.addEventListener('change', function () { applyActorCols(colsInputEl.value, true); });
+      }
+      if (viewSegEl) {
+        viewSegEl.querySelectorAll('button').forEach(function (vb) {
+          vb.addEventListener('click', function () {
+            const mode = vb.getAttribute('data-av') === 'detail' ? 'detail' : 'poster';
+            if (uiState.actorView === mode) return;
+            uiState.actorView = mode;
+            saveActorViewMode(mode);
+            render();
+          });
+        });
+      }
       let kwT = null;
       searchEl.addEventListener('input', function () {
         clearTimeout(kwT);
         kwT = setTimeout(function () { uiState.kw = searchEl.value.trim(); render(); }, 180);
       });
+      if (ackAllBtn) {
+        ackAllBtn.addEventListener('click', function () {
+          if (typeof FavoriteEntityManager !== 'undefined' && FavoriteEntityManager.acknowledgeAllNew) {
+            const scope = (uiState.cat !== 'all') ? uiState.cat : undefined;
+            FavoriteEntityManager.acknowledgeAllNew(scope).then(function () {
+              if (typeof showToast === 'function') showToast('已将新片提醒全部标为已读');
+            });
+          }
+        });
+      }
       syncBtn.addEventListener('click', function () {
         if (!isJavdbUserLoggedIn()) {
           showToast('⚠️ 未登录 JAVDB 账号，无法同步关注，请先登录！');
@@ -34238,8 +36340,18 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
 
       Promise.all([
         typeof FavoriteEntityManager !== 'undefined' ? FavoriteEntityManager.ensureLoaded() : Promise.resolve(),
-        typeof ActorLinkManager !== 'undefined' ? ActorLinkManager.ensureLoaded() : Promise.resolve()
-      ]).then(render).catch(render);
+        typeof ActorLinkManager !== 'undefined' ? ActorLinkManager.ensureLoaded() : Promise.resolve(),
+        typeof MakerLogoService !== 'undefined' ? MakerLogoService.ensureLoaded() : Promise.resolve(),
+        (typeof FAV !== 'undefined' && typeof FAV.dbAllActorGenders === 'function')
+          ? FAV.dbAllActorGenders().catch(function () { return {}; })
+          : Promise.resolve({})
+      ]).then(function (res) {
+        if (res[3] && typeof res[3] === 'object') {
+          panelGenderMap = res[3];
+          favGenderMap = res[3];
+        }
+        render();
+      }).catch(render);
       document.body.appendChild(mask);
       try { sanitizeSearchInputs(mask); } catch (e) {}
       requestAnimationFrame(function () { mask.classList.add('open'); });
@@ -41991,7 +44103,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
   function handleCopyClick(btn) {
     var text = btn.getAttribute('data-clipboard-text') || '';
     if (!text) return;
-    var done = function () { btn.setAttribute('title', '已複製 ✓'); btn.classList.add('copied'); setTimeout(function () { btn.setAttribute('title', '複製番號'); btn.classList.remove('copied'); }, 2000); };
+    var copyLbl = btn.getAttribute('data-copy-title') || '复制番号';
+    var copiedLbl = btn.getAttribute('data-copied-title') || '已复制 ✓';
+    var done = function () { btn.setAttribute('title', copiedLbl); btn.classList.add('copied'); setTimeout(function () { btn.setAttribute('title', copyLbl); btn.classList.remove('copied'); }, 2000); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
     else { var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e2) {} document.body.removeChild(ta); }
   }
@@ -42948,6 +45062,8 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     document.body.appendChild(bg); document.body.appendChild(scrim);
 
     const dr = document.createElement('div'); dr.id = 'emby-detail-root'; dr.className = 'emby-detail-root';
+    const ui = getDetailUiText(root);
+    dr.setAttribute('data-locale', ui.locale);
     const body = document.createElement('div'); body.className = 'emby-detail-body';
 
     // --- Hero（海报 + 信息 两栏，支持多源播放下拉与 JAVDB 官方播放联动）---
@@ -42959,69 +45075,68 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const actionRowHtml = circleBtnsHtml
       ? '<div class="emby-action-row">' + circleBtnsHtml + '</div>' : '';
 
-    // 结构化信息字段（参考原版 JAVDB 顺序：番號/日期/時長/導演/片商/系列/評分/類別）
+    // 结构化信息字段（按站点语言优先取原生标签，缺失时回退简/繁/英字典）
     const codeLinkEl = root.querySelector('.panel-block.first-block .value a[href]');
     const codeLink = codeLinkEl ? (codeLinkEl.getAttribute('href') || '#') : '#';
     let fieldsHtml = '';
     if (code) {
       const infoSitesHtml = isPluginEnabled('infoSites') ? buildInfoSitesHtml(code) : '';
-      fieldsHtml += '<div class="em-row em-code"><span class="em-k">番號</span>' +
+      fieldsHtml += '<div class="em-row em-code"><span class="em-k">' + escapeHtml(ui.code) + '</span>' +
         '<a class="em-v em-link em-meta-chip" href="' + escapeAttr(codeLink) + '" rel="noopener">' + escapeHtml(code) + '</a>' +
-        '<button class="em-copy" data-clipboard-text="' + escapeAttr(code) + '" title="複製番號"><span class="material-symbols-outlined">content_copy</span></button>' +
-        '<button class="em-note-btn" id="emby-work-note-btn" data-note-key="code:' + escapeAttr(code) + '" data-note-name="' + escapeAttr(code) + '" title="備註"><span class="material-symbols-outlined">history_edu</span></button>' +
+        '<button class="em-copy" data-clipboard-text="' + escapeAttr(code) + '" data-copy-title="' + escapeAttr(ui.copyTitle) + '" data-copied-title="' + escapeAttr(ui.copiedTitle) + '" title="' + escapeAttr(ui.copyTitle) + '"><span class="material-symbols-outlined">content_copy</span></button>' +
+        '<button class="em-note-btn" id="emby-work-note-btn" data-note-key="code:' + escapeAttr(code) + '" data-note-name="' + escapeAttr(code) + '" title="' + escapeAttr(ui.noteTitle) + '"><span class="material-symbols-outlined">history_edu</span></button>' +
         hudBadgeHtml +
         infoSitesHtml +
         '</div>';
     }
-    if (d.date) fieldsHtml += '<div class="em-row"><span class="em-k">日期</span><span class="em-v">' + escapeHtml(d.date) + '</span></div>';
-    if (d.duration) fieldsHtml += '<div class="em-row"><span class="em-k">時長</span><span class="em-v">' + escapeHtml(d.duration) + '</span></div>';
+    if (d.date) fieldsHtml += '<div class="em-row"><span class="em-k">' + escapeHtml(ui.date) + '</span><span class="em-v">' + escapeHtml(d.date) + '</span></div>';
+    if (d.duration) fieldsHtml += '<div class="em-row"><span class="em-k">' + escapeHtml(ui.duration) + '</span><span class="em-v">' + escapeHtml(d.duration) + '</span></div>';
     // 导演行
     const dirTxt = (d.director && d.director.text) ? d.director.text : '';
     const dirHref = (d.director && d.director.href) ? d.director.href : '#';
-    fieldsHtml += '<div class="em-row group/row" data-meta-row="director"><span class="em-k">導演</span>' +
+    fieldsHtml += '<div class="em-row group/row" data-meta-row="director"><span class="em-k">' + escapeHtml(ui.director) + '</span>' +
       '<span class="em-v-wrap" id="em-director-wrap">' +
         (dirTxt ? '<a class="em-v em-link em-meta-chip" href="' + escapeAttr(dirHref) + '" rel="noopener">' + escapeHtml(dirTxt) + '</a>' : '') +
       '</span>' +
-      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="director" title="编辑导演">✎ 编辑</button></div>';
+      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="director" title="' + escapeAttr(ui.editDirector) + '">' + escapeHtml(ui.edit) + '</button></div>';
 
     // 片商行
     const makerTxt = (d.maker && d.maker.text) ? d.maker.text : '';
     const makerHref = (d.maker && d.maker.href) ? d.maker.href : '#';
-    fieldsHtml += '<div class="em-row group/row" data-meta-row="maker"><span class="em-k">片商</span>' +
+    fieldsHtml += '<div class="em-row group/row" data-meta-row="maker"><span class="em-k">' + escapeHtml(ui.maker) + '</span>' +
       '<span class="em-v-wrap" id="em-maker-wrap">' +
         (makerTxt ? '<a class="em-v em-link em-meta-chip" href="' + escapeAttr(makerHref) + '" rel="noopener">' + escapeHtml(makerTxt) + '</a>' : '') +
       '</span>' +
-      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="maker" title="编辑片商">✎ 编辑</button></div>';
+      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="maker" title="' + escapeAttr(ui.editMaker) + '">' + escapeHtml(ui.edit) + '</button></div>';
 
     // 系列行
     const seriesTxt = (d.series && d.series.text) ? d.series.text : '';
     const seriesHref = (d.series && d.series.href) ? d.series.href : '#';
-    fieldsHtml += '<div class="em-row group/row" data-meta-row="series"><span class="em-k">系列</span>' +
+    fieldsHtml += '<div class="em-row group/row" data-meta-row="series"><span class="em-k">' + escapeHtml(ui.series) + '</span>' +
       '<span class="em-v-wrap" id="em-series-wrap">' +
         (seriesTxt ? '<a class="em-v em-link em-meta-chip" href="' + escapeAttr(seriesHref) + '" rel="noopener">' + escapeHtml(seriesTxt) + '</a>' : '') +
       '</span>' +
-      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="series" title="编辑系列">✎ 编辑</button></div>';
+      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="series" title="' + escapeAttr(ui.editSeries) + '">' + escapeHtml(ui.edit) + '</button></div>';
 
-    // 評分（星级+分数，按 hasScore / hasCount 判断解析是否成功，操作按钮已移至播放按钮后的圆形图标）
+    // 评分（星级+分数，按 hasScore / hasCount 判断解析是否成功，操作按钮已移至播放按钮后的圆形图标）
     if (d.rating) {
       const hasSc = ratingHasScore(d.rating);
       const stars = hasSc ? buildStarHtml(d.rating.score) : '';
-      const scoreTxt = hasSc ? d.rating.score.toFixed(2) + '分' : d.rating.text;
-      const voteTxt = ratingHasCount(d.rating) ? '由' + d.rating.count + '人評價' : '';
-      fieldsHtml += '<div class="em-row em-rating"><span class="em-k">評分</span>' +
+      const ratingText = ui.formatRating(d.rating);
+      fieldsHtml += '<div class="em-row em-rating"><span class="em-k">' + escapeHtml(ui.rating) + '</span>' +
         (stars ? '<span class="em-stars">' + stars + '</span>' : '') +
-        (scoreTxt ? '<span class="em-score">' + escapeHtml(scoreTxt) + (voteTxt ? ', ' + escapeHtml(voteTxt) : '') + '</span>' : '') +
+        (ratingText ? '<span class="em-score">' + escapeHtml(ratingText) + '</span>' : '') +
         '</div>';
     }
 
-    // 類別行
+    // 类别行
     let cats = '';
     (d.categories || []).forEach(function (c) {
       cats += '<a class="em-cat" href="' + escapeAttr(c.href) + '" rel="noopener" data-cat="' + escapeAttr(c.text) + '">' + escapeHtml(c.text) + '</a>';
     });
-    fieldsHtml += '<div class="em-row em-cat-row group/row" data-meta-row="categories"><span class="em-k">類別</span>' +
+    fieldsHtml += '<div class="em-row em-cat-row group/row" data-meta-row="categories"><span class="em-k">' + escapeHtml(ui.categories) + '</span>' +
       '<span class="em-v" id="em-categories-wrap">' + cats + '</span>' +
-      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="categories" title="编辑类别">✎ 编辑</button></div>';
+      '<button type="button" class="row-hover-edit-btn em-meta-edit-btn" data-edit-field="categories" title="' + escapeAttr(ui.editCategories) + '">' + escapeHtml(ui.edit) + '</button></div>';
 
     // 演员核心区（保持原生纯粹架构，无额外文字标签干扰，末尾编辑演员按钮悬停显现；若无演员则始终常驻占位）
     let actorsHtml = '';
@@ -43030,9 +45145,9 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
     const actorsSectionHtml =
       '<div class="emby-actors' + (hasInitialActors ? '' : ' has-no-actors') + '" id="emby-actors-list">' +
         actorsHtml +
-        '<a class="emby-actor-chip emby-actor-add-chip" id="emby-actor-add-chip" href="javascript:void(0);" title="编辑演员">' +
+        '<a class="emby-actor-chip emby-actor-add-chip" id="emby-actor-add-chip" href="javascript:void(0);" title="' + escapeAttr(ui.editActor) + '">' +
           '<span class="ava"><span class="material-symbols-outlined" style="font-size:32px;">add</span></span>' +
-          '<span class="nm">编辑演员</span>' +
+          '<span class="nm">' + escapeHtml(ui.editActor) + '</span>' +
         '</a>' +
       '</div>';
     const popoverHtml = '<div id="actor-search-popover" class="hidden" style="display:none;"></div>';
@@ -43087,7 +45202,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const sec = document.createElement('div'); sec.className = 'emby-sec emby-native-preview';
       sec.innerHTML =
         '<div class="emby-preview-title-row">' +
-          '<h2>預覽圖 / 預覽影片</h2>' +
+          '<h2>' + escapeHtml(ui.previewTitle) + '</h2>' +
           '<button type="button" class="csb-preview-icon-container emby-preview-sniff-btn" title="嗅探外部高清预览大图与剧照">' +
             QuickIcons.preview +
           '</button>' +
@@ -43256,13 +45371,14 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
   function updateRelatedSections(root) {
     const dr = document.getElementById('emby-detail-root');
     if (!dr) return;
+    const ui = getDetailUiText(root);
     const alsoStarred = extractSection(DETAIL_ALSO_STARRED_RE);
     const youMightLike = extractSection(DETAIL_YOU_MIGHT_LIKE_RE);
     if (alsoStarred.length && !dr.querySelector('[data-related="還出演過"]')) {
-      dr.appendChild(buildRow('TA(們)還出演過', alsoStarred, '還出演過'));
+      dr.appendChild(buildRow(ui.alsoStarred, alsoStarred, '還出演過'));
     }
     if (youMightLike.length && !dr.querySelector('[data-related="你可能也喜歡"]')) {
-      dr.appendChild(buildRow('你可能也喜歡', youMightLike, '你可能也喜歡'));
+      dr.appendChild(buildRow(ui.youMightLike, youMightLike, '你可能也喜歡'));
     }
   }
 
@@ -43397,25 +45513,46 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
       const results = [];
       const seen = new Set();
 
-      const links = doc.querySelectorAll('a[href*="/actors/"]');
+      const RESERVED_ACTOR_SLUGS = /^(?:censored|uncensored|western|female|male|all|collect|uncollect|ranking|rankings|page)$/i;
+      let links = doc.querySelectorAll('.actor-box a[href*="/actors/"], .actors a[href*="/actors/"]');
+      if (!links.length) links = doc.querySelectorAll('a[href*="/actors/"]');
       links.forEach(function (a) {
+        if (a.closest && a.closest('nav, header, footer, .navbar, .sub-header, .tabs, .pagination')) return;
         const href = a.getAttribute('href') || '';
+        if (/\/(?:collect|uncollect)\b/i.test(href)) return;
         const m = href.match(/\/actors\/([^\/\?\#]+)/);
         if (!m) return;
         const slug = m[1];
-        if (seen.has(slug)) return;
+        if (!slug || RESERVED_ACTOR_SLUGS.test(slug) || seen.has(slug)) return;
 
         const img = a.querySelector('img');
         const rawSrc = img ? (img.getAttribute('data-src') || img.getAttribute('src') || '') : '';
-        let name = (a.querySelector('strong, .name, span') || a).textContent.trim();
+        const box = a.closest('.actor-box, .box') || a;
+        const infoEl = box ? box.querySelector('.info, span.info, .tag') : null;
+        const infoTxt = infoEl ? infoEl.textContent.trim() : '';
+        // 严格优先取 <strong> / .name / 非标签 span，避免 <span class="info">无码</span> 排在前面被误当演员名
+        const nameEl = a.querySelector('strong') || a.querySelector('.name') || a.querySelector('span:not(.info):not(.tag)');
+        const titleAttr = (a.getAttribute('title') || '').trim();
+        let name = '';
+        if (nameEl) {
+          name = (nameEl.textContent || '').trim();
+        } else if (titleAttr) {
+          name = titleAttr.split(/[,，\/]/)[0].trim();
+        } else {
+          name = (a.textContent || '').trim();
+        }
         name = name.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
         if (!name || name === '演員' || name === 'Actors' || name.length > 50) return;
+        const isUnc = ACTOR_UNCENSORED_TEXT_RE.test(infoTxt) ||
+          /[（(]\s*(?:無[碼码]|无[碼码]|uncensored)\s*[）)]/i.test(name + ' ' + titleAttr);
+        name = stripActorUncensoredSuffix(name);
 
         seen.add(slug);
         results.push({
           name: name,
           slug: slug,
           href: '/actors/' + slug,
+          uncensored: isUnc,
           avatar: rawSrc ? ((typeof FAV !== 'undefined' && typeof FAV.stripHost === 'function') ? FAV.stripHost(rawSrc) : rawSrc) : ''
         });
       });
@@ -43942,7 +46079,7 @@ html.emby-skin.emby-style-liquid #jdbe-preview-modal .pm-viewport {
             html += '<div class="actor-search-item" data-name="' + escapeAttr(act.name) + '" data-slug="' + escapeAttr(act.slug || '') + '" data-avatar="' + escapeAttr(act.avatar || '') + '" data-href="' + escapeAttr(act.href || '') + '">' +
               (finalAva ? '<img referrerpolicy="no-referrer" data-gfriends-actress="' + escapeAttr(act.name) + '" data-official-avatar="' + escapeAttr(officialAva) + '" src="' + escapeAttr(finalAva) + '" style="width:26px;height:26px;border-radius:50%;object-fit:cover;flex-shrink:0;" alt="" />' : '') +
               '<span class="actor-search-ava-fallback" style="width:26px;height:26px;border-radius:50%;' + (finalAva ? 'display:none;' : 'display:inline-flex;') + 'align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;flex-shrink:0;background:' + fbMeta.bgGrad + ';">' + escapeHtml(fbMeta.initial) + '</span>' +
-              '<span style="font-size:12px;color:#f1f5f9;font-weight:500;">' + escapeHtml(act.name) + '</span>' +
+              '<span style="font-size:12px;color:#f1f5f9;font-weight:500;">' + escapeHtml(act.name) + (act.uncensored ? ' <span class="efav-follow-unc-badge">无码</span>' : '') + '</span>' +
             '</div>';
           });
         }
@@ -44257,7 +46394,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     if (loginModalEl && typeof loginModalEl._closeModal === 'function') {
       try { loginModalEl._closeModal(); } catch (e) {}
     }
-    ['emby-actor-link-mask', 'efav-following-mask'].forEach(function (id) {
+    ['emby-actor-link-mask', 'efav-following-mask', 'efav-maker-logo-mask'].forEach(function (id) {
       const m = document.getElementById(id);
       if (m && typeof m._embyClose === 'function') {
         try { m._embyClose(); } catch (e) {}
@@ -44271,7 +46408,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
      'emby-search-modal','emby-settings-panel','emby-rec-bar','jhs-ltx-rail',
      'emby-favorites-panel','emby-lucky-panel','emby-gallery-panel','emby-top250-panel',
      'emby-df-preview','emby-df-scrim',
-     'efav-gallery-lb','efav-style-morph','efav-filter-mask','efav-preset-mask','emby-actor-link-mask','efav-following-mask','efav-collect-mask','efav-backup-mask','emby-note-tip',
+     'efav-gallery-lb','efav-style-morph','efav-filter-mask','efav-preset-mask','emby-actor-link-mask','efav-following-mask','efav-maker-logo-mask','efav-collect-mask','efav-backup-mask','emby-note-tip',
      'jhs-settings-mask','emby-quick-settings-popover','jhs-wd-list-modal','jhs-infinite-loader','plugin-diag-modal','top250-login-modal',
      'jdbe-preview-modal','emby-detail-video-pop','emby-hd-trailer-modal','efav-gallery-collect'].forEach(function (id) {
       const el = document.getElementById(id);
@@ -45035,6 +47172,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     try { FavoriteActressManager.ensureLoaded(); } catch (e) {}
     try { ActorLinkManager.ensureLoaded(); } catch (e) {}
     try { FavoriteEntityManager.ensureLoaded(); } catch (e) {}
+    try { MakerLogoService.ensureLoaded(); } catch (e) {}
     if (enabled) {
       try { setEnabled(true, true); } catch (e) { log('皮肤初始化启用失败: ' + (e && e.message || e)); }
     } else {

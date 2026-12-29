@@ -10,3 +10,4 @@ JAVDB 各语言界面的 DOM 结构相同，字段、推荐区、评分、标记
 ## 后果
 
 - 支持新语言或新写法只需要往共享原语里加别名，调用方不用改。
+- 输入解析与输出界面文案分离：详情页展示标签（如 `buildDetailRoot`、`updateRelatedSections`）可经 `detectDetailUiLocale` / `getDetailUiText` 按当前站点界面语言（优先读原生 `.panel-block strong`，回退 `<html lang>`）切换简中 / 繁中 / 英文，但所有 DOM 解析入口仍只使用 `DETAIL_FIELD_RES` 等联合正则，不依赖语言判定结果。

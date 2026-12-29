@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat%20%7C%20Violentmonkey-orange.svg?style=flat-square)](https://www.tampermonkey.net/)
 [![Style](https://img.shields.io/badge/theme-Emby%20%7C%20Glass%20%7C%20Liquid-purple.svg?style=flat-square)](https://github.com/)
 [![License](https://img.shields.io/badge/license-BSD-green.svg?style=flat-square)](https://opensource.org/licenses/BSD-3-Clause)
-[![Changelog](https://img.shields.io/badge/changelog-v7.9.0-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-v7.10.0-blue.svg?style=flat-square)](CHANGELOG.md)
 
 **`JavdbEmbySkin` 是一个运行在浏览器里的Javdb前端重构脚本。将 JAVDB 原来的老式网页界面替换成一套美观优雅的界面现代化样式结构与高级数据收藏管理脚本——风格参考了大家熟悉的影音服务器 Emby。**
 
@@ -813,6 +813,7 @@ TOP250 面板里的 **"筛选"** 按钮，用的就是收藏夹那套高级筛�
 | **[gfriends媒体服务器演员头像仓库](https://github.com/gfriends/gfriends)** | 用以替换JAVDB官方头像 |
 | **[javspyl](https://javspyl.eu.org/)** | 公开的番号预告解析站，直连线路都不可用时在预告片播放器中嵌入播放 |
 | **[hls.js](https://github.com/video-dev/hls.js)** | 播放 HLS 高清预告片时按需从 `cdn.jsdelivr.net` 加载固定版本（`v1.5.17`）用于浏览器内解码 |
+| **[Wikidata](https://www.wikidata.org/) / [Wikimedia Commons](https://commons.wikimedia.org/)** | 「我的关注」片商卡片按需匿名查询公开厂标（`P154`）与官网 Favicon |
 | **[液态玻璃](https://github.com/childrentime/liquid-glass)** | 核心实现 |
 | **[液态玻璃](https://kube.io/blog/liquid-glass-css-svg/)** | 原理参考 |
 

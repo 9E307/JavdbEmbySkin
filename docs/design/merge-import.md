@@ -26,7 +26,7 @@
 | `listSyncedAt` / `updatedAt` | `listSyncedAt` 取双方正时间戳最大值，`updatedAt` 取双方非零时间戳最小值 | 保留较新的清单变更时间与较早的首次入库时间 |
 | 其他字段及时间戳 | 跟随基底 | 受保护字段被显式回填，其余字段不做非空联合 |
 
-一次导入中同一番号只定稿第一条；本地有、备份没有的作品记录不进入删除流程。备份里的清单、画廊、演员性别和 `meta` 也是按主键写入，合并模式不会因文件缺少某项而删除本地项，其中 `meta.fav_actresses` 与本地收藏女优集合取并集合并并触发 `FavoriteActressManager.reloadFromDb()`，`meta.fav_filter_presets` 经 `mergeFilterPresetsStores` 按 `id` 取并集且同 `id` 保留 `updatedAt` 较新一方（相等保留本地）并在写回后广播 `preset` 刷新界面，`meta.actor_links` 经 `mergeActorLinksStores` 对共享 `slug` 的关联组执行 Union-Find 传递闭包合并，`meta.fav_entities_v1` 经 `mergeFavEntitiesStores` 按类别与 `id` 取并集保留更丰富名称/头像/站内总数。
+一次导入中同一番号只定稿第一条；本地有、备份没有的作品记录不进入删除流程。备份里的清单、画廊、演员性别和 `meta` 也是按主键写入，合并模式不会因文件缺少某项而删除本地项，其中 `meta.fav_actresses` 与本地收藏女优集合取并集合并并触发 `FavoriteActressManager.reloadFromDb()`，`meta.fav_filter_presets` 经 `mergeFilterPresetsStores` 按 `id` 取并集且同 `id` 保留 `updatedAt` 较新一方（相等保留本地）并在写回后广播 `preset` 刷新界面，`meta.actor_links` 经 `mergeActorLinksStores` 对共享 `slug` 的关联组执行 Union-Find 传递闭包合并，`meta.fav_entities_v1` 经 `mergeFavEntitiesStores` 按类别与 `id` 取并集保留更丰富名称/头像/站内总数、演员 `uncensored` 标记、`collectedAt` 收藏时间戳与较新增量提醒字段，`meta.maker_custom_logos_v1` 经 `mergeMakerCustomLogosStores` 按片商 ID 取较新 `updatedAt`（相等保留本地）；可重建的 `meta.maker_logo_cache_v1` 与 `jhs_prev_` 一样在导出和导入时均予忽略。
 
 图像字段规范化：`importJSON` 在计算 `fieldRichness` 前先对导入和本地的 `movies`（`normalizeMovieImgPaths`）及 `gallery`（`normalizeGalleryImgPaths`）剥离图床域名、`/rhe951l4q` 前缀与 `/small_covers/` 映射，导出省略 `lastImgHost` 并在导入后通过 `dbDeleteMeta('lastImgHost')` 清除旧图床记录，使跨设备恢复后重新校准图床。
 
