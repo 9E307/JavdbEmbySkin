@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/platform-Tampermonkey%20%7C%20ScriptCat%20%7C%20Violentmonkey-orange.svg?style=flat-square)](https://www.tampermonkey.net/)
 [![Style](https://img.shields.io/badge/theme-Emby%20%7C%20Glass%20%7C%20Liquid-purple.svg?style=flat-square)](https://github.com/)
 [![License](https://img.shields.io/badge/license-BSD-green.svg?style=flat-square)](https://opensource.org/licenses/BSD-3-Clause)
-[![Changelog](https://img.shields.io/badge/changelog-v7.10.1-blue.svg?style=flat-square)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-v7.10.2-blue.svg?style=flat-square)](CHANGELOG.md)
 
 **`JavdbEmbySkin` 是一个运行在浏览器里的Javdb前端重构脚本。将 JAVDB 原来的老式网页界面替换成一套美观优雅的界面现代化样式结构与高级数据收藏管理脚本——风格参考了大家熟悉的影音服务器 Emby。**
 
@@ -429,7 +429,7 @@ JAVDB 官方的"我的清单"只能看，不能搜、不能筛、不能排序、
 
 #### 怎么建起来
 
-进收藏夹页面，点工具条上的 **"获取和整理收藏"**，里面有六个动作：
+进收藏夹页面，点工具条上的 **"获取和整理收藏"**，里面有七个动作：
 
 | 动作 | 说明 |
 | --- | --- |
@@ -437,8 +437,9 @@ JAVDB 官方的"我的清单"只能看，不能搜、不能筛、不能排序、
 | **同步想看 / 看過** | 从 JAVDB 的想看、看過专属页面快速同步标记状态，通常几分钟内完成 |
 | **补全信息** | 只为库里还没补全的作品抓取详情（增量、不重复） |
 | **刷新详情** | 强制重抓库内全部作品，跟进演员改名、信息更正等（耗时较长，可随时暂停） |
+| **统一多语种标签与实体名** | 按需同步 JAVDB 官方 5 类标签目录，并按稳定链接 ID 将繁/简/英重复标签、实体名与时长归正回收藏库主语言（不访问影片详情页） |
 | **识别性别** | 逐个访问演员主页，标记出男优（识别一次永久生效） |
-| **同步已收藏演员** | 同步你在 JAVDB 关注的女优，点亮头像上的小红心徽章 |
+| **同步全部 5 类关注** | 一次同步你在 JAVDB 关注的演员、系列、番号系列、片商、导演 5 类实体（同时点亮头像上的小红心徽章，供「我的关注」面板与筛选红心高亮使用） |
 
 每一步都能**随时暂停、继续或取消**，进度条上实时显示"已完成 / 总数"和当前步骤。抓取速度可以自己调（并发 1 到 6，默认 3），怕被网站限制就调低一点。
 
