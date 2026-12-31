@@ -27,7 +27,7 @@
 6. **[ARCH-06]** 屏蔽 `cdn.jsdelivr.net`，在 Chrome 中打开一部有 DMM 预告片的详情页，点预览栏的 `full_hd` 按钮打开高清预告片播放器，切到「DMM HLS 自适应 (m3u8)」线路。预期：这条线路无法播放，其他线路和详情页其余功能正常。
 7. **[ARCH-07]** 在页面控制台的顶层上下文执行 `Object.keys(window).filter(k => /FAV|emby|Gfriends|Actress/i.test(k))`。预期：结果最多只有 `FAV`、`FAVUI`。
 8. **[ARCH-08]** 验证 `@noframes` 与控制台日志卫生：检查元包含 `// @noframes` 与 `// @grant unsafeWindow`（无未使用的 `GM_registerMenuCommand`/`GM_setClipboard`），并在同源/跨域 `<iframe>` 内检查脚本顶层 `window.top !== window.self` 守卫不注入节点；浏览触发短视频预览后确认控制台无 `[JAVDB→Emby Video]` 调试输出，`#efav-db-error` 错误提示的清理/导出动作改为 `addEventListener` 绑定而非内联 `onclick`。
-9. **[ARCH-09]** 验证 GreasyFork 切分发行版：确认元数据含 `// @grant GM_getResourceText` 与指向 `gf-v*` Tag 且带 64 位小写十六进制 `#sha256=` 的 `// @resource embySkinCSS`；安装后开启皮肤，在经典 / 毛玻璃 / 液态玻璃三套风格下检查 `#javdb-emby-skin` 样式生效且无 `--e-accent` 未替换的 `__EMBY_ACCENT__` 占位符；关闭皮肤后原生页面完整复原；访问登录页无注入；屏蔽或清空外部资源返回空值时控制台仅输出 `外部样式资源 embySkinCSS 加载为空` 提示，不抛出未捕获异常。
+9. **[ARCH-09]** 验证 GreasyFork 切分发行版：确认元数据含 `// @grant GM_getResourceText`、指向 `gf-v*` Tag 且带 64 位小写十六进制 `#sha256=` 的 `// @resource embySkinCSS` 与 `// @require .../lib-features.js#sha256=...`；安装后开启皮肤，在经典 / 毛玻璃 / 液态玻璃三套风格下检查 `#javdb-emby-skin` 样式生效且无 `--e-accent` 未替换的 `__EMBY_ACCENT__` 占位符；抽查由 `lib-features.js` 提供的代表功能（液态玻璃折射、TOP250 面板、统计中心、高清预告片入口或 LTX 滑轨）均正常初始化且无 `ReferenceError`；关闭皮肤后原生页面完整复原；访问登录页无注入；屏蔽或清空外部资源返回空值时控制台仅输出 `外部样式资源 embySkinCSS 加载为空` 提示，不抛出未捕获异常。
 
 ### 本地存储（IndexedDB 与内存缓存）
 

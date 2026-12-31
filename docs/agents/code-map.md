@@ -6,7 +6,7 @@
 
 ## 文件结构
 
-`main` 分支主脚本 `JavdbEmbySkin.user.js` 是零构建可直跑的单一源码，同时作为 GitHub Release 完整单文件分发物。GreasyFork 发行产物由 `scripts/build-greasyfork.mjs` 与 `.github/workflows/release-greasyfork.yml` 在发版时自动切分（抽离 `styles.css`，并预置主 IIFE 外部 `@gf-split` 模块的抽离能力），推送到独立的 `gf-dist` orphan 分支与不可变 `gf-v*` Tag。主脚本整体按下面的顺序组织，具体业务模块内部再用分节注释划分子区。
+`main` 分支主脚本 `JavdbEmbySkin.user.js` 是零构建可直跑的单一源码，同时作为 GitHub Release 完整单文件分发物。GreasyFork 发行产物由 `scripts/build-greasyfork.mjs` 与 `.github/workflows/release-greasyfork.yml` 在发版时自动切分（抽离 `styles.css`，并将位于主外层 IIFE 上方的 `@gf-split` 顶层工厂块 `__EMBY_LIB_FEATURES__` 抽离为 `lib-features.js`），推送到独立的 `gf-dist` orphan 分支与不可变 `gf-v*` Tag。主脚本整体按下面的顺序组织，具体业务模块内部再用分节注释划分子区。
 
 1. **元数据块**：油猴声明、匹配站点、权限、跨域声明、版本与更新地址。查 `@version`、`@grant`、`@connect`。
 2. **早期守卫**：主机名与鉴权页面避让先执行，随后是图片降级和网络调度等对后续模块有影响的早期逻辑。查注释「鉴权路由严格避让守卫」。
@@ -93,9 +93,9 @@
 
 - 职责：脚本的整体形态：元数据块（含 `@noframes` 与 `@grant unsafeWindow`）、顶层窗口 `window.top !== window.self` 守卫、早期主机名与鉴权路由守卫、顶层 IIFE 内的模块布局、可选功能注册、版本号与更新检查、入口初始化。
 - 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`Emby 设计令牌与皮肤 CSS`、`关于与说明模块`、`初始化入口`
-- 关键标识符：`init`、`VERSION`、`PLUGIN_REGISTRY`、`isPluginEnabled`、`setPluginEnabled`、`applyPluginRuntime`、`log`、`buildEmbyCSS`、`compareSemver`、`checkAboutVersionUpdate`、`syncRecentChangelogOnline`、`ensureFontLinks`、`loadHlsClass`、`HLS_CDN_URL`、`scripts/build-greasyfork.mjs`、`.github/workflows/release-greasyfork.yml`、`embySkinCSS`
+- 关键标识符：`init`、`VERSION`、`PLUGIN_REGISTRY`、`isPluginEnabled`、`setPluginEnabled`、`applyPluginRuntime`、`log`、`buildEmbyCSS`、`compareSemver`、`checkAboutVersionUpdate`、`syncRecentChangelogOnline`、`ensureFontLinks`、`loadHlsClass`、`HLS_CDN_URL`、`__EMBY_LIB_FEATURES__`、`__embyFeatureCtx`、`lib-features.js`、`scripts/build-greasyfork.mjs`、`.github/workflows/release-greasyfork.yml`、`embySkinCSS`
 - 存储：`localStorage` 的插件开关 `javdb_plugin_{id}`
-- 联动：`@version` 与 `VERSION` 的回退值；新增可选功能时同改 `PLUGIN_REGISTRY` 和 `applyPluginRuntime`（由 `setPluginEnabled` 与 `resetAllSettings` 调用）里的即时生效分支；新增跨域目标时补 `@connect`；`FAVUI` 模块末尾向 `window` / `unsafeWindow` 暴露 `FAV`、`FAVUI` 的赋值；字体仅异步注入 `Material Symbols Outlined`（`#emby-font-mso`）；`buildEmbyCSS` 静态样式契约（`GF-SPLIT-CSS-STATIC`）及外置模块边界（`GF-SPLIT-OUTSIDE-IIFE`）与 `scripts/build-greasyfork.mjs` 联动。
+- 联动：`@version` 与 `VERSION` 的回退值；新增可选功能时同改 `PLUGIN_REGISTRY` 和 `applyPluginRuntime`（由 `setPluginEnabled` 与 `resetAllSettings` 调用）里的即时生效分支；新增跨域目标时补 `@connect`；`FAVUI` 模块末尾向 `window` / `unsafeWindow` 暴露 `FAV`、`FAVUI` 的赋值；字体仅异步注入 `Material Symbols Outlined`（`#emby-font-mso`）；`buildEmbyCSS` 静态样式契约（`GF-SPLIT-CSS-STATIC`）及外置工厂模块边界（`GF-SPLIT-OUTSIDE-IIFE`，`__EMBY_LIB_FEATURES__` 与 `__embyFeatureCtx`）与 `scripts/build-greasyfork.mjs` 联动。
 - 决策：[ADR-0001](../adr/0001-single-file-no-build.md)、[ADR-0038](../adr/0038-expose-fav-to-page-console.md)。
 - 外部服务：`update.greasyfork.org`、`cdn.jsdelivr.net`、`fastly.jsdelivr.net`、`testingcf.jsdelivr.net`、`raw.githubusercontent.com`、`api.github.com`、`gitee.com`、`fonts.googleapis.com`、`fonts.gstatic.com`。
 

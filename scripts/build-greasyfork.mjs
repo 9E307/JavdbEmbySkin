@@ -205,7 +205,8 @@ function validateVersions(code, metaBlock, expectVersion) {
  * 主脚本形态固定为元数据块后的第一个顶层 `(function () {` 至文件末尾匹配的 `})();`。
  */
 function findOuterIIFEBounds(code, metaEnd) {
-  const startRe = /^[ \t]*\(function[ \t]*\(\)[ \t]*\{/gm;
+  // 只匹配行首零缩进的顶层 IIFE 起始，避免误命中 @gf-split 块内部的缩进 IIFE
+  const startRe = /^\(function[ \t]*\(\)[ \t]*\{/gm;
   startRe.lastIndex = metaEnd;
   const startMatch = startRe.exec(code);
   if (!startMatch) {
