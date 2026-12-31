@@ -9,6 +9,7 @@ tmp/
 .agents/
 node_modules/
 package-lock.json
+dist/
 
 # Local reports & scratch
 Daily/

@@ -15,7 +15,7 @@ ADR（架构决策记录）只记录难以回退、缺乏背景会显得反常�
 
 | 决策 | 内容 |
 |---|---|
-| [ADR-0001](0001-single-file-no-build.md) | 源码即发布物：只维护一个不经构建的 `.user.js`。 |
+| [ADR-0001](0001-single-file-no-build.md) | 主源码保持单文件零构建，GreasyFork 发布产物由 CI 自动切分。 |
 | [ADR-0002](0002-ranking-cache-separate-db.md) | 榜单缓存存独立 IndexedDB 库，不写入收藏库。 |
 | [ADR-0003](0003-liquid-glass-svg-displacement.md) | 液态玻璃用离线生成的 SVG 位移滤镜实现折射。 |
 | [ADR-0004](0004-actress-profiles-via-wikipedia-api.md) | 女优资料以维基 API 为主，失败时回退条目 HTML。 |

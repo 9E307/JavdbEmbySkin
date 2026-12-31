@@ -91,7 +91,9 @@
 
 ### 单文件架构、元数据与版本号
 
-- **NO-REQUIRE-DEPENDENCY**：不引入 `@require`、`@resource` 或构建步骤；确需外部库时按需加载、固定版本号，加载失败只让对应功能降级。否则脚本能否启动取决于外部地址是否可用，主脚本与外部代码也可能不是同一版本。（[ADR-0001](docs/adr/0001-single-file-no-build.md)）
+- **NO-REQUIRE-DEPENDENCY**：`main` 分支主源码 `JavdbEmbySkin.user.js` 不手动引入 `@require`、`@resource` 或构建依赖，第三方运行时库（如 `hls.js`）继续按需加载、固定版本号，加载失败只让对应功能降级；GreasyFork 发行产物所需的 `@resource`（`embySkinCSS`）及后续 `@require` 声明仅由 `scripts/build-greasyfork.mjs` 统一注入，并绑定不可变 `gf-v*` Tag 与 64 位小写十六进制 `#sha256=` SRI。否则主源码失去零构建直跑能力，或外部资源地址变动导致主脚本与资源版本错配、SRI 校验失败。（[ADR-0001](docs/adr/0001-single-file-no-build.md)）
+- **GF-SPLIT-CSS-STATIC**：`buildEmbyCSS(accent)` 必须保持为单一 `return \`...\`;` 模板字面量，且动态插值仅允许 `${accent}`（不包含占位符 `__EMBY_ACCENT__`），不得插入其他 JS 表达式或分支逻辑。否则 `scripts/build-greasyfork.mjs` 会拒绝抽离或无法保持与原函数输出字节级一致。（[ADR-0001](docs/adr/0001-single-file-no-build.md)）
+- **GF-SPLIT-OUTSIDE-IIFE**：任何用于切分的 `/* @gf-split:start <id> */` 至 `/* @gf-split:end <id> */` 代码块必须声明在主外层 IIFE 之外，并仅通过显式上下文参数与内核通信，不得访问主 IIFE 闭包变量。否则单文件开发态正常运行，切分发布到 GreasyFork 后会抛出 `ReferenceError`。（[ADR-0001](docs/adr/0001-single-file-no-build.md)）
 - **INIT-MODULE-TRYCATCH**：在 `init()` 里新增的模块初始化调用各自包一层 `try/catch`。否则一个可选模块抛错，其后的初始化（包括 `observeMutations`）全部不执行，页面停在半初始化状态。
 - **NO-NEW-GLOBALS**：新模块的状态和接口留在 IIFE 闭包里，不向 `window` / `unsafeWindow` 新增模块对象或接口（只记录「已绑定」的 `window.__*` 标记除外），页面上下文只暴露 `FAV`、`FAVUI`。否则命名冲突难以发现，挂到 `unsafeWindow` 的接口会被页面上的任何脚本调用。
 

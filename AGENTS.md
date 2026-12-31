@@ -74,7 +74,7 @@
 
 按改动的性质执行下列检查，并在最终回复里逐项列出结果：**通过**、**失败**（未预期，说明回归现象）、**已知失败**（附 issue 编号）、**未验证**（写原因）或**不适用**（写理由）。尚未实测的已知问题不算通过，也不算已确认失败，标为未验证并附编号。
 
-1. **机械检查**：`node --check JavdbEmbySkin.user.js` 通过；第 1 行是 `// ==UserScript==`；`git diff --stat` 里没有因行尾或编码造成的整文件改动；`@version` 与 `VERSION` 的回退值一致。
+1. **机械检查**：`node --check JavdbEmbySkin.user.js` 通过；第 1 行是 `// ==UserScript==`；`git diff --stat` 里没有因行尾或编码造成的整文件改动；`@version` 与 `VERSION` 的回退值一致；运行 `node scripts/build-greasyfork.mjs --check` 验证 GreasyFork 切分产物的语法、字符数双线门禁、防误判压缩规则、CSS 等价性与 SRI 哈希一致性。
 2. **纯逻辑**（正则、番号与 URL 映射、合并算法、分页与状态机）：在仓库以外的临时目录用 Node 跑边界用例，用完删除，不提交测试脚本。
 3. **界面**：对照 `CODING_STANDARDS.md` 的界面兼容矩阵逐项确认。
 4. **网络与后台任务**：新增的跨域域名补 `@connect` 声明（元数据里已有 `@connect *`，逐条声明用于审计和减少授权提示）；后台任务有失败冷却。
