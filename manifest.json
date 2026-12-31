@@ -1,0 +1,25 @@
+{
+  "version": "7.10.2",
+  "tag": "gf-v7.10.2",
+  "baseUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.2",
+  "greasyForkLimit": 2097152,
+  "mainScript": {
+    "file": "JavdbEmbySkin.user.js",
+    "bytes": 2084517,
+    "codePoints": 1943902,
+    "utf16Length": 1943918,
+    "sha256": "23dbfe4471a157398cb740a52e965b28e25e965d802295e5e51bd78f011d0bb3"
+  },
+  "externals": [
+    {
+      "kind": "resource",
+      "name": "embySkinCSS",
+      "file": "styles.css",
+      "bytes": 370196,
+      "codePoints": 349989,
+      "sha256": "781530d39610c285236e01bcdcd08868d18cae2cd59007e77e6cb4659eb0e1ff",
+      "url": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.2/styles.css",
+      "sriUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.2/styles.css#sha256=781530d39610c285236e01bcdcd08868d18cae2cd59007e77e6cb4659eb0e1ff"
+    }
+  ]
+}
