@@ -1,0 +1,235 @@
+name: Release GreasyFork Split Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target version without leading v (defaults to @version in JavdbEmbySkin.user.js)'
+        required: false
+        type: string
+      cdn_host:
+        description: 'jsDelivr CDN host for @resource / @require URLs'
+        required: false
+        default: 'cdn.jsdelivr.net'
+        type: choice
+        options:
+          - cdn.jsdelivr.net
+          - fastly.jsdelivr.net
+          - testingcf.jsdelivr.net
+      publish_release:
+        description: 'Create or update GitHub Release with full single-file JavdbEmbySkin.user.js'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-greasyfork
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve version and enforce tag immutability
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CDN_HOST: ${{ inputs.cdn_host }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION_TAG="${REF_NAME#v}"
+          elif [ -n "${INPUT_VERSION:-}" ]; then
+            VERSION_TAG="${INPUT_VERSION#v}"
+          else
+            VERSION_TAG="$(node -e "const fs=require('fs');const s=fs.readFileSync('JavdbEmbySkin.user.js','utf8');const m=s.match(/^\/\/[ \t]+@version[ \t]+(\S+)/m);if(!m)process.exit(1);console.log(m[1]);")"
+          fi
+
+          if ! [[ "$VERSION_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid version format: $VERSION_TAG" >&2
+            exit 1
+          fi
+
+          GF_TAG="gf-v${VERSION_TAG}"
+          CDN_HOST="${INPUT_CDN_HOST:-cdn.jsdelivr.net}"
+
+          if [ -n "$(git ls-remote --tags origin "refs/tags/${GF_TAG}")" ]; then
+            echo "Tag ${GF_TAG} already exists on origin; published asset tags are immutable." >&2
+            exit 1
+          fi
+
+          {
+            echo "VERSION_TAG=${VERSION_TAG}"
+            echo "GF_TAG=${GF_TAG}"
+            echo "CDN_HOST=${CDN_HOST}"
+          } >> "$GITHUB_ENV"
+          echo "Resolved VERSION_TAG=${VERSION_TAG}, GF_TAG=${GF_TAG}, CDN_HOST=${CDN_HOST}"
+
+      - name: Build GreasyFork split artifacts and run gates
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          node scripts/build-greasyfork.mjs \
+            --out dist/greasyfork \
+            --tag "$GF_TAG" \
+            --repo "$REPO" \
+            --cdn-host "$CDN_HOST" \
+            --expect-version "$VERSION_TAG"
+
+      - name: Push immutable asset tag first (atomic stage 1)
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          AUTH_HEADER="$(git config --get http.https://github.com/.extraheader || true)"
+          if [ -z "$AUTH_HEADER" ]; then
+            echo "Missing checkout auth header for pushing gf-dist and ${GF_TAG}." >&2
+            exit 1
+          fi
+
+          WORK_DIR="$(mktemp -d)"
+          echo "WORK_DIR=${WORK_DIR}" >> "$GITHUB_ENV"
+
+          git -C "$WORK_DIR" init -b gf-dist
+          git -C "$WORK_DIR" config user.name "github-actions[bot]"
+          git -C "$WORK_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$WORK_DIR" config http.https://github.com/.extraheader "$AUTH_HEADER"
+          git -C "$WORK_DIR" remote add origin "https://github.com/${REPO}.git"
+
+          if git -C "$WORK_DIR" ls-remote --exit-code --heads origin gf-dist >/dev/null 2>&1; then
+            git -C "$WORK_DIR" fetch --depth=1 origin gf-dist
+            git -C "$WORK_DIR" checkout -B gf-dist FETCH_HEAD
+            git -C "$WORK_DIR" rm -rf --ignore-unmatch .
+          else
+            echo "Initializing new orphan branch gf-dist"
+          fi
+
+          cp -f dist/greasyfork/* "$WORK_DIR/"
+          cat > "$WORK_DIR/README.md" <<EOF
+          # JavdbEmbySkin GreasyFork Split Distribution
+
+          Auto-generated release artifacts for v${VERSION_TAG} (tag: \`${GF_TAG}\`).
+
+          The single-file runnable source lives on the \`main\` branch and in GitHub Releases.
+          Do not edit this branch manually.
+          EOF
+
+          git -C "$WORK_DIR" add -A
+          git -C "$WORK_DIR" commit -m "release(gf): v${VERSION_TAG}"
+          git -C "$WORK_DIR" tag -a "$GF_TAG" -m "GreasyFork split assets for v${VERSION_TAG}"
+          git -C "$WORK_DIR" push origin "refs/tags/${GF_TAG}"
+
+      - name: Verify and warm CDN assets
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'EOF'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+
+          const manifest = JSON.parse(fs.readFileSync('dist/greasyfork/manifest.json', 'utf8'));
+          const maxAttempts = 12;
+          const retryDelayMs = 5000;
+
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+          for (const ext of manifest.externals) {
+            let verified = false;
+            let lastReason = '';
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+              try {
+                const res = await fetch(ext.url, {
+                  headers: { 'User-Agent': 'JavdbEmbySkin-ReleaseVerifier/1.0' },
+                  signal: AbortSignal.timeout(15000),
+                });
+                if (res.status !== 200) {
+                  lastReason = `HTTP ${res.status}`;
+                } else {
+                  const buf = Buffer.from(await res.arrayBuffer());
+                  const actual = crypto.createHash('sha256').update(buf).digest('hex');
+                  if (actual === ext.sha256) {
+                    console.log(`[OK] ${ext.url} (attempt ${attempt}, ${buf.length} bytes, sha256 verified)`);
+                    verified = true;
+                    break;
+                  }
+                  lastReason = `sha256 mismatch (expected ${ext.sha256}, actual ${actual})`;
+                }
+              } catch (err) {
+                lastReason = err && err.message ? err.message : String(err);
+              }
+              console.log(`[RETRY ${attempt}/${maxAttempts}] ${ext.url}: ${lastReason}`);
+              if (attempt < maxAttempts) await sleep(retryDelayMs);
+            }
+            if (!verified) {
+              throw new Error(`CDN asset verification failed for ${ext.url}: ${lastReason}`);
+            }
+          }
+          EOF
+
+      - name: Advance gf-dist branch tip (atomic stage 2)
+        run: |
+          set -euo pipefail
+          git -C "$WORK_DIR" push origin HEAD:refs/heads/gf-dist
+
+      - name: Cleanup temporary git workdir
+        if: always() && env.WORK_DIR != ''
+        run: |
+          rm -rf "$WORK_DIR"
+
+      - name: Publish or update GitHub Release with full single-file script
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="v${VERSION_TAG}"
+          if [ -z "$(git ls-remote --tags origin "refs/tags/${RELEASE_TAG}")" ]; then
+            echo "::notice::Tag ${RELEASE_TAG} does not exist on origin; skipping GitHub Release creation."
+            exit 0
+          fi
+
+          NOTES_FILE="$(mktemp)"
+          trap 'rm -f "$NOTES_FILE"' EXIT
+          node --input-type=module - "$VERSION_TAG" "$NOTES_FILE" <<'EOF'
+          import fs from 'node:fs';
+          const [ver, outPath] = process.argv.slice(2);
+          const changelog = fs.readFileSync('CHANGELOG.md', 'utf8').replace(/\r\n/g, '\n');
+          const escaped = ver.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const headerRe = new RegExp(`^## \\[(?:v)?${escaped}\\][^\\n]*$`, 'm');
+          const match = headerRe.exec(changelog);
+          if (!match) {
+            fs.writeFileSync(outPath, `Full single-file userscript release for v${ver}.\n`, 'utf8');
+            process.exit(0);
+          }
+          const rest = changelog.slice(match.index);
+          const nextIdx = rest.slice(match[0].length).search(/\n## \[/);
+          const section = nextIdx === -1 ? rest : rest.slice(0, match[0].length + nextIdx);
+          fs.writeFileSync(outPath, `${section.trim()}\n`, 'utf8');
+          EOF
+
+          if gh release view "$RELEASE_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" JavdbEmbySkin.user.js --repo "$REPO" --clobber
+          else
+            gh release create "$RELEASE_TAG" JavdbEmbySkin.user.js \
+              --repo "$REPO" \
+              --title "$RELEASE_TAG" \
+              --notes-file "$NOTES_FILE"
+          fi
