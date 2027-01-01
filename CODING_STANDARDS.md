@@ -51,7 +51,7 @@
 ### 安全与转义
 
 - **ESCAPE-UNTRUSTED-HTML**：来自用户、备份、云端列表（`openCloudBackupListModal` 的服务名与时间字段）或网络（`syncRecentChangelogOnline` / `checkAboutVersionUpdate` 与 `renderGallery` 异常文案）的字符串拼进 HTML 前必须经 `escapeHtml` / `escapeAttr`，拼进 `href` 的可配置地址必须经 `safeHref`（播放站模板经 `buildSitePlayUrl`）；`formatMarkdownLine` 须先对原文调用 `escapeHtml` 再做受限 Markdown 替换，且 `sessionStorage` 只缓存原始 Markdown（`javdbEmbyRecentChangelogMd_v4`）而不直接缓存渲染后 HTML。否则一份恶意备份、篡改的远程响应或异常同源缓存就能在 javdb.com 页面执行脚本，读取面板里回填的凭据。
-- **LINK-EXTERNAL-NOOPENER**：外部站外新标签跳转（`target="_blank"`，包含 `buildInfoSitesHtml`、外部 `#emby-play-btn`、LTX 外链、javspyl 跳转以及「关于与说明」面板全部第三方链接）必须同时附带 `rel="noopener noreferrer"`；指向 JAVDB 同源页的新标签跳转（含官方 `#emby-play-btn`、金标榜单、元数据纠错番号链接、画廊代码链接与捕获委托的 `.efav-actor-badge`）使用 `rel="noopener"`（不加 `noreferrer` 以保留同源来源）。否则外部页面可通过 `window.opener` 操纵原标签页或获取来源 URL，而同源链接误加 `noreferrer` 会影响依赖来源判断的页面流程。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
+- **LINK-EXTERNAL-NOOPENER**：外部站外新标签跳转（`target="_blank"`，包含 `buildInfoSitesHtml`、外部 `#emby-play-btn`、LTX 外链、javspyl 跳转以及「关于与说明」面板全部第三方链接）必须同时附带 `rel="noopener noreferrer"`；指向 JAVDB 同源页的新标签跳转（含官方 `#emby-play-btn`、金标榜单、元数据纠错番号链接、画廊代码链接、捕获委托的 `.efav-actor-badge` 与 `ListCardNewTabManager` 改写的列表卡片）使用 `rel="noopener"`（不加 `noreferrer` 以保留同源来源）。否则外部页面可通过 `window.opener` 操纵原标签页或获取来源 URL，而同源链接误加 `noreferrer` 会影响依赖来源判断的页面流程。（[ADR-0012](docs/adr/0012-plans-wall-early-redirect.md)）
 
 ### 图片
 
@@ -245,7 +245,7 @@
 - **VIP-OVERRIDE-MANUAL**：脚本不得写入 `javdb_is_vip`，它只是会员徽章识别失败时由用户手动设置的覆盖。否则一次误判被持久化，这个非会员账号之后再也不会被守卫改道，用户也看不出原因。
 - **SITE-CONFIG-STRUCT-SANITIZE**：`getPlaySiteConfigs`、`getInfoSiteConfigs`、`getPreviewSiteConfigs` 与 `restoreAllConfig` 必须经 `sanitizeSiteConfigs` 对数组项做结构、必需字段与类型清洗（非空备份数组全部无效时保留本机配置），而协议安全继续按 ADR-0039 留在 `buildSitePlayUrl` / `safeHref`（保留可保存/导入测试用模板）。否则损坏配置会让渲染崩溃，或错误放行空壳站点覆盖已有列表。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
 - **PLAY-URL-SAFE**：播放站和信息站 URL 只能由 `buildSitePlayUrl` 生成（变量先 `encodeURIComponent`，结果过 `safeHref`），不得把模板直接拼进 `href` 或 `data-play-url`。否则自定义或备份导入的 `javascript:` 模板在用户点击时以 JAVDB 页面权限执行。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
-- **SITE-TPL-VARS**：站点模板变量只有 `{code}`、`{code_lower}`、`{code_upper}`，新增变量必须在 `buildSitePlayUrl` 里实现并编码。否则占位符原样留在 URL 里，站点搜索落空。
+- **SITE-TPL-VARS**：站点模板变量为 `{code}`、`{code_lower}`、`{code_upper}`、`{fc2_id}`，新增变量必须在 `buildSitePlayUrl` 里实现并编码；模板含 `{fc2_id}` 但番号不是 FC2 时 `buildSitePlayUrl` 返回 `'#'`，带 `fc2Only` 或 `{fc2_id}` 模板的信息站在 `buildInfoSitesHtml` 对非 FC2 作品自动隐藏，且 `sanitizeSiteConfigs` 持久化并自愈预设 `fc2Only`。否则占位符原样留在 URL 里、站点搜索落空或非 FC2 作品露出 FC2 专属死链。
 - **PLAY-SITE-ID-STABLE**：预设播放站或信息站换域名时，改 `DEFAULT_PLAY_SITES` / `DEFAULT_INFO_SITES` 并在 `getPlaySiteConfigs` / `getInfoSiteConfigs` 里加旧域名迁移，不换 `id`。否则老用户保存的副本继续用失效域名；换了 `id` 则旧条目成为设置页删不掉的孤儿，新条目又以启用状态出现。（[ADR-0039](docs/adr/0039-editable-site-templates.md)）
 - **PLAY-CHECK-NO-COOKIE**：片源检测的 `sendProbe` 只发 GET，URL 只由 `buildSitePlayUrl` 用番号生成，请求头只设 `Accept`，不附加 JAVDB Cookie、凭据或 `Referer` / `Origin`。否则账号信息或伪造的来源被发给二十多个第三方站点，违反第三方服务规则。
 - **PLAY-CHECK-QUEUE**：详情页片源检测只经 `runCheckQueue` 的有界队列执行，并发与其他后台任务隔离，不得直接对全部启用站点并发探测。否则一打开详情页就产生不受控的第三方请求。具体并发值可按限流和响应情况调整，但要验证弱网下的等待时间。
@@ -296,6 +296,9 @@
 - **GLOBAL-LISTENER-ONCE**：常驻无解绑的全局监听只用标记绑定一次（如 `window.__embyHistoryHooked`、`slashSearchBound`），回调里按 id 实时查询目标节点并按 `enabled` 门控；仅皮肤期间生效的全局监听（`bindRankingClickGuard`/`unbindRankingClickGuard`、`dfBindMouse`/`dfUnbindGlobalListeners`、`ReviewListInfiniteManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`）须在 `removeEmbyDOM` 成对解绑并在 `applySkin(true)` 重新绑定。否则反复开关会累积监听、泄漏关闭后 DOM 引用或让事件在关闭态误触发。
 - **MORPH-MASK-FINALLY**：`setEnabled` 的过渡遮罩要在 `finally` 中注册移除，并保留 1200ms 兜底。否则 `applySkin` 抛异常时 `emby-morphing` 残留，全屏遮罩盖住页面。
 - **DETAIL-REBUILD-VIA-ROOT**：详情页重建必须经 `buildDetailRoot`，由它先调用 `removeDetailDom` 还原预览节点。否则换页后预览节点引用指向游离节点，新页面的预览图不会搬进 Emby 布局。
+- **SOFT-HIDE-VISIBILITY-ONLY**：`.emby-hide-soft` 必须使用 `visibility: hidden`（不得用整块 `opacity: 0` 配 `html.emby-native-overlay-open .emby-hide-soft { opacity: 1 }` 恢复），仅对内部激活的 `.dropdown.is-active .dropdown-menu`、`.modal.is-active` 及其子层覆写 `visibility: visible; pointer-events: auto;`。否则打开「存入清單」等原生弹窗并滚动页面时，被压成 0×0 的原生 `div.video-meta-panel` 会整块显现并错位叠压正文。
+- **LIST-NEWTAB-REVERSIBLE**：`ListCardNewTabManager` 仅在皮肤开启且 `listOpenNewTab` 开启（默认关闭）时对未自带 `target="_blank"` 的列表卡片链接写入 `target="_blank"` 与同源 `rel="noopener"`（不加 `noreferrer`），写入前须保存 `data-emby-orig-target` / `data-emby-orig-rel` 并在关闭插件或 `removeEmbyDOM` 时无损还原。否则默认或关闭态会改变原生导航行为、误删原生 `_blank` 或在关闭皮肤后残留属性。
+- **INFINITE-SNAP-SANITIZE-RESTORE**：`InfiniteScrollManager` 与 `InfiniteScrollSnapshot` 仅将未增强的原始 `.item` / `.pagination` HTML（在 `ensureImageNoReferrer` 与增强改写前采样）与轻量视口锚点分离写入 `sessionStorage`（`jhs_inf_snap_v1_*` / `jhs_inf_pos_v1_*`，受 `TTL_MS`、`MAX_ROUTES`、`MAX_ROUTE_CHARS`、`MAX_TOTAL_CHARS` LRU 约束）；恢复前必须经白名单 `sanitizeEl` 清洗并跳过服务端首屏已有重复项，且仅在 `back_forward`、`popstate` 或 `turbolinks/turbo:visit` 的 `restore` 返回时还原，在 `reload`/`navigate` 时清除旧快照；瀑布流下须经 `WaterfallEngine.layoutNow`（临时加 `.emby-masonry-instant` 抑制 250ms 过渡并在 `finally` 移除前提交计算样式）同步排布，且 `computeRestoreTargetY` 在瀑布流下直接解析目标 `translate3d` 纵坐标再对齐锚点，同时在用户主动交互时立即撤销稳态对齐；`InfiniteScrollManager.stop()` 必须解绑全部新增监听、断开临时 `ResizeObserver` 并还原 `history.scrollRestoration`。否则恢复后会把 `blob:` 死图或未清洗 DOM 注入页面、重复卡片、因 `transform` 过渡插值读到顶部起点导致滚动落回页顶、与用户抢滚动条，或在刷新/关闭皮肤后残留旧进度与全局监听。
 
 ### DOM 观察器与递归守卫
 
@@ -421,7 +424,7 @@
 - **DF-PATROL-KEEP**：`dfBindMouse` 注册的全局 `mousemove` 巡检与 `ensureDfPreview` 注册的捕获阶段 `scroll` 收起由 `dfPopup.mouseBound`、`dfPopup.scrollBound` 防止开启期间重复绑定；关闭皮肤时必须经 `removeEmbyDOM` 调用 `dfUnbindGlobalListeners()` 统一解绑并在重新开启时按需重绑。缺少它们则网格重建后缩放卡住、滚动后气泡错位，漏解绑则在关闭态残留监听或反复累积。（设计说明：`docs/design/native-ui.md`）
 - **DF-POPUP-REUSE-SRC**：气泡图片取卡片已加载的 `currentSrc || src`，只有开启无水印封面时才经 `JavdbAppCoverService.upgradePopupImg` 升级。否则每次悬停都请求一张大图，光标快速扫过网格时对图床发出大量请求。
 - **DF-CHROME-CLEANUP**：`#emby-df-preview`、`#emby-df-scrim`、`#emby-detail-video-pop` 保留在 `SKIN_CHROME_SEL` 和 `removeEmbyDOM` 的清理列表中。否则气泡和弹窗的内容变化会触发全局 MutationObserver 重构，关闭皮肤后节点和播放残留。
-- **FAV-RIBBON-LIST-ONLY**：`FavCardBadgeManager`（`.emby-fav-ribbon` 与悬停大图 `.dfp-inlist`）仅标记 `listIds.length > 0` 的已入清单作品，严格跳过 `#emby-favorites-panel`，并通过单次读库构建的 O(1) 内存索引渲染（不得逐卡调用 `dbGetMovie`）。否则想看/看过作品会被误标为已入清单，大库下列表渲染会产生大量事务并拖慢主线程。
+- **FAV-RIBBON-LIST-ONLY**：`FavCardBadgeManager`（`.emby-fav-ribbon`、`.emby-in-list` 与悬停大图 `.dfp-inlist`）仅标记 `listIds.length > 0` 的已入清单作品，严格跳过 `#emby-favorites-panel`，并通过单次读库构建的 O(1) 内存索引渲染（不得逐卡调用 `dbGetMovie`）；SVG 书签渐变 `id` 须单调唯一（`buildRibbonSvg`），底部横向极光渐变与左侧 3px 竖条经 `.emby-in-list` 直接画在卡片容器上且不覆写标题 `:visited` 字色，停用或卸载时须同时清除 `.emby-fav-ribbon` 与 `.emby-in-list`。否则想看/看过作品会被误标为已入清单、卸载旧卡造成渐变失效、大库下产生大量事务拖慢主线程，或关闭后残留渐变背景。
 
 ### 封面模式
 

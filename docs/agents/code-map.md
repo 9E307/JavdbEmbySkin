@@ -52,7 +52,7 @@
 | 动态聚焦 | `attachDynamicFocus` |
 | 卡牌倾斜 | `attachCard3D` |
 | 悬停大图 | `#emby-df-preview`，`dfHoverStart`，`.dfp-inlist` |
-| 已入清单卡片角标 | `FavCardBadgeManager`，`buildFavListIndex`，`.emby-fav-ribbon`，`favCardBadge` |
+| 已入清单卡片角标 | `FavCardBadgeManager`，`buildFavListIndex`，`buildRibbonSvg`，`.emby-fav-ribbon`，`.emby-in-list`，`favCardBadge` |
 | 共演折叠徽章 | `.efav-actor-stack-badge`，`bindActorStackBadges` |
 | 封面模式 | `SET_KEYS.coverMode`（`crop`、`full`、`fusion`、`hybrid`） |
 | 紧凑条 | `#emby-compact-bar`，`ensureCompactBar` |
@@ -194,13 +194,13 @@
 #### 拦截墙改道与播放站
 
 - 职责：非会员被服务端 302 到 `/plans` 会员页时，按查询串、点击意图与来路地址把页面改道到 LTX 标签页或脚本接管的榜单宿主页；详情页多源外部播放按钮、播放站与信息站配置、片源在线检测。
-- 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅皮肤开启、非会员且开启绕过限制时生效）`、`外部播放站点服务 (预设站点 + 用户自定义网址)`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)`、`播放站点 LOGO 色彩实时提取与自适应渲染引擎 (动态 Canvas 采样 + GM 跨域穿透 + 本地持久化缓存)`、`路由变化监听（javdb 局部刷新）`
-- 关键标识符：`findUserAccountDropdown`、`USER_MENU_KEYWORDS`、`isJavdbVipUser`、`isLtxRouteText`、`isReferrerRankingPath`、`getReferrerPathname`、`isRankingPathText`、`PLANS_INTENT_KEY`、`recordPlansRedirectIntent`、`clearPlansRedirectIntent`、`consumePlansRedirectIntent`、`resolvePlansRedirectTarget`、`onPlansIntentClick`、`checkRouteChange`、`sanitizeSiteConfigs`、`DEFAULT_PLAY_SITES`、`getPlaySiteConfigs`、`buildSitePlayUrl`、`buildInfoSitesHtml`、`buildDetailPlayDropdownHtml`、`bindPlayDropdownEvents`、`checkSiteAvailability`、`sendProbe`、`abortPlaySiteProbes`、`playProbeAbortCtrl`、`evaluateJableHtml`、`strictCodeRegex`、`extractNativePlayInfo`、`rebuildDetailPlayButton`
+- 入口：`增强插件系统 (Plugin Registry - 置于顶层路由守卫之前，避免 TDZ)`、`规避 JAVDB 服务端 302 重定向至 /plans/ypay 的 VIP 拦截墙（仅皮肤开启、非会员且开启绕过限制时生效）`、`外部播放站点服务 (预设站点 + 用户自定义网址)`、`番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib, FC2CMADB)`、`播放站点 LOGO 色彩实时提取与自适应渲染引擎 (动态 Canvas 采样 + GM 跨域穿透 + 本地持久化缓存)`、`路由变化监听（javdb 局部刷新）`
+- 关键标识符：`findUserAccountDropdown`、`USER_MENU_KEYWORDS`、`isJavdbVipUser`、`isLtxRouteText`、`isReferrerRankingPath`、`getReferrerPathname`、`isRankingPathText`、`PLANS_INTENT_KEY`、`recordPlansRedirectIntent`、`clearPlansRedirectIntent`、`consumePlansRedirectIntent`、`resolvePlansRedirectTarget`、`onPlansIntentClick`、`checkRouteChange`、`sanitizeSiteConfigs`、`DEFAULT_PLAY_SITES`、`getPlaySiteConfigs`、`extractFc2NumericId`、`buildSitePlayUrl`、`buildInfoSitesHtml`、`buildDetailPlayDropdownHtml`、`bindPlayDropdownEvents`、`checkSiteAvailability`、`sendProbe`、`abortPlaySiteProbes`、`playProbeAbortCtrl`、`evaluateJableHtml`、`strictCodeRegex`、`extractNativePlayInfo`、`rebuildDetailPlayButton`
 - 存储：`localStorage` 键 `javdb_play_sites`、`javdb_info_sites`、`javdb_preferred_play_site`、`javdb_is_vip`（脚本只读）；`sessionStorage` 键 `jhs_pending_plans_target`（`PLANS_INTENT_KEY`，15 秒单次点击意图）；插件开关 `javdb_plugin_reviewListInfinite`、`javdb_plugin_otherSite`、`javdb_plugin_infoSites`；会话内存 `siteAvailabilityCache`（`memCacheSetCapped` 上限 2000 条）。
 - 联动：`handleTop` / `handlePlayback` 的识别在 `Top250ViewManager.hookNativePage`（接管 `/plans` 时同步校验 `reviewListInfinite` 与 `!isJavdbVipUser()`）、`checkRouteChange`、`applySkin`（TOP250 子系统）；LTX 按钮的点击拦截在 `LtxViewManager.initClickGuards`；`bindRankingClickGuard` 在 `documentElement` 捕获阶段注册 `onPlansIntentClick` 并由 `unbindRankingClickGuard` 解绑清理；备份的 `collectAllConfig` / `restoreAllConfig`（`playSites`、`infoSites` 和设置白名单，经 `sanitizeSiteConfigs` 做结构校验）；设置中心「外部网站」页的 `renderFullSiteList`、`renderFullInfoSiteList`；站点 Logo 加载失败的降级在 `handleImgFallback`；`setPluginEnabled` 的 `otherSite` 分支调用 `rebuildDetailPlayButton`。
 - 决策：[ADR-0012](../adr/0012-plans-wall-early-redirect.md)、[ADR-0039](../adr/0039-editable-site-templates.md)。
 - 设计：`docs/design/media-sources.md`。
-- 外部服务：`DEFAULT_PLAY_SITES` 的当前模板域名为 `123av.com`、`njavtv.com`、`www.njav.com`、`njavtv.blog`、`missav.live`、`jable.tv`、`netflav.com`、`supjav.com`、`www.bestjavporn.com`、`javmenu.com`、`www.av01.media`、`theav.xyz`、`jav.guru`、`www.javmost.ws`、`javtrailers.com`、`javfilms.com`、`avpreview.com`、`javsubtitled.com`、`7mmtv.sx`、`avmates.com`、`hohoj.tv`、`cn.xsz-av.com`、`javday.app`、`www.javrate.com`、`javhd.today`。`DEFAULT_INFO_SITES` 使用 `www.javbus.com`、`www.javlibrary.com`、`www.dmm.co.jp`、`javtxt.com`、`ltxlib.dpdns.org`。站点 Logo 降级到 `icons.duckduckgo.com`；用户自定义模板可以使用其他域名。
+- 外部服务：`DEFAULT_PLAY_SITES` 的当前模板域名为 `123av.com`、`njavtv.com`、`www.njav.com`、`njavtv.blog`、`missav.live`、`jable.tv`、`netflav.com`、`supjav.com`、`www.bestjavporn.com`、`javmenu.com`、`www.av01.media`、`theav.xyz`、`jav.guru`、`www.javmost.ws`、`javtrailers.com`、`javfilms.com`、`avpreview.com`、`javsubtitled.com`、`7mmtv.sx`、`avmates.com`、`hohoj.tv`、`cn.xsz-av.com`、`javday.app`、`www.javrate.com`、`javhd.today`。`DEFAULT_INFO_SITES` 使用 `www.javbus.com`、`www.javlibrary.com`、`www.dmm.co.jp`、`javtxt.com`、`ltxlib.dpdns.org`、`fc2cmadb.com`（仅 FC2 作品展示，直链 `/articles/{fc2_id}`）。站点 Logo 降级到 `icons.duckduckgo.com`；用户自定义模板可以使用其他域名。
 
 #### Rails 会话、登出与 CSRF/Referer
 
@@ -226,8 +226,8 @@
 
 - 职责：负责脚本启动、皮肤开关（一次性注入与整体复原），以及无刷新换页的识别和按新页面重建。
 - 入口：`初始化入口`、`皮肤启用 / 关闭`、`还原：移除所有注入的 Emby 结构，恢复 javdb 原样`、`路由变化监听（javdb 局部刷新）`、`页面路由分发`、`浮动开关按钮`、`皮肤切换过渡遮罩（解决瞬间切换的生硬感与卡顿感知）`
-- 关键标识符：`init`、`setEnabled`、`applySkin`、`removeEmbyDOM`、`clearDelayedSkinTimers`、`checkRouteChange`、`pageKey`、`restructureCurrent`、`buildDetailRoot`、`removeDetailDom`、`syncNativeOverlayGuard`、`NATIVE_OVERLAY_SEL`、`setupFancyboxGuard`、`teardownFancyboxGuard`、`normalizeRankingHash`、`window.__embyHistoryHooked`、`InfiniteScrollManager.stop`、`ReviewListInfiniteManager.teardown`、`Top250ViewManager.unmount`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`、`FAVUI.closeGalleryLightbox`、`dfUnbindGlobalListeners`、`unbindRankingClickGuard`、`abortPlaySiteProbes`、`resetAllSettings`
-- 存储：`STORAGE_KEY`（`localStorage`，值为 `'1'` 时皮肤开启）
+- 关键标识符：`init`、`setEnabled`、`applySkin`、`removeEmbyDOM`、`clearDelayedSkinTimers`、`checkRouteChange`、`pageKey`、`restructureCurrent`、`buildDetailRoot`、`removeDetailDom`、`syncNativeOverlayGuard`、`NATIVE_OVERLAY_SEL`、`setupFancyboxGuard`、`teardownFancyboxGuard`、`normalizeRankingHash`、`window.__embyHistoryHooked`、`InfiniteScrollSnapshot`、`InfiniteScrollManager.stop`、`InfiniteScrollManager.flushPos`、`ListCardNewTabManager`、`ListCardNewTabManager.restoreAll`、`ReviewListInfiniteManager.teardown`、`Top250ViewManager.unmount`、`LtxViewManager.teardown`、`WhatslinkVerifier.close`、`DetailVideoPreview.destroy`、`FAVUI.teardownGalleryCollect`、`FAVUI.closeGalleryLightbox`、`dfUnbindGlobalListeners`、`unbindRankingClickGuard`、`abortPlaySiteProbes`、`resetAllSettings`
+- 存储：`STORAGE_KEY`（`localStorage`，值为 `'1'` 时皮肤开启）；插件开关 `javdb_plugin_listOpenNewTab`（默认关闭）；`sessionStorage` 键 `jhs_inf_snap_idx_v1`、`jhs_inf_snap_v1_*`、`jhs_inf_pos_v1_*`（无限加载返回原地恢复快照与视口锚点）
 - 联动：脚本入口的域名守卫与鉴权路由守卫（开启态下 `checkRouteChange` 切入鉴权路由刷新，离开详情页时调用 `DetailVideoPreview.destroy()`、`dfPopupHide(true)`、`removeDetailDom()` 与 `ReviewListInfiniteManager.teardown()`）；新增注入节点（含 `#emby-font-*` 字体与样式节点）、皮肤定时器（经 `clearDelayedSkinTimers` 回收）、监听、Observer 或 `<html>` 状态类时登记到 `removeEmbyDOM`（自管浮层还要加入 `SKIN_CHROME_SEL`）；`applySkin` 调用的 `buildChrome`、`applySettings`、`setupFancyboxGuard`、`setupNativeOverlayGuard`、`bindRankingClickGuard`、`dfBindMouse`、`FAVUI.initGalleryCollect`；换页分支里的 `InfiniteScrollManager.stop`、`InfiniteScrollManager.init`、`FAV.passiveCollect`、`Top250ViewManager.hookNativePage`、`LtxIndexManager.ensureFresh`，这些入口需保持幂等。
 - 决策：[ADR-0008](../adr/0008-route-events-history-wrap.md)。
 
@@ -304,7 +304,7 @@
 
 - 职责：在标准网格、瀑布流、动态聚焦三种列表布局之间切换，瀑布流下由 JS 按最短列给卡片绝对定位，切走布局或关闭皮肤时还原原生 CSS Grid。
 - 入口：`瀑布流引擎（Pinterest 式，横向顺序）`、`卡片增强与网格重构 —— 基于 .movie-list > .item > .box 真实结构`、`瀑布流模式`、`动态聚焦模式`、`首页 / 手氣不錯 / 收藏夹 切换（顶层函数，供 buildChrome 与 FAVUI.filterByDetail 跨闭包调用）`
-- 关键标识符：`WaterfallEngine`、`applyLayout`、`ensureLayoutClasses`、`restructureGrid`、`WaterfallEngine.unregisterTree`、`WaterfallEngine.clearInline`、`WaterfallEngine.refresh`、`bindActorStackBadges`、`isRecommendList`、`isPanelInternalList`、`switchTab`
+- 关键标识符：`WaterfallEngine`、`applyLayout`、`ensureLayoutClasses`、`restructureGrid`、`WaterfallEngine.unregisterTree`、`WaterfallEngine.clearInline`、`WaterfallEngine.refresh`、`WaterfallEngine.layoutNow`、`bindActorStackBadges`、`isRecommendList`、`isPanelInternalList`、`switchTab`
 - 存储：`SET_KEYS.layout`（`grid` / `masonry` / `dynamic-focus`）、`SET_KEYS.expandCoact`、`SET_KEYS.coverSize`（经 `--mz-col-w` 决定瀑布流列宽基准）
 - 联动：`removeEmbyDOM` 的引擎卸载与布局类移除；`FAVUI.buildCard` 生成的共演折叠徽章；会改变卡片显隐的 LTX 筛选（`jhs-ltx-only`）；`InfiniteScrollManager` 追加卡片后的 `refresh`；收藏夹、清单浏览、画廊（`FAVUI.renderGallery`、`.efav-gc-all`）在清空容器前调用 `WaterfallEngine.unregisterTree`；动态聚焦的 `attachDynamicFocusToAll`。
 - 决策：[ADR-0013](../adr/0013-js-masonry-absolute-positioning.md)。
@@ -322,7 +322,7 @@
 
 - 职责：动态聚焦布局的无间距竖版宫格与悬停放大，以及三种布局共用的悬停大图气泡（延迟弹出、跟随光标定位、信息栏、全局巡检收起）。
 - 入口：`未裁切大封面气泡预览（全局，7.114 起从动态聚焦解耦）`（JS）、`动态聚焦模式`（CSS，含 `#emby-df-scrim` / `#emby-df-preview` 样式）。
-- 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`_onDfMouseMove`、`dfBindMouse`、`dfUnbindGlobalListeners`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`、`FavCardBadgeManager`、`buildFavListIndex`、`.emby-fav-ribbon`、`.dfp-inlist`。
+- 关键标识符：`dfHoverStart`、`dfPopupShow`、`dfPopupHide`、`dfPopup`、`_onDfMouseMove`、`dfBindMouse`、`dfUnbindGlobalListeners`、`ensureDfPreview`、`dfPopupReposition`、`dfPopupSize`、`attachDynamicFocus`、`ensureDynamicFocusGrid`、`updateDynamicFocusGrid`、`dfPreviewOn`、`dfPreviewDelayMs`、`suppressCardTitles`、`FavCardBadgeManager`、`buildFavListIndex`、`buildRibbonSvg`、`.emby-fav-ribbon`、`.emby-in-list`、`.dfp-inlist`。
 - 存储：`SET_KEYS.dfPreview`（插件管理注册为 `dfPreview`）、`SET_KEYS.dfPreviewDelay`、`SET_KEYS.dfPreviewSize`、`SET_KEYS.layout`、`SET_KEYS.coverSize`（驱动 `--df-col-w`）、插件开关 `javdb_plugin_favCardBadge`（默认开启）。
 - 联动：`applyLayout` 与 `ensureLayoutClasses`、`attachCard3D`（悬停入口）、悬停短视频预览（`startDfVideoPreview`、`stopDfVideoPreview`、`SET_KEYS.dfVideoPreview`）、`JavdbAppCoverService.upgradePopupImg`、`switchTab`、`SKIN_CHROME_SEL`、`SKIN_INJECTED_CHILD_SEL`（`.emby-fav-ribbon`）、`attachCoverStatusAndPreview`（标记 `.has-csb` 以悬停避让缎带书签）、`enhanceCardItem` / `LtxViewManager` / `Top250ViewManager` / `buildRow`（调用 `FavCardBadgeManager.applyToItem` / `applyToContainer`）、`removeEmbyDOM`（调用 `dfUnbindGlobalListeners()` 与 `FavCardBadgeManager.teardown()`）。
 - 设计：[native-ui.md](../design/native-ui.md)（悬停大图与巡检）；[card-layout.md](../design/card-layout.md)（聚焦坐标与 transform 分工）。
