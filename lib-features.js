@@ -1825,6 +1825,7 @@ var __EMBY_LIB_FEATURES__ = (function () {
               container.innerHTML = buildRailCardsHtml(data.recent);
               container.setAttribute('data-rail-sig', sig);
               try { if (typeof ctx.FavCardBadgeManager !== 'undefined') ctx.FavCardBadgeManager.applyToContainer(container); } catch (e) {}
+              try { if (typeof ctx.ListCardNewTabManager !== 'undefined') ctx.ListCardNewTabManager.applyToContainer(container); } catch (e) {}
             }
             if (resetScroll) container.scrollLeft = 0;
           }
@@ -1959,6 +1960,7 @@ var __EMBY_LIB_FEATURES__ = (function () {
         // 关联全局悬停封面大图与悬停预览视频（事件委托在滑轨容器上，刷新卡片无需重绑）
         const railContainer = section.querySelector('.jhs-ltx-rail-container');
         try { if (railContainer && typeof ctx.FavCardBadgeManager !== 'undefined') ctx.FavCardBadgeManager.applyToContainer(railContainer); } catch (e) {}
+        try { if (railContainer && typeof ctx.ListCardNewTabManager !== 'undefined') ctx.ListCardNewTabManager.applyToContainer(railContainer); } catch (e) {}
         if (railContainer && !railContainer.dataset.dfHoverBound) {
           railContainer.dataset.dfHoverBound = '1';
           railContainer.addEventListener('mousemove', function (e) {
@@ -4160,6 +4162,7 @@ var __EMBY_LIB_FEATURES__ = (function () {
             if (typeof attachCard3D === 'function') attachCard3D(box);
           });
           try { if (typeof ctx.FavCardBadgeManager !== 'undefined') ctx.FavCardBadgeManager.applyToContainer(listEl); } catch (e) {}
+          try { if (typeof ctx.ListCardNewTabManager !== 'undefined') ctx.ListCardNewTabManager.applyToContainer(listEl); } catch (e) {}
         } else {
           // TOP250 完整卡片：直接复用 FAVUI.buildCard，保证与收藏夹 100% 同步，零重复代码，天然去除磁链标签
           listEl.innerHTML = '';

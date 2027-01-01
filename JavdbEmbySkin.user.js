@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JavdbEmbySkin - JAVDB 界面美化与收藏管理增强
 // @namespace    com.local.javdbemby
-// @version      7.10.3
+// @version      7.10.4
 // @connect      jdforrepam.com
 // @connect      c0.jdbstatic.com
 // @connect      jdbstatic.com
@@ -56,8 +56,8 @@
 // @grant        GM_setValue
 // @grant        unsafeWindow
 // @grant        GM_getResourceText
-// @require      https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3/lib-features.js#sha256=4a267a4402283724dfa0361521a35c6602dfa605c2560526f4920c1b89729217
-// @resource     embySkinCSS https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3/styles.css#sha256=781530d39610c285236e01bcdcd08868d18cae2cd59007e77e6cb4659eb0e1ff
+// @require      https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4/lib-features.js#sha256=c970870d59fc5d433bb7e522f849ca3d917c1e23d6997f1d84c3674456512608
+// @resource     embySkinCSS https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4/styles.css#sha256=ff93a7baf6e364710ecbe5a6d79b268d81129a906f34668bc50c44d83906a900
 // @run-at       document-idle
 // @noframes
 // @license      BSD-3-Clause
@@ -310,7 +310,7 @@
     } catch (e) {}
   }
   setupImgFallbackDelegation();
-  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.10.3';
+  var VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) ? GM_info.script.version : '7.10.4';
   var tabHome = null, tabFav = null, favPanel = null;
   var tabLucky = null, luckyPanel = null;
   var tabGallery = null, galleryPanel = null;
@@ -1547,8 +1547,9 @@
     { id: 'translate', name: '标题翻译', desc: '调用谷歌官方接口自动将日文标题翻译为中文，并在详情页展示', default: true },
     { id: 'dfPreview', name: '悬停封面大图', desc: '鼠标悬停封面弹出超清大图浮层与详细参数', default: true },
     { id: 'otherSite', name: '外部播放站点', desc: '开启后在番号详情页提供多源跳转播放；关闭时默认直接调用 JAVDB 官方播放（会员免跳转）', default: true },
-    { id: 'infoSites', name: '番号信息站点', desc: '开启后在番号后面以网站LOGO形式展示 JAVBUS、JAVLib、FANZA動画、JAVtxt、LTXlib 快捷跳转入口', default: true },
-    { id: 'infiniteScroll', name: '无限加载', desc: '浏览列表时滚动到底部自动加载下一页，免去手动点击翻页', default: true },
+    { id: 'infoSites', name: '番号信息站点', desc: '开启后在番号后面以网站LOGO形式展示 JAVBUS、JAVLib、FANZA動画、JAVtxt、LTXlib 及 FC2 专属 FC2CMADB 快捷跳转入口', default: true },
+    { id: 'infiniteScroll', name: '无限加载', desc: '浏览列表时滚动到底部自动加载下一页，免去手动点击翻页；同标签进入详情再返回时自动还原已加载进度与位置', default: true },
+    { id: 'listOpenNewTab', name: '列表卡片新标签页打开', desc: '开启后点击列表页影片卡片在新标签页打开详情，适合习惯多标签浏览的用户（默认关闭）', default: false },
     { id: 'reviewListInfinite', name: '绕过JAVDB限制', desc: '为非 VIP 账号扩展完整评论与相关清单浏览，并在触发 /plans 会员拦截页时自动改道；TOP250 与热播榜优先通过 JAVDB 网页会话直读，无需移动端 Token', default: false },
     { id: 'actressInfo', name: '女优信息与收藏标记', desc: '查询女优现役/退役状态、年龄、身高、三围等体检数据，并控制女优头像红心收藏标记的显示', default: true },
     { id: 'gfriendsAvatar', name: '演员头像高清替换', desc: '开启后优先从高清头像库匹配演员头像（男女演员均支持），未匹配则平滑回退 JAVDB 官方头像', default: true },
@@ -1559,7 +1560,7 @@
     { id: 'ltxFeature', name: 'LTX 影片专区与角标', desc: '开启「LTX 破解」专区索引同步、Cyber Violet 紫晶角标标注、磁力流出提示与列表联动过滤', default: true },
     { id: 'ltxInPageFilter', name: 'LTX 破解页内筛选', desc: '点击原生「LTX破解」按钮时改为当前列表页内筛选，避免非会员跳往会员拦截页（按住 Shift 点击仍跳转专区页；需同时开启「LTX 影片专区与角标」）', default: true },
     { id: 'ltxRail', name: '首页 LTX 破解推荐滑轨', desc: '在 JAVDB 首页展示「✦ LTX 破解精选」横向沉浸式滑轨，发现最新流出佳作', default: true },
-    { id: 'favCardBadge', name: '已入清单卡片角标', desc: '在首页、搜索、排行榜等非收藏夹列表卡片封面右上角展示已入清单缎带书签，并在悬停大图中提示所属清单（仅标记已存入清单的作品，想看/看过不标记）', default: true }
+    { id: 'favCardBadge', name: '已入清单卡片角标', desc: '在首页、搜索、排行榜等非收藏夹列表卡片封面右上角展示加强描边红心书签，并为底部信息区添加玫粉极光横向渐变与左侧竖条，悬停大图中提示所属清单（仅标记已存入清单的作品，想看/看过不标记）', default: true }
   ];
 
   function isPluginEnabled(id) {
@@ -1592,6 +1593,12 @@
           if (typeof InfiniteScrollManager !== 'undefined' && InfiniteScrollManager.stop) InfiniteScrollManager.stop();
         } else if (enabled && typeof InfiniteScrollManager !== 'undefined' && InfiniteScrollManager.init) {
           InfiniteScrollManager.init();
+        }
+      } catch (e) {}
+    } else if (id === 'listOpenNewTab') {
+      try {
+        if (typeof ListCardNewTabManager !== 'undefined' && ListCardNewTabManager.syncAll) {
+          ListCardNewTabManager.syncAll();
         }
       } catch (e) {}
     } else if (id === 'reviewListInfinite') {
@@ -4062,6 +4069,23 @@ function buildEmbyCSS(accent) {
     function refresh() {
       regs.forEach(function (r, el) { schedule(el); });
     }
+    // 同步执行单容器瀑布流布局：供无限滚动返回恢复时在 scrollTo 之前立刻算出多页高度
+    function layoutNow(el) {
+      if (!enabled || !el) return;
+      var reg = regs.get(el);
+      if (reg && reg.raf) {
+        cancelAnimationFrame(reg.raf);
+        reg.raf = 0;
+      }
+      el.classList.add('emby-masonry-instant');
+      try {
+        layout(el);
+        void el.offsetHeight; // 立即提交最终 translate3d 样式，避免移去 instant 类后补播 250ms 过渡
+      } catch (e) {
+      } finally {
+        el.classList.remove('emby-masonry-instant');
+      }
+    }
     // 还原 JS 定位痕迹（切回 grid/dynamic-focus 或关闭皮肤时调用）
     // 注意：选择器【不能】依赖 .emby-masonry 类——applyLayout 切换布局时先改类后调本函数，
     // 若按类筛选，切走瀑布流后旧列表已无 emby-masonry 类 → 找不到 → inline 定位残留：
@@ -4074,7 +4098,10 @@ function buildEmbyCSS(accent) {
         items[i].style.transform = '';
       }
       var lists = (scopeEl || document).querySelectorAll('.movie-list, .efav-gc-all.emby-masonry');
-      for (var j = 0; j < lists.length; j++) lists[j].style.height = '';
+      for (var j = 0; j < lists.length; j++) {
+        lists[j].style.height = '';
+        lists[j].classList.remove('emby-masonry-instant');
+      }
     }
     // 全局 resize 防抖（后置防抖，确保窗口拖拉停止后的最终尺寸布局精准）
     window.addEventListener('resize', function () {
@@ -4086,7 +4113,7 @@ function buildEmbyCSS(accent) {
       fontsBound = true;
       document.fonts.ready.then(function () { setTimeout(refresh, 80); });
     }
-    return { register: register, unregister: unregister, unregisterAll: unregisterAll, unregisterTree: unregisterTree, refresh: refresh, clearInline: clearInline, visibleItems: visibleItems, metrics: metrics };
+    return { register: register, unregister: unregister, unregisterAll: unregisterAll, unregisterTree: unregisterTree, refresh: refresh, layoutNow: layoutNow, clearInline: clearInline, visibleItems: visibleItems, metrics: metrics };
   })();
 
   // 卡片共演徽章展开/收起与演员徽章跳转：均在捕获阶段委托处理（徽章位于卡片链接内），
@@ -4310,6 +4337,7 @@ function buildEmbyCSS(accent) {
     get FAV() { try { return FAV; } catch (e) { return undefined; } },
     get FAVUI() { try { return FAVUI; } catch (e) { return undefined; } },
     get FavCardBadgeManager() { try { return FavCardBadgeManager; } catch (e) { return undefined; } },
+    get ListCardNewTabManager() { try { return ListCardNewTabManager; } catch (e) { return undefined; } },
     get FavoriteEntityManager() { try { return FavoriteEntityManager; } catch (e) { return undefined; } },
     get GM_xmlhttpRequest() { return (typeof GM_xmlhttpRequest === 'function') ? GM_xmlhttpRequest : (typeof window !== 'undefined' && typeof window.GM_xmlhttpRequest === 'function' ? window.GM_xmlhttpRequest : undefined); },
     get HOME_TAB_KEY() { try { return HOME_TAB_KEY; } catch (e) { return undefined; } },
@@ -5147,15 +5175,342 @@ function buildEmbyCSS(accent) {
   }
 
   /* =======================================================================
+   * 无限滚动会话快照与白名单清洗 (InfiniteScrollSnapshot)
+   * 仅存储未增强的原始 .item / .pagination HTML 与轻量视口锚点（payload/pos 分离），
+   * 避免无水印封面 blob: 失效；恢复前按严格白名单清洗，杜绝 sessionStorage 注入风险。
+   * ===================================================================== */
+  const InfiniteScrollSnapshot = (function () {
+    const IDX_KEY = 'jhs_inf_snap_idx_v1';
+    const SNAP_PREFIX = 'jhs_inf_snap_v1_';
+    const POS_PREFIX = 'jhs_inf_pos_v1_';
+    const TTL_MS = 30 * 60 * 1000;
+    const MAX_ROUTES = 3;
+    const MAX_ROUTE_CHARS = 1400000;
+    const MAX_TOTAL_CHARS = 2000000;
+    const ALLOWED_TAGS = new Set([
+      'DIV', 'A', 'IMG', 'STRONG', 'SPAN', 'UL', 'LI', 'NAV', 'I', 'EM', 'B', 'SMALL', 'P', 'TIME'
+    ]);
+    const ALLOWED_GLOBAL_ATTRS = new Set([
+      'class', 'title', 'aria-label', 'aria-current', 'aria-hidden', 'role', 'dir', 'lang'
+    ]);
+    const ALLOWED_TAG_ATTRS = {
+      A: new Set(['href', 'rel', 'target', 'disabled']),
+      IMG: new Set(['src', 'data-src', 'alt', 'loading', 'decoding', 'width', 'height', 'referrerpolicy']),
+      SPAN: new Set(['disabled'])
+    };
+    let initialNavConsumed = false;
+
+    function hashRouteKey(key) {
+      const s = String(key || '');
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return ((h >>> 0).toString(16)) + '_' + s.length;
+    }
+
+    function isSafeSnapshotUrl(url, allowHash) {
+      const clean = String(url || '').trim();
+      if (!clean) return false;
+      if (/^(?:javascript|vbscript|data|blob):/i.test(clean)) return false;
+      if (allowHash && clean.charAt(0) === '#') return true;
+      return /^(?:https?:\/\/|\/(?!\/)|\/\/[a-z0-9.-]+\/)/i.test(clean);
+    }
+
+    function normalizeAnchorHref(rawHref) {
+      const clean = String(rawHref || '').trim();
+      if (!clean) return '';
+      try {
+        const u = new URL(clean, location.origin);
+        if (u.origin === location.origin) return u.pathname + u.search;
+        return clean;
+      } catch (e) {
+        return clean;
+      }
+    }
+
+    function sanitizeEl(rootEl) {
+      if (!rootEl || rootEl.nodeType !== 1) return rootEl;
+      function walk(node) {
+        const children = Array.prototype.slice.call(node.childNodes || []);
+        for (let i = 0; i < children.length; i++) {
+          const ch = children[i];
+          if (ch.nodeType === 3) continue;
+          if (ch.nodeType !== 1) {
+            try { ch.remove(); } catch (e) {}
+            continue;
+          }
+          const tag = (ch.tagName || '').toUpperCase();
+          if (!ALLOWED_TAGS.has(tag)) {
+            try { ch.remove(); } catch (e) {}
+            continue;
+          }
+          const tagAllowed = ALLOWED_TAG_ATTRS[tag];
+          const attrs = Array.prototype.slice.call(ch.attributes || []);
+          for (let j = 0; j < attrs.length; j++) {
+            const name = (attrs[j].name || '').toLowerCase();
+            const val = attrs[j].value;
+            if (!ALLOWED_GLOBAL_ATTRS.has(name) && !(tagAllowed && tagAllowed.has(name))) {
+              ch.removeAttribute(attrs[j].name);
+              continue;
+            }
+            if (name === 'href') {
+              if (!isSafeSnapshotUrl(val, true)) ch.removeAttribute(attrs[j].name);
+            } else if (name === 'src' || name === 'data-src') {
+              if (!isSafeSnapshotUrl(val, false)) ch.removeAttribute(attrs[j].name);
+            } else if (name === 'target') {
+              const t = String(val || '').trim().toLowerCase();
+              if (t !== '_blank' && t !== '_self') ch.removeAttribute(attrs[j].name);
+            }
+          }
+          walk(ch);
+        }
+      }
+      // 同步清洗根节点自身属性
+      const rootTag = (rootEl.tagName || '').toUpperCase();
+      const rootTagAllowed = ALLOWED_TAG_ATTRS[rootTag];
+      const rootAttrs = Array.prototype.slice.call(rootEl.attributes || []);
+      for (let k = 0; k < rootAttrs.length; k++) {
+        const name = (rootAttrs[k].name || '').toLowerCase();
+        const val = rootAttrs[k].value;
+        if (!ALLOWED_GLOBAL_ATTRS.has(name) && !(rootTagAllowed && rootTagAllowed.has(name))) {
+          rootEl.removeAttribute(rootAttrs[k].name);
+          continue;
+        }
+        if (name === 'href') {
+          if (!isSafeSnapshotUrl(val, true)) rootEl.removeAttribute(rootAttrs[k].name);
+        } else if (name === 'src' || name === 'data-src') {
+          if (!isSafeSnapshotUrl(val, false)) rootEl.removeAttribute(rootAttrs[k].name);
+        } else if (name === 'target') {
+          const t = String(val || '').trim().toLowerCase();
+          if (t !== '_blank' && t !== '_self') rootEl.removeAttribute(rootAttrs[k].name);
+        }
+      }
+      walk(rootEl);
+      return rootEl;
+    }
+
+    function serializeCleanEl(rawEl) {
+      if (!rawEl || rawEl.nodeType !== 1) return '';
+      const clone = rawEl.cloneNode(true);
+      sanitizeEl(clone);
+      return clone.outerHTML || '';
+    }
+
+    function readIndex() {
+      try {
+        const raw = sessionStorage.getItem(IDX_KEY);
+        if (!raw) return [];
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) return [];
+        return arr.filter(function (it) {
+          return it && typeof it.key === 'string' && typeof it.id === 'string' && typeof it.size === 'number' && typeof it.ts === 'number';
+        });
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function writeIndex(arr) {
+      try {
+        sessionStorage.setItem(IDX_KEY, JSON.stringify(arr));
+      } catch (e) {}
+    }
+
+    function removeById(id) {
+      try { sessionStorage.removeItem(SNAP_PREFIX + id); } catch (e) {}
+      try { sessionStorage.removeItem(POS_PREFIX + id); } catch (e) {}
+    }
+
+    function remove(key) {
+      const id = hashRouteKey(key);
+      removeById(id);
+      const idx = readIndex().filter(function (it) { return it.key !== key && it.id !== id; });
+      writeIndex(idx);
+    }
+
+    function load(key) {
+      const id = hashRouteKey(key);
+      let payload = null;
+      try {
+        const raw = sessionStorage.getItem(SNAP_PREFIX + id);
+        if (!raw) return null;
+        payload = JSON.parse(raw);
+      } catch (e) {
+        remove(key);
+        return null;
+      }
+      if (!payload || payload.v !== 1 || payload.key !== key || !Array.isArray(payload.itemsHtml) ||
+          typeof payload.ts !== 'number' || (Date.now() - payload.ts) > TTL_MS) {
+        remove(key);
+        return null;
+      }
+      let pos = null;
+      try {
+        const rawPos = sessionStorage.getItem(POS_PREFIX + id);
+        if (rawPos) {
+          const parsedPos = JSON.parse(rawPos);
+          if (parsedPos && parsedPos.v === 1 && parsedPos.key === key &&
+              typeof parsedPos.ts === 'number' && (Date.now() - parsedPos.ts) <= TTL_MS) {
+            pos = {
+              scrollY: Math.max(0, Math.round(Number(parsedPos.scrollY) || 0)),
+              anchorHref: typeof parsedPos.anchorHref === 'string' ? parsedPos.anchorHref : '',
+              anchorTop: Number.isFinite(Number(parsedPos.anchorTop)) ? Math.round(Number(parsedPos.anchorTop)) : 0
+            };
+          } else {
+            sessionStorage.removeItem(POS_PREFIX + id);
+          }
+        }
+      } catch (e) {
+        pos = null;
+      }
+      return {
+        nextUrl: typeof payload.nextUrl === 'string' ? payload.nextUrl : null,
+        hasMore: !!payload.hasMore,
+        endText: typeof payload.endText === 'string' ? payload.endText : '',
+        paginationHtml: typeof payload.paginationHtml === 'string' ? payload.paginationHtml : '',
+        itemsHtml: payload.itemsHtml,
+        pos: pos
+      };
+    }
+
+    function savePayload(key, data) {
+      if (!key || !data || !Array.isArray(data.itemsHtml)) return false;
+      const now = Date.now();
+      const obj = {
+        v: 1,
+        key: key,
+        ts: now,
+        nextUrl: typeof data.nextUrl === 'string' ? data.nextUrl : null,
+        hasMore: !!data.hasMore,
+        endText: typeof data.endText === 'string' ? data.endText : '',
+        paginationHtml: typeof data.paginationHtml === 'string' ? data.paginationHtml : '',
+        itemsHtml: data.itemsHtml
+      };
+      let serialized = '';
+      try {
+        serialized = JSON.stringify(obj);
+      } catch (e) {
+        return false;
+      }
+      if (serialized.length > MAX_ROUTE_CHARS) return false;
+      const id = hashRouteKey(key);
+      let idx = readIndex().filter(function (it) {
+        if (it.key === key || it.id === id) return false;
+        if ((now - it.ts) > TTL_MS) {
+          removeById(it.id);
+          return false;
+        }
+        return true;
+      });
+      // 按最旧顺序驱逐超出路由数量或总字符预算的旧条目
+      idx.sort(function (a, b) { return a.ts - b.ts; });
+      let totalChars = idx.reduce(function (sum, it) { return sum + (it.size || 0); }, 0);
+      while (idx.length > 0 && (idx.length >= MAX_ROUTES || (totalChars + serialized.length) > MAX_TOTAL_CHARS)) {
+        const victim = idx.shift();
+        removeById(victim.id);
+        totalChars -= (victim.size || 0);
+      }
+      try {
+        sessionStorage.setItem(SNAP_PREFIX + id, serialized);
+      } catch (err) {
+        // 配额不足时驱逐全部其他路由后重试一次；仍失败则静默放弃，不影响主流程
+        while (idx.length > 0) {
+          const victim = idx.shift();
+          removeById(victim.id);
+        }
+        try {
+          sessionStorage.setItem(SNAP_PREFIX + id, serialized);
+        } catch (err2) {
+          return false;
+        }
+      }
+      idx.push({ key: key, id: id, size: serialized.length, ts: now });
+      writeIndex(idx);
+      return true;
+    }
+
+    function savePos(key, pos) {
+      if (!key || !pos) return false;
+      const id = hashRouteKey(key);
+      try {
+        const obj = {
+          v: 1,
+          key: key,
+          ts: Date.now(),
+          scrollY: Math.max(0, Math.round(Number(pos.scrollY) || 0)),
+          anchorHref: typeof pos.anchorHref === 'string' ? pos.anchorHref : '',
+          anchorTop: Number.isFinite(Number(pos.anchorTop)) ? Math.round(Number(pos.anchorTop)) : 0
+        };
+        sessionStorage.setItem(POS_PREFIX + id, JSON.stringify(obj));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function consumeInitialBackForwardFlag() {
+      if (initialNavConsumed) return false;
+      initialNavConsumed = true;
+      try {
+        if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+          const navs = performance.getEntriesByType('navigation');
+          if (navs && navs.length && navs[0] && navs[0].type) {
+            return navs[0].type === 'back_forward';
+          }
+        }
+        if (typeof performance !== 'undefined' && performance.navigation) {
+          return performance.navigation.type === 2;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    return {
+      isSafeSnapshotUrl: isSafeSnapshotUrl,
+      normalizeAnchorHref: normalizeAnchorHref,
+      sanitizeEl: sanitizeEl,
+      serializeCleanEl: serializeCleanEl,
+      load: load,
+      savePayload: savePayload,
+      savePos: savePos,
+      remove: remove,
+      consumeInitialBackForwardFlag: consumeInitialBackForwardFlag
+    };
+  })();
+
+  /* =======================================================================
    * 无限滚动加载下一页 (InfiniteScrollManager - 移植自 JHS-Pro)
+   * 支持同标签页返回原地恢复已加载页面与视口锚点（与 listOpenNewTab 互不干扰）
    * ===================================================================== */
   const InfiniteScrollManager = (function () {
     let isLoading = false;
     let hasMore = true;
     let nextUrl = null;
     let loaderEl = null;
-    let scrollBound = false;
+    let listenersBound = false;
     let scrollEpoch = 0;
+    let activeKey = '';
+    let savedItemsHtml = [];
+    let savedPaginationHtml = '';
+    let savedEndText = '';
+    let snapshotCapped = false;
+    let isRestoring = false;
+    let restoreReleaseRaf = 0;
+    let lastClickAnchor = null;
+    let posSaveTimer = 0;
+    let scrollRestoreCleanup = null;
+    let scrollHandler = null;
+    let clickCaptureHandler = null;
+    let pageHideHandler = null;
+    let pageShowHandler = null;
+    let visChangeHandler = null;
+    let beforeVisitHandler = null;
+
+    function currentRouteKey() {
+      return location.pathname + location.search;
+    }
 
     function getNextUrlFromDoc(doc) {
       const nextA = (doc || document).querySelector('.pagination-next, .pagination a[rel="next"], a.pagination-link.next');
@@ -5186,7 +5541,6 @@ function buildEmbyCSS(accent) {
     function setState(state, text) {
       if (!loaderEl) return;
       loaderEl.dataset.state = state;
-      const span = loaderEl.querySelector('.loader-txt');
       if (state === 'loading') {
         loaderEl.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;vertical-align:-3px;animation:spin 1s linear infinite;margin-right:6px;">progress_activity</span><span class="loader-txt">' + (text || '正在加载下一页…') + '</span>';
         loaderEl.style.cursor = 'default';
@@ -5209,22 +5563,386 @@ function buildEmbyCSS(accent) {
       ) || null;
     }
 
+    function findVisibleAnchor(listEl) {
+      if (!listEl || !listEl.querySelectorAll) return null;
+      const links = listEl.querySelectorAll('.item a.box[href]');
+      const vh = window.innerHeight || 800;
+      for (let i = 0; i < links.length; i++) {
+        const a = links[i];
+        const r = a.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > 80 && r.top < vh) {
+          return {
+            anchorHref: InfiniteScrollSnapshot.normalizeAnchorHref(a.getAttribute('href')),
+            anchorTop: Math.round(r.top)
+          };
+        }
+      }
+      return null;
+    }
+
+    function persistViewportPos(overrideAnchor) {
+      if (!enabled || !isPluginEnabled('infiniteScroll')) return;
+      if (document.documentElement.classList.contains('emby-fav-view')) return;
+      if (!savedItemsHtml.length || !activeKey || activeKey !== currentRouteKey() || isRestoring) return;
+      const scrollY = Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0));
+      let anchor = overrideAnchor || null;
+      if (!anchor && lastClickAnchor && lastClickAnchor.key === activeKey &&
+          (Date.now() - lastClickAnchor.ts) < 1500 && Math.abs(scrollY - lastClickAnchor.scrollY) < 20) {
+        anchor = { anchorHref: lastClickAnchor.href, anchorTop: lastClickAnchor.top };
+      }
+      if (!anchor) anchor = findVisibleAnchor(findMainMovieList());
+      InfiniteScrollSnapshot.savePos(activeKey, {
+        scrollY: scrollY,
+        anchorHref: anchor ? anchor.anchorHref : '',
+        anchorTop: anchor ? anchor.anchorTop : 0
+      });
+    }
+
+    function cancelScrollRestore() {
+      if (scrollRestoreCleanup) {
+        const fn = scrollRestoreCleanup;
+        scrollRestoreCleanup = null;
+        try { fn(); } catch (e) {}
+      }
+      if (restoreReleaseRaf) {
+        cancelAnimationFrame(restoreReleaseRaf);
+        restoreReleaseRaf = 0;
+      }
+      isRestoring = false;
+    }
+
+    function computeRestoreTargetY(listEl, pos) {
+      if (!pos) return 0;
+      if (listEl && pos.anchorHref) {
+        const links = listEl.querySelectorAll('.item a.box[href]');
+        for (let i = 0; i < links.length; i++) {
+          const href = InfiniteScrollSnapshot.normalizeAnchorHref(links[i].getAttribute('href'));
+          if (href === pos.anchorHref) {
+            const curY = window.scrollY || window.pageYOffset || 0;
+            const item = links[i].closest ? links[i].closest('.item') : null;
+            if (item && listEl.classList.contains('emby-masonry')) {
+              const tm = (item.style.transform || '').match(/translate3d\(\s*[^,]+,\s*([-\d.]+)px/i);
+              if (tm) {
+                const localY = parseFloat(tm[1]);
+                if (Number.isFinite(localY)) {
+                  let borderTop = 0;
+                  try { borderTop = parseFloat(getComputedStyle(listEl).borderTopWidth) || 0; } catch (e) {}
+                  const listTopDoc = curY + listEl.getBoundingClientRect().top + borderTop;
+                  return Math.max(0, Math.round(listTopDoc + localY - (pos.anchorTop || 0)));
+                }
+              }
+            }
+            const rect = links[i].getBoundingClientRect();
+            if (rect.height > 0) {
+              return Math.max(0, Math.round(curY + rect.top - (pos.anchorTop || 0)));
+            }
+            break;
+          }
+        }
+      }
+      return Math.max(0, Math.round(pos.scrollY || 0));
+    }
+
+    function startScrollRestore(listEl, pos) {
+      cancelScrollRestore();
+      if (!pos) return;
+      isRestoring = true;
+      let prevRestoration = null;
+      try {
+        if ('scrollRestoration' in history) {
+          prevRestoration = history.scrollRestoration;
+          history.scrollRestoration = 'manual';
+        }
+      } catch (e) {}
+
+      function applyProgrammaticScroll(y) {
+        isRestoring = true;
+        try { window.scrollTo(0, y); } catch (e) {}
+        if (restoreReleaseRaf) cancelAnimationFrame(restoreReleaseRaf);
+        restoreReleaseRaf = requestAnimationFrame(function () {
+          restoreReleaseRaf = 0;
+          isRestoring = false;
+        });
+      }
+
+      const initialY = computeRestoreTargetY(listEl, pos);
+      applyProgrammaticScroll(initialY);
+
+      let ro = null;
+      let alignRaf = 0;
+      let doneTimer = 0;
+      let loadHandler = null;
+      let cancelEventsBound = true;
+      let cleaned = false;
+
+      function realign() {
+        if (cleaned || !enabled || !listEl || !listEl.isConnected) return;
+        const targetY = computeRestoreTargetY(listEl, pos);
+        const curY = window.scrollY || window.pageYOffset || 0;
+        if (Math.abs(targetY - curY) > 4) {
+          applyProgrammaticScroll(targetY);
+        }
+      }
+
+      function scheduleRealign() {
+        if (cleaned || alignRaf) return;
+        alignRaf = requestAnimationFrame(function () {
+          alignRaf = 0;
+          realign();
+        });
+      }
+
+      function onUserInteract() {
+        cancelScrollRestore();
+      }
+
+      function onKeyInteract(e) {
+        const k = e && e.key;
+        if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'PageDown' || k === 'PageUp' ||
+            k === 'Home' || k === 'End' || k === ' ') {
+          cancelScrollRestore();
+        }
+      }
+
+      const interactEvents = ['wheel', 'touchstart', 'pointerdown'];
+      interactEvents.forEach(function (ev) {
+        window.addEventListener(ev, onUserInteract, { passive: true });
+      });
+      window.addEventListener('keydown', onKeyInteract, { passive: true });
+
+      if (typeof ResizeObserver !== 'undefined') {
+        try {
+          ro = new ResizeObserver(scheduleRealign);
+          if (listEl) ro.observe(listEl);
+          if (document.body) ro.observe(document.body);
+        } catch (e) { ro = null; }
+      }
+      if (document.readyState !== 'complete') {
+        loadHandler = function () { scheduleRealign(); };
+        window.addEventListener('load', loadHandler, { once: true });
+      }
+      doneTimer = setTimeout(function () {
+        cancelScrollRestore();
+      }, 2500);
+
+      scrollRestoreCleanup = function () {
+        if (cleaned) return;
+        cleaned = true;
+        if (doneTimer) { clearTimeout(doneTimer); doneTimer = 0; }
+        if (alignRaf) { cancelAnimationFrame(alignRaf); alignRaf = 0; }
+        if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
+        if (loadHandler) { window.removeEventListener('load', loadHandler); loadHandler = null; }
+        if (cancelEventsBound) {
+          cancelEventsBound = false;
+          interactEvents.forEach(function (ev) {
+            window.removeEventListener(ev, onUserInteract);
+          });
+          window.removeEventListener('keydown', onKeyInteract);
+        }
+        if (prevRestoration !== null) {
+          try { history.scrollRestoration = prevRestoration; } catch (e) {}
+          prevRestoration = null;
+        }
+      };
+    }
+
+    function restoreFromSnapshot(listEl, snap) {
+      if (!listEl || !snap || !Array.isArray(snap.itemsHtml) || !snap.itemsHtml.length) return false;
+      isRestoring = true;
+      const existCodes = new Set();
+      const existHrefs = new Set();
+      listEl.querySelectorAll('.item').forEach(function (it) {
+        const st = it.querySelector('.video-title strong, strong');
+        const c = st ? (st.textContent || '').trim() : '';
+        if (c) existCodes.add(c);
+        const a = it.querySelector('a.box[href]');
+        if (a) {
+          const nh = InfiniteScrollSnapshot.normalizeAnchorHref(a.getAttribute('href'));
+          if (nh) existHrefs.add(nh);
+        }
+      });
+
+      const parser = new DOMParser();
+      const parsed = parser.parseFromString('<div id="emby-snap-root">' + snap.itemsHtml.join('') + '</div>', 'text/html');
+      const wrap = parsed.getElementById('emby-snap-root');
+      const frag = document.createDocumentFragment();
+      let appended = 0;
+      if (wrap) {
+        wrap.querySelectorAll('.item').forEach(function (rawIt) {
+          const it = InfiniteScrollSnapshot.sanitizeEl(rawIt);
+          const st = it.querySelector('.video-title strong, strong');
+          const c = st ? (st.textContent || '').trim() : '';
+          const a = it.querySelector('a.box[href]');
+          const nh = a ? InfiniteScrollSnapshot.normalizeAnchorHref(a.getAttribute('href')) : '';
+          if ((c && existCodes.has(c)) || (nh && existHrefs.has(nh))) return;
+          if (c) existCodes.add(c);
+          if (nh) existHrefs.add(nh);
+          ensureImageNoReferrer(it);
+          frag.appendChild(document.importNode(it, true));
+          appended++;
+        });
+      }
+      if (!appended) {
+        isRestoring = false;
+        return false;
+      }
+      listEl.appendChild(frag);
+
+      if (snap.paginationHtml) {
+        const pagDoc = parser.parseFromString(snap.paginationHtml, 'text/html');
+        const restoredPag = pagDoc.querySelector('.pagination');
+        const oldPag = document.querySelector('.pagination');
+        if (oldPag && restoredPag) {
+          InfiniteScrollSnapshot.sanitizeEl(restoredPag);
+          oldPag.replaceWith(document.importNode(restoredPag, true));
+        }
+      }
+
+      nextUrl = snap.nextUrl || null;
+      hasMore = !!snap.hasMore && !!nextUrl;
+      savedItemsHtml = snap.itemsHtml.slice();
+      savedPaginationHtml = snap.paginationHtml || '';
+      savedEndText = snap.endText || '';
+      snapshotCapped = false;
+
+      if (typeof restructureGrid === 'function') restructureGrid();
+      if (typeof WaterfallEngine !== 'undefined' && document.documentElement.classList.contains('emby-masonry-large')) {
+        try {
+          WaterfallEngine.register(listEl);
+          WaterfallEngine.layoutNow(listEl);
+        } catch (e) {}
+      }
+
+      if (snap.pos) {
+        startScrollRestore(listEl, snap.pos);
+      } else {
+        isRestoring = false;
+      }
+      return true;
+    }
+
+    function bindLifecycleListeners() {
+      if (listenersBound) return;
+      listenersBound = true;
+      let ticking = false;
+
+      scrollHandler = function () {
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(function () {
+            onScroll();
+            ticking = false;
+          });
+        }
+        if (savedItemsHtml.length && !isRestoring && enabled && isPluginEnabled('infiniteScroll')) {
+          if (posSaveTimer) clearTimeout(posSaveTimer);
+          posSaveTimer = setTimeout(function () {
+            posSaveTimer = 0;
+            persistViewportPos();
+          }, 250);
+        }
+      };
+
+      clickCaptureHandler = function (e) {
+        if (!enabled || !isPluginEnabled('infiniteScroll')) return;
+        if (document.documentElement.classList.contains('emby-fav-view')) return;
+        if (!savedItemsHtml.length) return;
+        if (!e || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const t = e.target;
+        const a = t && t.closest ? t.closest('a[href]') : null;
+        if (!a) return;
+        const href = (a.getAttribute('href') || '').trim();
+        if (!href || href.charAt(0) === '#' || /^javascript:/i.test(href)) return;
+        const tgt = (a.getAttribute('target') || '').trim().toLowerCase();
+        if (tgt === '_blank') return;
+        const listEl = findMainMovieList();
+        if (listEl && listEl.contains(a) && a.matches('a.box[href]')) {
+          const r = a.getBoundingClientRect();
+          const anchor = {
+            anchorHref: InfiniteScrollSnapshot.normalizeAnchorHref(href),
+            anchorTop: Math.round(r.top)
+          };
+          lastClickAnchor = {
+            key: activeKey || currentRouteKey(),
+            href: anchor.anchorHref,
+            top: anchor.anchorTop,
+            scrollY: Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0)),
+            ts: Date.now()
+          };
+          persistViewportPos(anchor);
+        } else {
+          persistViewportPos();
+        }
+      };
+
+      pageHideHandler = function () {
+        persistViewportPos();
+        if (isLoading) {
+          scrollEpoch++;
+          isLoading = false;
+          if (loaderEl && hasMore) setState('ready', '');
+        }
+      };
+
+      pageShowHandler = function (e) {
+        if (!e || !e.persisted || !enabled) return;
+        if (typeof FavCardBadgeManager !== 'undefined' && FavCardBadgeManager.isActive && FavCardBadgeManager.isActive()) {
+          try {
+            FavCardBadgeManager.ensureIndex(true).then(function (res) {
+              if (res && FavCardBadgeManager.isActive()) FavCardBadgeManager.applyToAll();
+            });
+          } catch (err) {}
+        }
+      };
+
+      visChangeHandler = function () {
+        if (document.visibilityState === 'hidden') persistViewportPos();
+      };
+
+      beforeVisitHandler = function () {
+        persistViewportPos();
+      };
+
+      window.addEventListener('scroll', scrollHandler, { passive: true });
+      document.addEventListener('click', clickCaptureHandler, true);
+      window.addEventListener('pagehide', pageHideHandler);
+      window.addEventListener('pageshow', pageShowHandler);
+      document.addEventListener('visibilitychange', visChangeHandler);
+      document.addEventListener('turbolinks:before-visit', beforeVisitHandler);
+      document.addEventListener('turbo:before-visit', beforeVisitHandler);
+    }
+
+    function unbindLifecycleListeners() {
+      if (!listenersBound) return;
+      listenersBound = false;
+      if (scrollHandler) { window.removeEventListener('scroll', scrollHandler); scrollHandler = null; }
+      if (clickCaptureHandler) { document.removeEventListener('click', clickCaptureHandler, true); clickCaptureHandler = null; }
+      if (pageHideHandler) { window.removeEventListener('pagehide', pageHideHandler); pageHideHandler = null; }
+      if (pageShowHandler) { window.removeEventListener('pageshow', pageShowHandler); pageShowHandler = null; }
+      if (visChangeHandler) { document.removeEventListener('visibilitychange', visChangeHandler); visChangeHandler = null; }
+      if (beforeVisitHandler) {
+        document.removeEventListener('turbolinks:before-visit', beforeVisitHandler);
+        document.removeEventListener('turbo:before-visit', beforeVisitHandler);
+        beforeVisitHandler = null;
+      }
+    }
+
     async function loadNext() {
       if (!enabled) return;
-      if (isLoading || !hasMore || !nextUrl) return;
+      if (isLoading || isRestoring || !hasMore || !nextUrl) return;
       if (!isPluginEnabled('infiniteScroll')) return;
       if (isDetailPage()) return;
       const listEl = findMainMovieList();
       if (!listEl) return;
 
-      const reqUrl = location.pathname + location.search;
+      const reqUrl = currentRouteKey();
       const reqEpoch = ++scrollEpoch;
       isLoading = true;
       setState('loading', '正在加载下一页…');
 
       try {
         const html = await gmHttp.get(nextUrl);
-        if (!enabled || reqEpoch !== scrollEpoch || (location.pathname + location.search) !== reqUrl || isDetailPage() || !document.body.contains(listEl)) return;
+        if (!enabled || reqEpoch !== scrollEpoch || currentRouteKey() !== reqUrl || isDetailPage() || !document.body.contains(listEl)) return;
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, 'text/html');
         const fetchedMain = Array.prototype.find.call(
@@ -5235,29 +5953,76 @@ function buildEmbyCSS(accent) {
 
         if (!newItems || !newItems.length) {
           hasMore = false;
-          setState('no-more', '已经到底了');
+          nextUrl = null;
+          savedEndText = '已经到底了';
+          setState('no-more', savedEndText);
+          if (savedItemsHtml.length && !snapshotCapped && activeKey) {
+            InfiniteScrollSnapshot.savePayload(activeKey, {
+              nextUrl: null,
+              hasMore: false,
+              endText: savedEndText,
+              paginationHtml: savedPaginationHtml,
+              itemsHtml: savedItemsHtml
+            });
+          }
           return;
         }
 
-        // 检查重复车牌，防 JAVDB 翻页环回
+        // 检查重复车牌/链接，防 JAVDB 翻页环回
         const existCodes = new Set();
-        listEl.querySelectorAll('.video-title strong, strong').forEach(function (st) {
-          existCodes.add((st.textContent || '').trim());
+        const existHrefs = new Set();
+        listEl.querySelectorAll('.item').forEach(function (it) {
+          const st = it.querySelector('.video-title strong, strong');
+          const c = st ? (st.textContent || '').trim() : '';
+          if (c) existCodes.add(c);
+          const a = it.querySelector('a.box[href]');
+          if (a) {
+            const nh = InfiniteScrollSnapshot.normalizeAnchorHref(a.getAttribute('href'));
+            if (nh) existHrefs.add(nh);
+          }
         });
         let dupCount = 0;
+        const toAppend = [];
+        const pageItemsHtml = [];
         newItems.forEach(function (it) {
           const st = it.querySelector('.video-title strong, strong');
-          if (st && existCodes.has((st.textContent || '').trim())) dupCount++;
+          const c = st ? (st.textContent || '').trim() : '';
+          const a = it.querySelector('a.box[href]');
+          const nh = a ? InfiniteScrollSnapshot.normalizeAnchorHref(a.getAttribute('href')) : '';
+          const isDup = (c && existCodes.has(c)) || (nh && existHrefs.has(nh));
+          if (isDup) {
+            dupCount++;
+            return;
+          }
+          if (c) existCodes.add(c);
+          if (nh) existHrefs.add(nh);
+          // 必须在 ensureImageNoReferrer / 增强改写之前采样原始 HTML，避开无水印封面 blob: URL
+          if (!snapshotCapped) {
+            const cleanHtml = InfiniteScrollSnapshot.serializeCleanEl(it);
+            if (cleanHtml) pageItemsHtml.push(cleanHtml);
+          }
+          toAppend.push(it);
         });
         if (dupCount > 0 && dupCount === newItems.length) {
           hasMore = false;
-          setState('no-more', '已经到底了 (受网站页码限制)');
+          nextUrl = null;
+          savedEndText = '已经到底了 (受网站页码限制)';
+          setState('no-more', savedEndText);
+          if (savedItemsHtml.length && !snapshotCapped && activeKey) {
+            InfiniteScrollSnapshot.savePayload(activeKey, {
+              nextUrl: null,
+              hasMore: false,
+              endText: savedEndText,
+              paginationHtml: savedPaginationHtml,
+              itemsHtml: savedItemsHtml
+            });
+          }
           return;
         }
 
         // 追加卡片到当前网格
         const frag = document.createDocumentFragment();
-        newItems.forEach(function (it) {
+        toAppend.forEach(function (it) {
           ensureImageNoReferrer(it);
           frag.appendChild(document.importNode(it, true));
         });
@@ -5267,19 +6032,40 @@ function buildEmbyCSS(accent) {
         const newNext = getNextUrlFromDoc(doc);
         nextUrl = newNext;
         hasMore = !!newNext;
+        savedEndText = hasMore ? '' : '已经到底了';
 
         const oldPag = document.querySelector('.pagination');
         const newPag = doc.querySelector('.pagination');
+        const nextPagHtml = newPag ? InfiniteScrollSnapshot.serializeCleanEl(newPag) : savedPaginationHtml;
         if (oldPag && newPag) {
           oldPag.replaceWith(document.importNode(newPag, true));
         }
 
-        setState(hasMore ? 'ready' : 'no-more', hasMore ? '' : '已经到底了');
+        setState(hasMore ? 'ready' : 'no-more', hasMore ? '' : savedEndText);
 
         // 触发 Emby 皮肤对新卡片的 3D/高光/瀑布流/预览初始化
         if (typeof restructureGrid === 'function') restructureGrid();
         if (typeof WaterfallEngine !== 'undefined' && document.documentElement.classList.contains('emby-masonry-large')) {
           try { WaterfallEngine.refresh(); } catch (e) {}
+        }
+
+        if (!snapshotCapped && pageItemsHtml.length && activeKey) {
+          const prevLen = savedItemsHtml.length;
+          for (let i = 0; i < pageItemsHtml.length; i++) savedItemsHtml.push(pageItemsHtml[i]);
+          const ok = InfiniteScrollSnapshot.savePayload(activeKey, {
+            nextUrl: nextUrl,
+            hasMore: hasMore,
+            endText: savedEndText,
+            paginationHtml: nextPagHtml,
+            itemsHtml: savedItemsHtml
+          });
+          if (!ok) {
+            savedItemsHtml.length = prevLen;
+            snapshotCapped = true;
+          } else {
+            savedPaginationHtml = nextPagHtml;
+            persistViewportPos();
+          }
         }
       } catch (err) {
         if (!enabled || reqEpoch !== scrollEpoch) return;
@@ -5291,9 +6077,9 @@ function buildEmbyCSS(accent) {
     }
 
     function onScroll() {
-      if (!enabled) return; // scroll 监听常驻，皮肤关闭后不得再向原生列表追加卡片
+      if (!enabled) return; // 皮肤关闭后不得再向原生列表追加卡片
       if (!isPluginEnabled('infiniteScroll')) return;
-      if (isLoading || !hasMore || !nextUrl) return;
+      if (isLoading || isRestoring || !hasMore || !nextUrl) return;
       if (document.documentElement.classList.contains('emby-fav-view')) return; // 收藏夹走自管虚拟滚动
 
       const listEl = findMainMovieList();
@@ -5311,22 +6097,36 @@ function buildEmbyCSS(accent) {
       isLoading = false;
       hasMore = false;
       nextUrl = null;
+      savedItemsHtml = [];
+      savedPaginationHtml = '';
+      savedEndText = '';
+      snapshotCapped = false;
+      lastClickAnchor = null;
+      activeKey = '';
+      if (posSaveTimer) { clearTimeout(posSaveTimer); posSaveTimer = 0; }
+      cancelScrollRestore();
+      unbindLifecycleListeners();
       const el = document.getElementById('jhs-infinite-loader');
       if (el) el.remove();
       loaderEl = null;
     }
 
-    function init() {
+    function init(opts) {
       scrollEpoch++;
       isLoading = false;
+      cancelScrollRestore();
+      savedItemsHtml = [];
+      savedPaginationHtml = '';
+      savedEndText = '';
+      snapshotCapped = false;
+      lastClickAnchor = null;
+      activeKey = '';
+      if (posSaveTimer) { clearTimeout(posSaveTimer); posSaveTimer = 0; }
       if (!enabled) return;
       if (!isPluginEnabled('infiniteScroll')) return;
       if (document.documentElement.classList.contains('emby-fav-view')) return;
       const listEl = findMainMovieList();
       if (!listEl) return;
-
-      nextUrl = getNextUrlFromDoc(document);
-      hasMore = !!nextUrl;
 
       // /lucky「手氣不錯」等采用「換一批」无分页交互的页面，不注入底部「已经到底了」提示
       if (isLuckyPage() || document.querySelector('a[data-controller="lucky-shuffle"]')) {
@@ -5336,28 +6136,133 @@ function buildEmbyCSS(accent) {
         return;
       }
 
+      activeKey = currentRouteKey();
+      const isBackForward = (opts && typeof opts.isBackForward === 'boolean')
+        ? opts.isBackForward
+        : InfiniteScrollSnapshot.consumeInitialBackForwardFlag();
+
+      let restored = false;
+      if (isBackForward) {
+        const snap = InfiniteScrollSnapshot.load(activeKey);
+        if (snap) {
+          restored = restoreFromSnapshot(listEl, snap);
+        }
+      } else {
+        InfiniteScrollSnapshot.remove(activeKey);
+      }
+
+      if (!restored) {
+        nextUrl = getNextUrlFromDoc(document);
+        hasMore = !!nextUrl;
+        savedEndText = hasMore ? '' : '已经到底了';
+      }
+
       const loader = createLoader();
       if (listEl.parentNode && loader.parentNode !== listEl.parentNode) {
         listEl.parentNode.insertBefore(loader, listEl.nextSibling);
       }
-      setState(hasMore ? 'ready' : 'no-more', hasMore ? '' : '已经到底了');
+      setState(hasMore ? 'ready' : 'no-more', hasMore ? '' : (savedEndText || '已经到底了'));
 
-      if (!scrollBound) {
-        scrollBound = true;
-        let ticking = false;
-        window.addEventListener('scroll', function () {
-          if (!ticking) {
-            ticking = true;
-            requestAnimationFrame(function () {
-              onScroll();
-              ticking = false;
-            });
-          }
-        }, { passive: true });
+      bindLifecycleListeners();
+    }
+
+    return {
+      init: init,
+      loadNext: loadNext,
+      stop: stop,
+      flushPos: function () { persistViewportPos(); }
+    };
+  })();
+
+  /* =======================================================================
+   * 列表卡片新标签页打开管理器 (ListCardNewTabManager)
+   * 开启后为影片卡片链接可逆附加 target="_blank" + rel="noopener"（同源不加 noreferrer），
+   * 保留无限滚动进度与滚动位置；关闭开关或关闭皮肤时无损还原原属性。
+   * ===================================================================== */
+  const ListCardNewTabManager = (function () {
+    const CARD_LINK_SEL = '.item a.box[href], a.jhs-ltx-rail-card[href]';
+
+    function isActive() {
+      return !!enabled && isPluginEnabled('listOpenNewTab');
+    }
+
+    function isEligibleCardHref(href) {
+      const h = String(href || '').trim();
+      if (!h || h === '#' || /^javascript:/i.test(h)) return false;
+      return true;
+    }
+
+    function restoreLink(a) {
+      if (!a || a.dataset.embyNewtab !== '1') return;
+      const origTarget = a.dataset.embyOrigTarget;
+      if (origTarget === '__NONE__' || origTarget === undefined) a.removeAttribute('target');
+      else a.setAttribute('target', origTarget);
+      const origRel = a.dataset.embyOrigRel;
+      if (origRel === '__NONE__' || origRel === undefined) a.removeAttribute('rel');
+      else a.setAttribute('rel', origRel);
+      delete a.dataset.embyNewtab;
+      delete a.dataset.embyOrigTarget;
+      delete a.dataset.embyOrigRel;
+    }
+
+    function applyToLink(a) {
+      if (!a || a.tagName !== 'A') return;
+      if (!isActive()) {
+        if (a.dataset.embyNewtab === '1') restoreLink(a);
+        return;
+      }
+      const href = a.getAttribute('href') || '';
+      if (!isEligibleCardHref(href)) return;
+      // 已原生带 _blank 且非脚本接管的链接不改写，防止关闭时误删原生属性
+      if (a.dataset.embyNewtab !== '1') {
+        const curTarget = (a.getAttribute('target') || '').trim().toLowerCase();
+        if (curTarget === '_blank') return;
+        a.dataset.embyNewtab = '1';
+        a.dataset.embyOrigTarget = a.hasAttribute('target') ? (a.getAttribute('target') || '') : '__NONE__';
+        a.dataset.embyOrigRel = a.hasAttribute('rel') ? (a.getAttribute('rel') || '') : '__NONE__';
+      }
+      if (a.getAttribute('target') !== '_blank') a.setAttribute('target', '_blank');
+      const curRel = (a.getAttribute('rel') || '').trim();
+      const tokens = curRel ? curRel.split(/\s+/).filter(Boolean) : [];
+      if (!tokens.some(function (t) { return t.toLowerCase() === 'noopener'; })) {
+        tokens.push('noopener');
+        a.setAttribute('rel', tokens.join(' '));
       }
     }
 
-    return { init: init, loadNext: loadNext, stop: stop };
+    function applyToItem(item) {
+      if (!item) return;
+      const a = (typeof item.matches === 'function' && item.matches('a.jhs-ltx-rail-card[href]'))
+        ? item
+        : (item.querySelector ? item.querySelector('a.box[href]') : null);
+      if (a) applyToLink(a);
+    }
+
+    function applyToContainer(root) {
+      if (!root || !root.querySelectorAll) return;
+      root.querySelectorAll(CARD_LINK_SEL).forEach(applyToLink);
+    }
+
+    function restoreAll() {
+      document.querySelectorAll('a[data-emby-newtab="1"]').forEach(restoreLink);
+    }
+
+    function syncAll() {
+      if (!isActive()) {
+        restoreAll();
+        return;
+      }
+      applyToContainer(document);
+    }
+
+    return {
+      isActive: isActive,
+      applyToLink: applyToLink,
+      applyToItem: applyToItem,
+      applyToContainer: applyToContainer,
+      syncAll: syncAll,
+      restoreAll: restoreAll
+    };
   })();
 
   /* =======================================================================
@@ -6857,8 +7762,13 @@ function buildEmbyCSS(accent) {
   ];
 
   /* =======================================================================
-   * 番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib)
+   * 番号信息站点服务 (JAVBUS, JAVLib, FANZA動画, JAVtxt, LTXlib, FC2CMADB)
    * ===================================================================== */
+  function extractFc2NumericId(code) {
+    if (!code) return '';
+    const m = String(code).trim().match(/^FC2(?:[\s\-_]*PPV)?[\s\-_]*(\d+)$/i);
+    return m ? m[1] : '';
+  }
   const LTXLIB_SVG_ICON = 'data:image/svg+xml;utf8,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
       '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#9333ea"/><stop offset="100%" stop-color="#ec4899"/></linearGradient></defs>' +
@@ -6872,7 +7782,8 @@ function buildEmbyCSS(accent) {
     { id: 'javlib', name: 'JAVLib', template: 'https://www.javlibrary.com/cn/vl_searchbyid.php?keyword={code}', icon: 'https://www.javlibrary.com/favicon.ico', enabled: true },
     { id: 'fanza', name: 'FANZA動画', template: 'https://www.dmm.co.jp/search/=/searchstr={code}/', icon: 'https://p.dmm.co.jp/p/favicon.ico', enabled: true },
     { id: 'javtxt', name: 'JAVtxt', template: 'https://javtxt.com/search?type=id&q={code}', icon: 'https://javtxt.com/favicon.ico', enabled: true },
-    { id: 'ltxlib', name: 'LTXlib', template: 'https://ltxlib.dpdns.org/?q={code}', icon: LTXLIB_SVG_ICON, enabled: true }
+    { id: 'ltxlib', name: 'LTXlib', template: 'https://ltxlib.dpdns.org/?q={code}', icon: LTXLIB_SVG_ICON, enabled: true },
+    { id: 'fc2cmadb', name: 'FC2CMADB', template: 'https://fc2cmadb.com/articles/{fc2_id}', icon: 'https://fc2cmadb.com/favicon.ico', enabled: true, fc2Only: true }
   ];
 
   function sanitizeSiteConfigs(rawArr, defaultSites, opts) {
@@ -6915,6 +7826,8 @@ function buildEmbyCSS(accent) {
         ? raw.enabled
         : (raw.enabled === undefined ? (def && def.enabled !== undefined ? def.enabled : true) : !!raw.enabled);
       const item = { id: id, name: name, template: template, icon: icon, enabled: enabled };
+      const fc2Only = !!(raw.fc2Only === true || (def && def.fc2Only === true));
+      if (fc2Only) item.fc2Only = true;
       if (o.hasGroup) {
         const rawGroup = typeof raw.group === 'string' ? raw.group.trim() : '';
         item.group = rawGroup || (def && def.group) || (id.startsWith('custom_') ? '自定义' : '其他');
@@ -6922,7 +7835,8 @@ function buildEmbyCSS(accent) {
       if (def && def.type) item.type = def.type;
       else if (typeof raw.type === 'string' && raw.type) item.type = raw.type;
       if (id !== raw.id || name !== raw.name || template !== raw.template || icon !== raw.icon ||
-          enabled !== raw.enabled || (o.hasGroup && item.group !== raw.group)) {
+          enabled !== raw.enabled || (!!item.fc2Only !== (raw.fc2Only === true)) ||
+          (o.hasGroup && item.group !== raw.group)) {
         changed = true;
       }
       if (typeof o.filter === 'function' && !o.filter(item)) {
@@ -6976,7 +7890,13 @@ function buildEmbyCSS(accent) {
 
   function buildInfoSitesHtml(code) {
     if (!code) return '';
-    const sites = getInfoSiteConfigs().filter(function (s) { return s && s.enabled !== false; });
+    const isFc2 = !!extractFc2NumericId(code);
+    const sites = getInfoSiteConfigs().filter(function (s) {
+      if (!s || s.enabled === false) return false;
+      if (s.fc2Only && !isFc2) return false;
+      if (!isFc2 && typeof s.template === 'string' && s.template.indexOf('{fc2_id}') !== -1) return false;
+      return true;
+    });
     if (!sites.length) return '';
 
     let html = '<span class="emby-info-sites" id="emby-info-sites">';
@@ -7175,6 +8095,7 @@ function buildEmbyCSS(accent) {
     if (/local/i.test(id)) return 'DB';
     if (/xsz/i.test(clean) || /xsz/i.test(id)) return 'XS';
     if (/javhd/i.test(clean) || /javhd/i.test(id)) return 'HD';
+    if (/fc2cmadb/i.test(clean) || /fc2cmadb/i.test(id)) return 'FC2';
     return clean.slice(0, 2).toUpperCase() || '▶';
   }
 
@@ -7198,10 +8119,13 @@ function buildEmbyCSS(accent) {
   function buildSitePlayUrl(site, code) {
     if (!site || typeof site.template !== 'string' || !site.template || !code) return '#';
     const c = String(code).trim();
+    const fc2Id = extractFc2NumericId(c);
+    if (site.template.indexOf('{fc2_id}') !== -1 && !fc2Id) return '#';
     const raw = site.template
       .replace(/\{code\}/g, encodeURIComponent(c))
       .replace(/\{code_lower\}/g, encodeURIComponent(c.toLowerCase()))
-      .replace(/\{code_upper\}/g, encodeURIComponent(c.toUpperCase()));
+      .replace(/\{code_upper\}/g, encodeURIComponent(c.toUpperCase()))
+      .replace(/\{fc2_id\}/g, encodeURIComponent(fc2Id));
     return safeHref(raw, '#');
   }
 
@@ -9797,6 +10721,7 @@ function buildEmbyCSS(accent) {
             '<div class="jhs-item-name" style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
               renderSiteLogoHtml(sIcon, sName, s.id) +
               '<span style="font-weight:600;font-size:13.5px;">' + escapeHtml(sName) + '</span>' +
+              (s.fc2Only ? '<span style="font-size:10px;background:rgba(249,115,22,.16);border:1px solid rgba(249,115,22,.35);padding:1px 5px;border-radius:3px;color:#fb923c;">仅 FC2</span>' : '') +
               (isCustom ? '<span style="font-size:10px;background:rgba(255,255,255,.1);padding:1px 5px;border-radius:3px;color:#aaa;">自定义</span>' : '') +
             '</div>' +
             '<div style="display:flex;flex-direction:column;gap:6px;">' +
@@ -18006,7 +18931,21 @@ function buildEmbyCSS(accent) {
   }
 
   const FavCardBadgeManager = (function () {
-    const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+    const HEART_PATH = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z';
+    let ribbonSvgSeq = 0;
+    function buildRibbonSvg() {
+      const gId = 'emby-frg-' + (++ribbonSvgSeq);
+      return (
+        '<svg viewBox="0 0 26 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+          '<defs><linearGradient id="' + gId + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#ff5a7a"/>' +
+            '<stop offset="100%" stop-color="#be123c"/>' +
+          '</linearGradient></defs>' +
+          '<path d="M2 1 H24 V29 L13 22.8 L2 29 Z" fill="url(#' + gId + ')" stroke="rgba(255,255,255,0.9)" stroke-width="1.35" stroke-linejoin="round"/>' +
+          '<g transform="translate(6.5, 6.2) scale(0.54)"><path d="' + HEART_PATH + '" fill="#ffffff"/></g>' +
+        '</svg>'
+      );
+    }
     let indexMap = new Map();
     let listNameMap = new Map();
     let loaded = false;
@@ -18071,6 +19010,7 @@ function buildEmbyCSS(accent) {
       if (!isActive()) {
         const old = cover.querySelector('.emby-fav-ribbon');
         if (old) old.remove();
+        if (item.classList) item.classList.remove('emby-in-list');
         return;
       }
       if (!loaded) {
@@ -18081,6 +19021,7 @@ function buildEmbyCSS(accent) {
       const info = getInfoByCode(code);
       const existing = cover.querySelector('.emby-fav-ribbon');
       if (info && info.listIds && info.listIds.length > 0) {
+        if (item.classList && !item.classList.contains('emby-in-list')) item.classList.add('emby-in-list');
         const tip = '已入清单：' + info.listNames.join('、');
         if (existing) {
           existing.setAttribute('title', tip);
@@ -18091,10 +19032,11 @@ function buildEmbyCSS(accent) {
         badge.className = 'emby-fav-ribbon';
         badge.setAttribute('title', tip);
         badge.setAttribute('aria-label', tip);
-        badge.innerHTML = HEART_SVG;
+        badge.innerHTML = buildRibbonSvg();
         cover.appendChild(badge);
-      } else if (existing) {
-        existing.remove();
+      } else {
+        if (item.classList && item.classList.contains('emby-in-list')) item.classList.remove('emby-in-list');
+        if (existing) existing.remove();
       }
     }
     function applyToContainer(root) {
@@ -18129,6 +19071,7 @@ function buildEmbyCSS(accent) {
     }
     function clearAll() {
       document.querySelectorAll('.emby-fav-ribbon').forEach(function (el) { el.remove(); });
+      document.querySelectorAll('.emby-in-list').forEach(function (el) { el.classList.remove('emby-in-list'); });
     }
     function reset() {
       indexEpoch++;
@@ -22037,6 +22980,7 @@ function buildEmbyCSS(accent) {
       // 离开前记录滚动位置（配合状态持久化，返回后可还原）
       box.addEventListener('click', function () { if (FAV.incView) FAV.incView(v.code); saveState(); });
       try { if (typeof LtxViewManager !== 'undefined') LtxViewManager.applyToItem(item, v); } catch (e) {}
+      try { if (typeof ListCardNewTabManager !== 'undefined') ListCardNewTabManager.applyToItem(item); } catch (e) {}
       return item;
     }
 
@@ -27241,6 +28185,7 @@ function buildEmbyCSS(accent) {
     }
     try { if (typeof LtxViewManager !== 'undefined') LtxViewManager.applyToItem(item); } catch (e) {}
     try { if (typeof FavCardBadgeManager !== 'undefined') FavCardBadgeManager.applyToItem(item); } catch (e) {}
+    try { if (typeof ListCardNewTabManager !== 'undefined') ListCardNewTabManager.applyToItem(item); } catch (e) {}
     return true;
   }
 
@@ -29592,6 +30537,7 @@ function buildEmbyCSS(accent) {
     // 绑定 STEAM 风格卡牌 3D 倾斜 + 高光（不弹悬停封面预览：详情页推荐行按需求排除）
     sec.querySelectorAll('.item .box').forEach(function (b) { attachCard3D(b, { noPreview: true }); });
     try { if (typeof FavCardBadgeManager !== 'undefined') FavCardBadgeManager.applyToContainer(sec); } catch (e) {}
+    try { if (typeof ListCardNewTabManager !== 'undefined') ListCardNewTabManager.applyToContainer(sec); } catch (e) {}
     return sec;
   }
 
@@ -29627,7 +30573,7 @@ function buildEmbyCSS(accent) {
   /* =======================================================================
    * 页面路由分发
    * ===================================================================== */
-  function restructureCurrent(force) {
+  function restructureCurrent(force, opts) {
     if (!enabled) return;
     if (isDetailPage()) {
       restructureDetail(force);
@@ -29636,7 +30582,7 @@ function buildEmbyCSS(accent) {
       try { if (typeof LtxViewManager !== 'undefined') LtxViewManager.enhanceDetailPage(); } catch (e) {}
     } else {
       restructureGrid();
-      try { InfiniteScrollManager.init(); } catch (e) {}
+      try { InfiniteScrollManager.init(opts); } catch (e) {}
     }
   }
 
@@ -29788,6 +30734,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     try { if (typeof Top250ViewManager !== 'undefined' && Top250ViewManager.unmount) Top250ViewManager.unmount(); } catch (e) {}
     try { if (typeof LtxViewManager !== 'undefined' && LtxViewManager.teardown) LtxViewManager.teardown(); } catch (e) {}
     try { if (typeof FavCardBadgeManager !== 'undefined' && FavCardBadgeManager.teardown) FavCardBadgeManager.teardown(); } catch (e) {}
+    try { if (typeof ListCardNewTabManager !== 'undefined' && ListCardNewTabManager.restoreAll) ListCardNewTabManager.restoreAll(); } catch (e) {}
     try { if (typeof WhatslinkVerifier !== 'undefined' && WhatslinkVerifier.close) WhatslinkVerifier.close(); } catch (e) {}
     try { if (typeof FAVUI !== 'undefined' && FAVUI.closeGalleryLightbox) FAVUI.closeGalleryLightbox(); } catch (e) {}
     try { if (typeof FAVUI !== 'undefined' && FAVUI.teardownGalleryCollect) FAVUI.teardownGalleryCollect(); } catch (e) {}
@@ -29934,7 +30881,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     document.querySelectorAll('.movie-list').forEach(function (ml) {
       delete ml.dataset.homeTabsBuilt;
       if (!isRecommendList(ml)) ml.style.display = '';
-      ml.classList.remove('emby-masonry', 'emby-dynamic-focus');
+      ml.classList.remove('emby-masonry', 'emby-masonry-instant', 'emby-dynamic-focus');
     });
     // 清理 <html> 上所有皮肤状态类、属性与 CSS 自定义属性 (#69, #70)
     const root = document.documentElement;
@@ -30196,6 +31143,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
       try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
       try { if (typeof LtxIndexManager !== 'undefined') LtxIndexManager.ensureFresh(); } catch (e) {}
       try { if (typeof FavCardBadgeManager !== 'undefined') FavCardBadgeManager.init(); } catch (e) {}
+      try { if (typeof ListCardNewTabManager !== 'undefined') ListCardNewTabManager.syncAll(); } catch (e) {}
     } else {
       clearDelayedSkinTimers();
       document.documentElement.classList.remove('emby-skin');
@@ -30453,11 +31401,15 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
     }
     normalizeRankingHash();
     let lastKey = pageKey();
+    let pendingSpaBackForwardTs = 0;
     function checkRouteChange() {
       const cur = pageKey();
       if (cur !== lastKey) {
         const prevKey = lastKey;
+        const isBackForward = !!(pendingSpaBackForwardTs && (Date.now() - pendingSpaBackForwardTs) < 2500);
+        pendingSpaBackForwardTs = 0;
         lastKey = cur;
+        try { if (typeof InfiniteScrollManager !== 'undefined' && InfiniteScrollManager.flushPos) InfiniteScrollManager.flushPos(); } catch (e) {}
         try { if (typeof InfiniteScrollManager !== 'undefined' && InfiniteScrollManager.stop) InfiniteScrollManager.stop(); } catch (e) {}
         announceFallbackDone = false; // 新路由允许公告兜底扫描再跑一次
         try { stopDetailFilterBtnWatcher(); } catch (e) {}
@@ -30499,7 +31451,7 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
             try { removeDetailDom(); } catch (e) {}
             try { if (typeof ReviewListInfiniteManager !== 'undefined' && ReviewListInfiniteManager.teardown) ReviewListInfiniteManager.teardown(); } catch (e) {}
           }
-          restructureCurrent(true);
+          restructureCurrent(true, { isBackForward: isBackForward });
           try { if (typeof LtxIndexManager !== 'undefined') LtxIndexManager.ensureFresh(); } catch (e) {}
           try { if (typeof JavdbAppCoverService !== 'undefined') JavdbAppCoverService.sync(); } catch (e) {}
           if (/^\/(actors|directors|makers|series|video_codes)\//.test(location.pathname)) startDetailFilterBtnWatcher();
@@ -30541,7 +31493,15 @@ html.emby-skin.emby-drawer-open #javdb-emby-toggle {
       }
     }
 
-    window.addEventListener('popstate', checkRouteChange);
+    function onVisitAction(e) {
+      if (e && e.detail && e.detail.action === 'restore') pendingSpaBackForwardTs = Date.now();
+    }
+    document.addEventListener('turbolinks:visit', onVisitAction);
+    document.addEventListener('turbo:visit', onVisitAction);
+    window.addEventListener('popstate', function () {
+      pendingSpaBackForwardTs = Date.now();
+      checkRouteChange();
+    });
     window.addEventListener('turbolinks:load', checkRouteChange);
     window.addEventListener('turbo:load', checkRouteChange);
     if (!window.__embyHistoryHooked) {

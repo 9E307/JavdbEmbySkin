@@ -1,35 +1,35 @@
 {
-  "version": "7.10.3",
-  "tag": "gf-v7.10.3",
-  "baseUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3",
+  "version": "7.10.4",
+  "tag": "gf-v7.10.4",
+  "baseUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4",
   "greasyForkLimit": 2097152,
   "mainScript": {
     "file": "JavdbEmbySkin.user.js",
-    "bytes": 1599818,
-    "codePoints": 1480337,
-    "utf16Length": 1480348,
-    "sha256": "7fd07e1a5920ce0eddfe6b335477ebfac0062cc81fa94c51fe46569068be1b16"
+    "bytes": 1638413,
+    "codePoints": 1518072,
+    "utf16Length": 1518083,
+    "sha256": "1cca3a453eaf25da31e0db6a5c9c702ee1ff97e36bd86300fdf547a250f45876"
   },
   "externals": [
     {
       "kind": "resource",
       "name": "embySkinCSS",
       "file": "styles.css",
-      "bytes": 370196,
-      "codePoints": 349989,
-      "sha256": "781530d39610c285236e01bcdcd08868d18cae2cd59007e77e6cb4659eb0e1ff",
-      "url": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3/styles.css",
-      "sriUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3/styles.css#sha256=781530d39610c285236e01bcdcd08868d18cae2cd59007e77e6cb4659eb0e1ff"
+      "bytes": 373591,
+      "codePoints": 353152,
+      "sha256": "ff93a7baf6e364710ecbe5a6d79b268d81129a906f34668bc50c44d83906a900",
+      "url": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4/styles.css",
+      "sriUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4/styles.css#sha256=ff93a7baf6e364710ecbe5a6d79b268d81129a906f34668bc50c44d83906a900"
     },
     {
       "kind": "require",
       "name": "lib-features",
       "file": "lib-features.js",
-      "bytes": 515555,
-      "codePoints": 494355,
-      "sha256": "4a267a4402283724dfa0361521a35c6602dfa605c2560526f4920c1b89729217",
-      "url": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3/lib-features.js",
-      "sriUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.3/lib-features.js#sha256=4a267a4402283724dfa0361521a35c6602dfa605c2560526f4920c1b89729217"
+      "bytes": 515995,
+      "codePoints": 494795,
+      "sha256": "c970870d59fc5d433bb7e522f849ca3d917c1e23d6997f1d84c3674456512608",
+      "url": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4/lib-features.js",
+      "sriUrl": "https://cdn.jsdelivr.net/gh/9E307/JavdbEmbySkin@gf-v7.10.4/lib-features.js#sha256=c970870d59fc5d433bb7e522f849ca3d917c1e23d6997f1d84c3674456512608"
     }
   ]
 }

@@ -2160,25 +2160,27 @@ html.emby-skin.emby-style-liquid #emby-note-tip .ap-note-box.empty {
 /* 隐藏 javdb 原始详情头部 */
 html.emby-skin .emby-hide-original { display:none !important; }
 /* soft hide：保持元素在 DOM 中可访问（JS handler 可触发），但视觉不可见。
-   关键修复：原 left:-9999px + 1px + overflow:hidden 会把内部弹出的「看過」下拉菜单
-   一起推到屏幕外并裁剪掉，导致点击圆按钮触发原生下拉后「小窗口被遮挡」。
-   改为停在视口左上角、不裁剪，并让内部弹出的下拉/模态保持可交互。
+   关键修复：用 visibility:hidden 替代 opacity:0，配合内部激活态原生弹窗/下拉的
+   visibility:visible 继承覆写，避免「存入清單」等原生弹窗触发 emby-native-overlay-open 时
+   把整块 0x0+overflow:visible 的原生详情元数据面板（div.video-meta-panel）显现并错位叠压正文。
    容器 z-index 抬高：其内部弹出的下拉/模态属于同一层叠上下文，需高于页面正文
    （#emby-detail-root 为 z-index:1），否则会被详情页内容盖住。原生浮层真正打开时
    EMBY 固定层（顶栏/抽屉）会被 emby-native-overlay-open 隐藏，不会冲突。 */
 html.emby-skin .emby-hide-soft {
   position:absolute !important; left:0 !important; top:0 !important;
   width:0 !important; height:0 !important; overflow:visible !important;
-  opacity:0 !important; pointer-events:none !important; z-index:2147483600 !important;
+  visibility:hidden !important; pointer-events:none !important; z-index:2147483600 !important;
 }
-/* 内部弹出的原生下拉菜单/模态必须可交互，不能被容器的 pointer-events:none 阻断 */
-html.emby-skin .emby-hide-soft .dropdown-menu,
-html.emby-skin .emby-hide-soft .modal,
-html.emby-skin .emby-hide-soft .modal-background,
-html.emby-skin .emby-hide-soft .modal-card { pointer-events:auto !important; }
-/* 原生弹窗打开时（emby-native-overlay-open），把 0x0+opacity:0 的 soft 容器恢复可见：
-   否则「看過」标记弹窗、短評規則弹窗虽打开却隐形（opacity 作用于所有后代）。 */
-html.emby-native-overlay-open .emby-hide-soft { opacity:1 !important; pointer-events:auto !important; }
+/* 仅对内部实际激活的原生下拉菜单/模态恢复可见与交互，不波及同容器内隐藏的原生详情面板 */
+html.emby-skin .emby-hide-soft .dropdown.is-active .dropdown-menu,
+html.emby-skin .emby-hide-soft .modal.is-active,
+html.emby-skin .emby-hide-soft .modal.is-active .modal-background,
+html.emby-skin .emby-hide-soft .modal.is-active .modal-card,
+html.emby-skin .emby-hide-soft .modal.is-active .modal-content,
+html.emby-skin .emby-hide-soft .modal.is-active .modal-close {
+  visibility:visible !important;
+  pointer-events:auto !important;
+}
 
 /* ====== 详情页重建布局 ====== */
 #emby-detail-root { position:relative; z-index:1; }
@@ -3345,6 +3347,10 @@ html.emby-skin.emby-masonry-large .movie-list.emby-masonry .item {
   margin:0 !important; break-inside:auto !important; display:block !important;
   transition:transform .25s ease !important;
   will-change:transform;
+}
+/* 同步排布期抑制 transform 过渡：避免 layoutNow 写完目标坐标后 getBoundingClientRect 仍读到过渡起点 */
+html.emby-skin.emby-masonry-large .movie-list.emby-masonry.emby-masonry-instant .item {
+  transition:none !important;
 }
 html.emby-skin.emby-masonry-large .movie-list.emby-masonry .item .box {
   width:100% !important; height:auto !important;
@@ -5824,6 +5830,12 @@ html.emby-skin.cover-hybrid .emby-play-menu.pos-bottom {
 }
 .emby-info-site-btn.emby-info-site-ltxlib .emby-site-logo-fallback { color:#c084fc; }
 
+.emby-info-site-btn.emby-info-site-fc2cmadb:hover {
+  border-color:rgba(249,115,22,.75);
+  box-shadow:0 3px 10px rgba(249,115,22,.38);
+}
+.emby-info-site-btn.emby-info-site-fc2cmadb .emby-site-logo-fallback { color:#fb923c; }
+
 /* 快捷设置下拉选择器与悬停提示 Tooltip */
 .jhs-tooltip-wrap { position:relative; display:inline-flex; align-items:center; }
 .jhs-tooltip-wrap .jhs-help-icon {
@@ -7251,7 +7263,7 @@ html:not(.emby-skin) .jdbe-modal-v2,
 html:not(.emby-skin) .emby-fav-ribbon {
   display: none !important;
 }
-/* 已入清单卡片角标（方案 B：封面右上角 Emby 经典缎带书签，仅 listIds.length > 0） */
+/* 已入清单卡片角标与底部极光渐变（B2 120% 浓度 + 左侧 3px 玫红竖条 + 加强描边红心书签；仅 listIds.length > 0，不改标题 :visited 字色） */
 html.emby-skin .movie-list .cover,
 html.emby-skin #recommend-container .cover,
 html.emby-skin #emby-detail-root .emby-row .cover,
@@ -7260,41 +7272,29 @@ html.emby-skin .jhs-ltx-rail-card .rail-cover {
 }
 html.emby-skin .emby-fav-ribbon {
   position: absolute;
-  top: 0;
-  right: 8px;
-  width: 22px;
-  height: 28px;
+  top: -1px;
+  right: 6px;
+  width: 26px;
+  height: 32px;
   z-index: 6;
   pointer-events: none;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 5px;
-  color: #fff;
-  background: linear-gradient(180deg, #ff4d6d 0%, #c81d4e 100%);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
-  filter: drop-shadow(0 3px 6px rgba(0,0,0,.55));
+  display: block;
+  background: none;
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,.82)) drop-shadow(0 0 2px rgba(0,0,0,.65));
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   transition: opacity .22s ease, transform .22s ease;
 }
 html.emby-skin .emby-fav-ribbon svg {
-  width: 12px;
-  height: 12px;
-  fill: currentColor;
+  width: 100%;
+  height: 100%;
   display: block;
 }
 html.emby-skin .jhs-ltx-rail-card .rail-cover .emby-fav-ribbon,
 html.emby-skin #emby-detail-root .emby-row .cover .emby-fav-ribbon {
-  width: 19px;
-  height: 24px;
-  right: 6px;
-  padding-top: 4px;
-}
-html.emby-skin .jhs-ltx-rail-card .rail-cover .emby-fav-ribbon svg,
-html.emby-skin #emby-detail-root .emby-row .cover .emby-fav-ribbon svg {
-  width: 10px;
-  height: 10px;
+  width: 21px;
+  height: 26px;
+  right: 5px;
 }
 /* 卡片启用快捷状态与剧照嗅探按钮时，悬停期间平滑让位右上角 */
 html.emby-skin .box.has-csb:hover .emby-fav-ribbon,
@@ -7303,12 +7303,70 @@ html.emby-skin .item.has-csb:hover .emby-fav-ribbon {
   transform: translateY(-4px);
 }
 html.emby-skin.emby-style-glass .emby-fav-ribbon {
-  background: linear-gradient(180deg, rgba(255,95,126,.96) 0%, rgba(190,24,69,.92) 100%);
-  filter: drop-shadow(0 3px 8px rgba(190,24,69,.45));
+  filter: drop-shadow(0 2px 8px rgba(190,24,69,.55)) drop-shadow(0 0 2px rgba(0,0,0,.75));
 }
 html.emby-skin.emby-style-liquid .emby-fav-ribbon {
-  background: linear-gradient(180deg, #ff6b8b 0%, #c81d4e 100%);
-  filter: drop-shadow(0 3px 9px rgba(255,77,109,.5));
+  filter: drop-shadow(0 2px 9px rgba(255,77,109,.58)) drop-shadow(0 0 2px rgba(0,0,0,.75));
+}
+/* 底部信息区：左侧 3px 硬边玫红竖条 + B2 玫粉极光横向柔隐（120% 浓度：0.50 / 0.19），直接画在 .box / .jhs-ltx-rail-card 上零新增 DOM */
+html.emby-skin .movie-list .item.emby-in-list .box,
+html.emby-skin #recommend-container.emby-rec-rail > .item.emby-in-list .box,
+html.emby-skin #emby-detail-root .emby-row .item.emby-in-list .box,
+html.emby-skin .jhs-ltx-rail-card.emby-in-list {
+  background-image:
+    linear-gradient(to right, #ff4d6d 0 3px, transparent 3px),
+    linear-gradient(to right, rgba(255,77,109,.50) 0%, rgba(190,24,93,.19) 56%, rgba(28,31,38,0) 100%) !important;
+}
+@supports (background: linear-gradient(in oklab, white, black)) {
+  html.emby-skin .movie-list .item.emby-in-list .box,
+  html.emby-skin #recommend-container.emby-rec-rail > .item.emby-in-list .box,
+  html.emby-skin #emby-detail-root .emby-row .item.emby-in-list .box,
+  html.emby-skin .jhs-ltx-rail-card.emby-in-list {
+    background-image:
+      linear-gradient(to right, #ff4d6d 0 3px, transparent 3px),
+      linear-gradient(to right in oklab, rgba(255,77,109,.50) 0%, rgba(190,24,93,.19) 56%, rgba(28,31,38,0) 100%) !important;
+  }
+}
+html.emby-skin .movie-list .item.emby-in-list .box .cover,
+html.emby-skin #recommend-container.emby-rec-rail > .item.emby-in-list .box .cover,
+html.emby-skin #emby-detail-root .emby-row .item.emby-in-list .box .cover,
+html.emby-skin .jhs-ltx-rail-card.emby-in-list .rail-cover {
+  box-shadow: inset 0 -1px 0 rgba(255,107,139,.55);
+  border-bottom: 1px solid rgba(255,107,139,.42);
+}
+/* 保留标题/番号原 :visited 紫白字色，仅加轻阴影提升在渐变左侧的清晰度 */
+html.emby-skin .movie-list .item.emby-in-list .box .video-title,
+html.emby-skin .movie-list .item.emby-in-list .box .score,
+html.emby-skin .movie-list .item.emby-in-list .box .meta,
+html.emby-skin #emby-detail-root .emby-row .item.emby-in-list .box .video-title,
+html.emby-skin .jhs-ltx-rail-card.emby-in-list .rail-code,
+html.emby-skin .jhs-ltx-rail-card.emby-in-list .rail-title {
+  text-shadow: 0 1px 2px rgba(0,0,0,.62);
+}
+/* 毛玻璃与液态玻璃风格下同步叠合极光渐变与轻描边 */
+html.emby-skin.emby-style-glass .movie-list .item.emby-in-list .box,
+html.emby-skin.emby-style-glass #recommend-container.emby-rec-rail > .item.emby-in-list .box,
+html.emby-skin.emby-style-glass #emby-detail-root .emby-row .item.emby-in-list .box,
+html.emby-skin.emby-style-glass .jhs-ltx-rail-card.emby-in-list {
+  border-color: rgba(255,107,139,.34);
+}
+html.emby-skin.emby-style-liquid .movie-list .item.emby-in-list .box,
+html.emby-skin.emby-style-liquid #recommend-container.emby-rec-rail > .item.emby-in-list .box,
+html.emby-skin.emby-style-liquid #emby-detail-root .emby-row .item.emby-in-list .box,
+html.emby-skin.emby-style-liquid .jhs-ltx-rail-card.emby-in-list {
+  border-color: rgba(255,133,161,.40);
+}
+/* 动态聚焦无间距宫格下隐藏封面底边线，避免海报之间出现 1px 细缝，仍保留右上角加强描边红心书签 */
+html.emby-skin.emby-dynamic-focus .movie-list.emby-dynamic-focus .item.emby-in-list .box .cover {
+  box-shadow: none;
+  border-bottom: none;
+}
+@media (forced-colors: active) {
+  html.emby-skin .movie-list .item.emby-in-list .box,
+  html.emby-skin .jhs-ltx-rail-card.emby-in-list {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .cover-status-buttons {
   position: absolute;
